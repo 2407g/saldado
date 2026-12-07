@@ -32,8 +32,10 @@ El flujo de efectivo es el dolor #1 de toda PyME mexicana: se persiguen facturas
 | [docs/API_PEY.md](docs/API_PEY.md) | Referencia de la API de pey (endpoints, auth, firma del webhook) |
 | [docs/COMPONENTES_PREVIOS.md](docs/COMPONENTES_PREVIOS.md) | Declaración de código reciclado (regla del hackatón) |
 | [docs/RUNBOOK_DEMO.md](docs/RUNBOOK_DEMO.md) | Guion de la demo + textos de registro/entrega |
+| [docs/AVANCE_PROYECTO.md](docs/AVANCE_PROYECTO.md) | Bitácora técnica, evidencia de pago real en producción y verificaciones |
+| [ENTREGA_HACKATON.md](ENTREGA_HACKATON.md) | Documento consolidado oficial para registro y jurado |
 
-## Arranque (cuando lleguen las llaves)
+## Arranque (local)
 
 ```bash
 npm install
@@ -43,4 +45,7 @@ npm run dev
 
 ## Estado
 
-🟡 **Arquitectura y documentación.** Esqueleto creado; a la espera de llaves productivas de pey para enchufar el adaptador. Ver [docs/PLAN_DE_TRABAJO.md](docs/PLAN_DE_TRABAJO.md).
+🟢 **En producción y verificado end-to-end.**
+- Demo pública (sin login): **https://saldado-zeta.vercel.app/demo**
+- Primer pago CoDi real de `$1.00 MXN` liquidado vía BanCoppel, webhook verificado, cuenta marcada `pagada` en vivo y CFDI 4.0 timbrado (`XAXX010101000`) con recibo Merkle SHA-256.
+- Ver detalle completo en [docs/AVANCE_PROYECTO.md](docs/AVANCE_PROYECTO.md) y [docs/PLAN_DE_TRABAJO.md](docs/PLAN_DE_TRABAJO.md).

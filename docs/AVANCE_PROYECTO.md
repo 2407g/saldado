@@ -1,0 +1,93 @@
+# Bitácora y Estado de Avance — Saldado
+
+> Corte al **2026-12-07** · Hackatón México 2026 (`pey.build`)
+
+---
+
+## 1. Resumen ejecutivo
+
+**Saldado** está **100% operativo en producción**, con cobros CoDi reales contra `https://api.pey.mx`, webhook verificado con Standard Webhooks, actualización en vivo por Supabase Realtime, timbrado automático de CFDI 4.0 con Facturapi, recibo verificable Merkle SHA-256 en TypeScript puro, Cerebro de Cobranza conversacional y sincronización de cartera desde Google Sheets / CSV.
+
+- **URL pública en producción (sin login):** `https://saldado-zeta.vercel.app/demo`
+- **Proyecto Vercel:** `g2407g3-6088/saldado` (último deploy verificado: `dpl_FUdGroRXkpr64uHEYE9qbdigGSwa`)
+- **Commit base de código:** `807d14c` (rama `main`, repositorio Git limpio, sin secretos rastreados)
+
+---
+
+## 2. Cronología verificada de hitos
+
+1. **Infraestructura Supabase (`plfvjkjmeiofkqdrcltz`):**
+   - Migraciones [`001_saldado_core.sql`](../infra/migrations/001_saldado_core.sql) y [`002_auditoria_rls.sql`](../infra/migrations/002_auditoria_rls.sql) aplicadas, junto con [`seed.sql`](../infra/seed/seed.sql) (*Taller Mecánico Torres*, 3 cuentas demo iniciales).
+   - RLS activo en tablas núcleo (lectura `anon` solo en `cuentas_por_cobrar` y `cobros` para Realtime; `negocios`, `facturas` y `logs_auditoria` cerrados a `anon`) + publicación Realtime habilitada + `GRANT` corregidos para `anon` y `service_role`.
+2. **Desbloqueo de pey CoDi en producción (`https://api.pey.mx`):**
+   - Se confirmó en `docs.pey.mx` que la cuenta bancaria de prueba oficial (CLABE `012180015826225713`, `Ramón Orraca Lascurain`) se activa de inmediato en producción sin esperar los 5 días hábiles de Banxico.
+   - Al vincularla en `portal.pey.mx` a la llave productiva (`sk_live_...8s52`) con el webhook apuntando a `https://saldado-zeta.vercel.app/api/webhooks/pey/00000000-0000-0000-0000-0000000000a1`, `POST https://api.pey.mx/codi/qr` comenzó a responder **`201 Created`** con QR CoDi real de Banxico.
+   - Se ajustó [`lib/pey/adapter.ts`](../lib/pey/adapter.ts) para soportar `PEY_BANK_ACCOUNT_ID` opcional e inferir base por prefijo (`sk_test_` → `api.dev.pey.mx` / `sk_live_` → `api.pey.mx`), y se añadió correlación por `codiQrId` en [`app/api/webhooks/pey/[negocioId]/route.ts`](../app/api/webhooks/pey/%5BnegocioId%5D/route.ts).
+3. **Primer pago CoDi real de `$1.00 MXN` en producción (BanCoppel):**
+   - Se ajustó la cuenta de *Juan Pérez* (`00000000-0000-0000-0000-0000000000c1`, *Afinación mayor*) a `$1.00 MXN` (`100` centavos) y se liquidó en vivo desde la app de **BanCoppel**.
+   - **Evidencia real registrada en Supabase:**
+     - `cuentas_por_cobrar`: `00000000-0000-0000-0000-0000000000c1` → `estatus: "pagada"`
+     - `cobros`: `id: e4ed09e2-f08c-4ae4-9548-f73305e668d2`, `pey_charge_id: "35215de4bb"`, `pey_transaction_id: "01M997WVQSNVTDDHSR9T4YS859"`, `num_ref: "8266961"`, `estatus: "pagado"`
+     - `eventos_webhook`: `codi.qr.payment_received` (`bankCode: 40137`, `trackingKey: "50116909TRANSBPI88884146"`)
+     - `facturas`: **CFDI 4.0 timbrado automáticamente** (`uuid_cfdi: "B8794BF1-D595-407D-9422-0B48AA9618DE"`, `receptor_rfc: "XAXX010101000"`)
+     - `logs_auditoria`: 4 registros (`cobro.creado` → `webhook.recibido` → `cobro.pagado` → `cfdi.timbrado`)
+     - **Merkle Root (SHA-256 TS puro):** `c82b9bb6cd73acfbdd0202d6c8d0cd6e0b31fe72944acf2f4892dd582687bcea`
+4. **Implementación completa de Fases 1–4 y despliegue en Vercel:**
+   - Se cerraron los faltantes de UX/P0, se completó P1 (Cerebro IA + Google Sheet sync), se sumó P2 (Merkle + KPIs CFO + Vapi controlado) y se consolidó la documentación de entrega.
+
+---
+
+## 3. Inventario técnico implementado (Fases 1–4)
+
+### Fase 1 — Cierre P0 en `/demo` y `/pagar/[cobroId]`
+- **Comprobante público seguro y proxy CFDI:**
+  - `GET /api/cuentas/[id]/recibo` ([`route.ts`](../app/api/cuentas/%5Bid%5D/recibo/route.ts)): expone datos públicos del pago, UUID del CFDI y prueba Merkle sin abrir RLS de `facturas` a `anon`. Soporta `?verify=<hash>`.
+  - `GET /api/cuentas/[id]/recibo/archivo?formato=pdf|xml` ([`route.ts`](../app/api/cuentas/%5Bid%5D/recibo/archivo/route.ts)): proxy server-side autenticado contra Facturapi (evita `401` en navegador y nunca filtra `FACTURAPI_KEY`).
+- **Los 3 métodos CoDi + RFC opcional:**
+  - [`lib/cobros.ts`](../lib/cobros.ts) y [`app/api/cobros/route.ts`](../app/api/cobros/route.ts): soportan `qr`, `pn` (Push a 10 dígitos) y `enlace` (`/pagar/[cobroId]`), propagando opcionalmente datos fiscales vía `externalMetadata`.
+  - [`lib/cfdi/facturapi.ts`](../lib/cfdi/facturapi.ts): mantiene `XAXX010101000` (Público en General) por defecto y corrige receptores con RFC específico usando `address: { zip }` exigido por Facturapi v2.
+  - [`app/pagar/[cobroId]/page.tsx`](../app/pagar/%5BcobroId%5D/page.tsx) y [`PagarClient.tsx`](../app/pagar/%5BcobroId%5D/PagarClient.tsx): página móvil de cobro con QR, copia de cadena CoDi, envío Push a 10 dígitos y transición en vivo a `PAGADO ✓` vía Realtime.
+- **Resiliencia multi-jurado:**
+  - `POST /api/cuentas/demo` ([`route.ts`](../app/api/cuentas/demo/route.ts)): crea cuentas vencidas frescas de `$1.00 MXN` sin borrar `eventos_webhook`, `facturas` ni `logs_auditoria`.
+
+### Fase 2 — P1 Diferenciadores
+- **Cerebro de Cobranza:**
+  - [`lib/cobranza/policy.ts`](../lib/cobranza/policy.ts) + [`lib/cobranza/agent.ts`](../lib/cobranza/agent.ts) + [`app/api/cobranza/route.ts`](../app/api/cobranza/route.ts): interpreta español natural (Claude si hay `ANTHROPIC_API_KEY`, fallback determinista garantizado), aplica política de parcialidades o pronto pago, registra en `planes_pago` y emite el cobro CoDi real por el monto acordado.
+- **Sync de cartera real:**
+  - [`lib/crm/sheet.ts`](../lib/crm/sheet.ts) + [`app/api/cartera/sync/route.ts`](../app/api/cartera/sync/route.ts): importa CSV desde Google Sheet público (reescritura `/export?format=csv` + validación anti-SSRF) o Sheet demo con deduplicación.
+
+### Fase 3 — P2 Confianza y métricas CFO
+- **Recibo verificable sin blockchain:** [`lib/audit/merkle.ts`](../lib/audit/merkle.ts) calcula y verifica en tiempo constante el Merkle Root SHA-256 sobre `cuenta_id`, `monto_centavos`, `pey_transaction_id` y `uuid_cfdi`.
+- **Tablero Split-Screen y KPIs CFO:** [`app/demo/page.tsx`](../app/demo/page.tsx), [`app/demo/DemoClient.tsx`](../app/demo/DemoClient.tsx) y [`app/globals.css`](../app/globals.css) muestran cartera por cobrar, recuperado en vivo, ahorro en comisiones (`CoDi 0%` vs `tarjeta 4.176%`) y CFDIs timbrados, con suscripción Realtime a `INSERT` y `UPDATE`.
+- **Voz IA controlada:** [`app/api/vapi/llamar/route.ts`](../app/api/vapi/llamar/route.ts) con rate-limit (`3 req / 5 min`) y modo seguro `dry_run` auditado cuando no hay credenciales `VAPI_*`.
+
+### Fase 4 — Entregables, cumplimiento y Git
+- [`COMPONENTES_PREVIOS.md`](COMPONENTES_PREVIOS.md) reconciliado 1:1 con los archivos reales en producción.
+- [`RUNBOOK_DEMO.md`](RUNBOOK_DEMO.md) actualizado a `$1.00 MXN` y URL pública real.
+- [`ENTREGA_HACKATON.md`](../ENTREGA_HACKATON.md) creado (descripción `280` palabras `≤500`, instrucciones `381` palabras `≤1,000`, guion de video `≤3` minutos).
+- Repositorio Git inicializado en `main` (`807d14c`), verificando `0` archivos `.env*` o secretos en `git ls-files`.
+
+---
+
+## 4. Verificaciones ejecutadas después del último build
+
+| Prueba | Resultado |
+|---|---|
+| `npx tsc --noEmit` | Exit `0` (sin errores de tipos) |
+| `npm run build` | Exit `0` (todas las rutas App Router y API compiladas) |
+| `vercel --prod --yes` | `READY` en `https://saldado-zeta.vercel.app` |
+| `GET /demo` | `200 OK` (`10,084` bytes HTML) |
+| `GET /api/cuentas/00000000-0000-0000-0000-0000000000c1/recibo` | `200 OK` (`uuidCfdi: B8794BF1-D595-407D-9422-0B48AA9618DE`, `merkle.root` presente) |
+| `GET /api/cuentas/.../recibo?verify=...` | `200 OK` (`verificado: true`) |
+| `GET /api/cuentas/.../recibo/archivo?formato=pdf` | `200 OK` (`application/pdf`, `93,675` bytes, firma `%PDF-`) |
+| `GET /api/cuentas/.../recibo/archivo?formato=xml` | `200 OK` (`application/xml; charset=utf-8`, `4,486` bytes) |
+| `GET /pagar/e4ed09e2-f08c-4ae4-9548-f73305e668d2` | `200 OK` |
+| `GET /api/webhooks/pey/00000000-0000-0000-0000-0000000000a1` | `405 Method Not Allowed` (endpoint público esperando `POST`) |
+
+---
+
+## 5. Pendientes administrativos para el cierre del hackatón
+
+1. **Registro en `pey.build` (antes del 10 dic 23:59 CDMX):** crear proyecto + vincular equipo usando los textos de [`ENTREGA_HACKATON.md`](../ENTREGA_HACKATON.md).
+2. **Video demo ≤3 min y envío final (antes del 12 dic 23:59 CDMX):** grabar siguiendo el guion de [`ENTREGA_HACKATON.md`](../ENTREGA_HACKATON.md) (pago real de `$1.00 MXN` con `+ Crear cuenta demo ($1.00)`).
+3. **Opcional:** conectar remoto GitHub (`git remote add origin ... && git push -u origin main`) si el formulario pide URL de repositorio público.

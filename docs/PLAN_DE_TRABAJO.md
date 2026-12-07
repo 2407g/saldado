@@ -12,31 +12,31 @@
 
 El mínimo que **califica y ya es ganador**:
 
-- [ ] `infra/migrations/001_saldado_core.sql` aplicado en Supabase.
-- [ ] Seed de una cuenta vencida demo (`infra/seed/`).
-- [ ] `lib/pey/adapter.ts` → `createQrCharge` contra `POST /codi/qr` (producción).
-- [ ] `app/api/cobros/route.ts` → crea el cobro y guarda `pey_transaction_id` + `numRef`→cuenta.
-- [ ] `app/api/webhooks/pey/[negocioId]/route.ts` → verifica firma (Standard Webhooks) + idempotencia + marca `pagada`.
-- [ ] `lib/cfdi/` → timbra CFDI 4.0 (default **XAXX010101000**, sin pedir RFC al juez).
-- [ ] `app/demo` → split-screen: izq. tablero cartera; der. QR/enlace CoDi. Al pagar → salta a `PAGADO` en vivo (Supabase Realtime) + aparece el CFDI.
-- [ ] Prueba con **pago real de $5** en producción.
+- [x] `infra/migrations/001_saldado_core.sql` (y `002_auditoria_rls.sql`) aplicado en Supabase.
+- [x] Seed de cuentas vencidas demo (`infra/seed/seed.sql`) + botón multi-jurado `POST /api/cuentas/demo`.
+- [x] `lib/pey/adapter.ts` → `createQrCharge` / `createPushCharge` contra `api.pey.mx` (producción).
+- [x] `app/api/cobros/route.ts` → crea el cobro (QR / Push / Enlace `/pagar/[cobroId]`) y guarda `pey_charge_id` + `num_ref`.
+- [x] `app/api/webhooks/pey/[negocioId]/route.ts` → verifica firma (Standard Webhooks) + idempotencia + confirma `GET /transaction` + marca `pagada`.
+- [x] `lib/cfdi/` → timbra CFDI 4.0 (default **XAXX010101000**, switch opcional RFC + proxy PDF/XML).
+- [x] `app/demo` → split-screen: izq. tablero cartera; der. QR/Push/Enlace CoDi. Al pagar → salta a `PAGADO` en vivo (Supabase Realtime) + aparece el CFDI y recibo verificable.
+- [x] Prueba con **pago real de $1.00 MXN** en producción (BanCoppel → webhook `codi.qr.payment_received` → CFDI `B8794BF1-D595-407D-9422-0B48AA9618DE`).
 
-**Criterio de "P0 listo":** un pago CoDi real mueve la cuenta a PAGADO y emite CFDI, visible en la URL pública, sin tocar el teclado.
+**Criterio de "P0 listo":** ✅ Cumplido y verificado en `https://saldado-zeta.vercel.app/demo`.
 
 ---
 
 ## P1 — Diferenciadores (suben al 1er lugar)
 
-- [ ] **Cerebro de Cobranza** (`lib/cobranza/`, sobre el `text-agent` reciclado): el agente contacta, y **negocia parcialidades** dentro de una política; genera el cobro CoDi por el monto acordado. Chat web (juez) + WhatsApp.
-- [ ] **Lectura de cartera desde fuente real** (`lib/crm/`): un Google Sheet o Airtable con la cartera vencida (conectores ya existentes en aurbit-ads). Momento "empresa real".
+- [x] **Cerebro de Cobranza** (`lib/cobranza/`, `app/api/cobranza/route.ts`): interpreta mensajes, negocia parcialidades/pronto pago dentro de política, guarda en `planes_pago` y genera el cobro CoDi real por el monto acordado desde `/demo`. *(Canal WhatsApp externo opcional fuera de scope web.)*
+- [x] **Lectura de cartera desde fuente real** (`lib/crm/sheet.ts`, `app/api/cartera/sync/route.ts`): importación CSV desde Google Sheet público o Sheet demo con deduplicación.
 
 ---
 
 ## P2 — Remate (solo si P0+P1 sólidos)
 
-- [ ] **Voz IA** (Vapi reciclado): el agente llama y manda el enlace CoDi a mitad de llamada — estrella del video.
-- [ ] **Recibo verificable** (`lib/audit/`, ReasoningAuditEngine reciclado) visible en el recibo.
-- [ ] **Grafo de Flow Studio** iluminándose al caer el webhook (remate visual).
+- [x] **Voz IA** (`app/api/vapi/llamar/route.ts`): disparador controlado desde `/demo` con rate-limit estricto y modo seguro `dry_run` auditado (listo para live si se agregan credenciales `VAPI_*`).
+- [x] **Recibo verificable** (`lib/audit/merkle.ts`): hash Merkle SHA-256 en TypeScript puro visible y verificable en el recibo `PAGADO ✓` (sin blockchain).
+- [ ] **Grafo de Flow Studio** iluminándose al caer el webhook (remate visual opcional, no requerido para entrega).
 
 ## Visión (NO se codea, solo en el pitch)
 
@@ -44,8 +44,9 @@ El mínimo que **califica y ya es ganador**:
 
 ---
 
-## Bloqueadores (responsabilidad del fundador, urgentes)
+## Bloqueadores / pendientes administrativos
 
-1. **Alta productiva de pey** (RFC/CSF + CLABE validada) → sin esto no hay calificación.
-2. **Llaves**: `PEY_API_KEY`, `PEY_WEBHOOK_SECRET`, `FACTURAPI_KEY`.
-3. **Registrar el proyecto en pey.build** (antes del 10 dic).
+1. [x] **Alta productiva de pey**: resuelta vinculando `sk_live_...8s52` con la cuenta de prueba oficial de `docs.pey.mx` (CLABE `012180015826225713`, activación inmediata en producción).
+2. [x] **Llaves cargadas en producción (Vercel + `.env.local`)**: `PEY_API_KEY`, `PEY_WEBHOOK_SECRET`, `FACTURAPI_KEY`, Supabase y `SALDADO_ENCRYPTION_KEY`.
+3. [ ] **Registrar el proyecto en `pey.build`** (antes del **10 dic 23:59 CDMX**).
+4. [ ] **Grabar video demo ≤3 min y enviar entrega final** (antes del **12 dic 23:59 CDMX**). Ver [`ENTREGA_HACKATON.md`](../ENTREGA_HACKATON.md).
