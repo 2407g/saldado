@@ -136,12 +136,20 @@ export default function DemoClient({
   // Vapi (voz)
   const [vapiPhone, setVapiPhone] = useState("");
   const [vapiResult, setVapiResult] = useState<{
-    loading: boolean;
+    phase: "idle" | "dialing" | "in_call" | "cobro_enviado" | "dry_run" | "error";
+    callId?: string | null;
     mode?: string;
     msg?: string;
     script?: string;
     err?: string;
-  }>({ loading: false });
+    cobroLive?: {
+      cobroId: string;
+      metodo: string;
+      montoCentavos: number;
+      numRef: string;
+      paymentUrl: string | null;
+    };
+  }>({ phase: "idle" });
 
   const activeCuenta = useMemo(
     () => cuentas.find((c) => c.id === activeId) ?? null,
@@ -183,6 +191,16 @@ export default function DemoClient({
     }
   }, []);
 
+  // Al seleccionar otra cuenta, prellena el teléfono y limpia el estado de llamada anterior.
+  useEffect(() => {
+    setVapiResult({ phase: "idle" });
+    const cuenta = cuentas.find((c) => c.id === activeId);
+    if (cuenta) {
+      setVapiPhone((cuenta.cliente_tel ?? "").replace(/^\+52/, ""));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId]);
+
   // Al cambiar de cuenta activa o pasar a pagada, cargar recibo automáticamente.
   useEffect(() => {
     setError(null);
@@ -191,7 +209,6 @@ export default function DemoClient({
       setRecibo(null);
       return;
     }
-    setVapiPhone((activeCuenta.cliente_tel ?? "").replace(/^\+52/, ""));
     if (activeCuenta.estatus === "pagada") {
       void cargarRecibo(activeCuenta.id);
     } else {
@@ -199,7 +216,7 @@ export default function DemoClient({
     }
   }, [activeCuenta, cargarRecibo]);
 
-  // Supabase Realtime: UPDATE e INSERT en cuentas_por_cobrar.
+  // Supabase Realtime: UPDATE e INSERT en cuentas_por_cobrar + INSERT en cobros (tool calling Vapi).
   useEffect(() => {
     if (!configured) return;
     const sb = supabaseBrowser();
@@ -213,6 +230,11 @@ export default function DemoClient({
           setCuentas((prev) =>
             prev.map((c) => (c.id === row.id ? { ...c, estatus: row.estatus, monto_centavos: row.monto_centavos } : c)),
           );
+          if (row.id === activeId && row.estatus === "en_cobro") {
+            setVapiResult((prev) =>
+              prev.phase === "in_call" ? { ...prev, phase: "cobro_enviado" } : prev,
+            );
+          }
           if (row.estatus === "pagada" && row.id === activeId) {
             void cargarRecibo(row.id);
           }
@@ -224,6 +246,50 @@ export default function DemoClient({
         (payload) => {
           const row = payload.new as Cuenta;
           setCuentas((prev) => (prev.some((c) => c.id === row.id) ? prev : [row, ...prev]));
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "cobros" },
+        (payload) => {
+          const row = payload.new as {
+            id: string;
+            cuenta_id: string;
+            pey_charge_id?: string | null;
+            num_ref: string;
+            metodo: "qr" | "pn" | "enlace";
+            monto_centavos: number;
+            qr_payload?: string | null;
+            payment_url?: string | null;
+          };
+          if (row.cuenta_id !== activeId) return;
+          setVapiResult((prev) =>
+            prev.phase === "in_call" || prev.phase === "cobro_enviado"
+              ? {
+                  ...prev,
+                  phase: "cobro_enviado",
+                  cobroLive: {
+                    cobroId: row.id,
+                    metodo: row.metodo,
+                    montoCentavos: Number(row.monto_centavos),
+                    numRef: row.num_ref,
+                    paymentUrl: row.payment_url ?? null,
+                  },
+                }
+              : prev,
+          );
+          void renderCobroVisual(
+            {
+              cobroId: row.id,
+              chargeId: row.pey_charge_id ?? row.id,
+              metodo: row.metodo,
+              numRef: row.num_ref,
+              montoCentavos: Number(row.monto_centavos),
+              qrPayload: row.qr_payload ?? null,
+              paymentUrl: row.payment_url ?? null,
+            },
+            Number(row.monto_centavos),
+          );
         },
       )
       .subscribe();
@@ -413,29 +479,43 @@ export default function DemoClient({
     }
   }
 
+  const vapiPhonePreview = useMemo(() => {
+    const digits = vapiPhone.replace(/\D/g, "");
+    const local10 =
+      digits.length === 10
+        ? digits
+        : digits.length === 12 && digits.startsWith("52")
+          ? digits.slice(2)
+          : digits.length === 13 && digits.startsWith("521")
+            ? digits.slice(3)
+            : null;
+    return local10 ? { e164: `+52${local10}`, local10 } : null;
+  }, [vapiPhone]);
+
   async function lanzarVapi() {
     if (!activeCuenta) return;
-    setVapiResult({ loading: true });
+    setVapiResult({ phase: "dialing" });
     try {
       const res = await fetch("/api/vapi/llamar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           cuentaId: activeCuenta.id,
-          telefono: vapiPhone.replace(/\s+/g, ""),
+          telefono: vapiPhone.trim(),
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.detail ?? data?.error ?? "No se pudo preparar la llamada");
       setVapiResult({
-        loading: false,
+        phase: data.mode === "live" ? "in_call" : "dry_run",
+        callId: data.callId ?? null,
         mode: data.mode,
         msg: data.mensaje,
         script: data.script,
       });
     } catch (e) {
       setVapiResult({
-        loading: false,
+        phase: "error",
         err: e instanceof Error ? e.message : "Error Vapi",
       });
     }
@@ -861,37 +941,87 @@ export default function DemoClient({
                 {/* Tab Voz IA (Vapi) */}
                 {rightTab === "voz" && (
                   <div className="receipt-box" style={{ marginTop: 0, marginBottom: 12 }}>
-                    <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>
-                      Recordatorio saliente con Voz IA (Vapi)
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                      <div style={{ fontWeight: 700, fontSize: 14 }}>
+                        Llamada saliente con Voz IA (Vapi + CoDi en vivo)
+                      </div>
+                      {vapiResult.phase === "dialing" && (
+                        <span className="badge badge-en_cobro">Marcando…</span>
+                      )}
+                      {vapiResult.phase === "in_call" && (
+                        <span className="badge badge-en_cobro">En llamada</span>
+                      )}
+                      {vapiResult.phase === "cobro_enviado" && (
+                        <span className="badge badge-pagada">Cobro CoDi enviado ✓</span>
+                      )}
+                      {vapiResult.phase === "dry_run" && (
+                        <span className="pill">Modo seguro (dry_run)</span>
+                      )}
                     </div>
+
                     <p className="hint" style={{ marginTop: 0 }}>
-                      Disparador controlado (máx. 3/5 min). Sin credenciales <code>VAPI_*</code> corre en modo seguro auditado.
+                      Edita el número destino (10 dígitos MX). Al acordar el pago en llamada, Vapi dispara el cobro CoDi real vía <code>generar_cobro_codi</code>.
                     </p>
+
                     <div style={{ display: "flex", gap: 8 }}>
                       <input
                         className="input"
                         type="tel"
-                        placeholder="Teléfono (10 dígitos)"
+                        placeholder="Ej. 5512345678 o +525512345678"
                         value={vapiPhone}
                         onChange={(e) => setVapiPhone(e.target.value)}
                       />
                       <button
                         className="btn"
                         type="button"
-                        disabled={vapiResult.loading}
+                        disabled={vapiResult.phase === "dialing" || !vapiPhonePreview}
                         onClick={lanzarVapi}
                       >
-                        {vapiResult.loading ? "Preparando…" : "Lanzar recordatorio de voz"}
+                        {vapiResult.phase === "dialing" ? "Marcando…" : "Llamar y cobrar CoDi"}
                       </button>
                     </div>
-                    {vapiResult.msg && (
+
+                    <p className="hint" style={{ fontSize: 11, marginTop: 6, marginBottom: 0 }}>
+                      {vapiPhonePreview
+                        ? `Normalizado → Vapi: ${vapiPhonePreview.e164} · Pey Push CoDi: ${vapiPhonePreview.local10}`
+                        : "Ingresa un teléfono mexicano válido de 10 dígitos para habilitar la llamada."}
+                    </p>
+
+                    {vapiResult.phase === "in_call" && (
+                      <div className="receipt-box" style={{ background: "var(--panel-2)", marginTop: 10 }}>
+                        <div style={{ fontWeight: 600, fontSize: 13, color: "var(--warn)" }}>
+                          ● En llamada en vivo {vapiResult.callId ? `(ID: ${vapiResult.callId})` : ""}
+                        </div>
+                        <p className="hint" style={{ marginBottom: 0, marginTop: 4 }}>
+                          Esperando acuerdo verbal del cliente. Cuando el agente invoque CoDi, esta tarjeta se actualizará en vivo.
+                        </p>
+                      </div>
+                    )}
+
+                    {vapiResult.phase === "cobro_enviado" && (
+                      <div className="receipt-box" style={{ background: "var(--panel-2)", borderColor: "var(--ok)", marginTop: 10 }}>
+                        <div style={{ fontWeight: 700, fontSize: 13, color: "var(--ok)" }}>
+                          ✓ Cobro CoDi enviado durante la llamada
+                        </div>
+                        {vapiResult.cobroLive && (
+                          <p className="hint" style={{ marginBottom: 0, marginTop: 4 }}>
+                            {mxn(vapiResult.cobroLive.montoCentavos)} · Método{" "}
+                            <strong>{vapiResult.cobroLive.metodo === "pn" ? "Push CoDi" : "Enlace"}</strong> · Ref. #{vapiResult.cobroLive.numRef}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {vapiResult.phase === "dry_run" && vapiResult.msg && (
                       <div style={{ marginTop: 10 }}>
-                        <span className="pill">{vapiResult.mode}</span>
                         <p className="hint" style={{ color: "var(--ok)", marginBottom: 4 }}>{vapiResult.msg}</p>
                         {vapiResult.script && <p className="hint" style={{ marginBottom: 0 }}>“{vapiResult.script}”</p>}
                       </div>
                     )}
-                    {vapiResult.err && <p className="hint" style={{ color: "var(--danger)" }}>{vapiResult.err}</p>}
+
+                    {vapiResult.phase === "error" && vapiResult.err && (
+                      <p className="hint" style={{ color: "var(--danger)", marginBottom: 0 }}>{vapiResult.err}</p>
+                    )}
                   </div>
                 )}
 

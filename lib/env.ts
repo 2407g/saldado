@@ -41,4 +41,11 @@ export const serverEnv = {
   get facturapiKey() { return optional("FACTURAPI_KEY"); },
   get encryptionKey() { return optional("SALDADO_ENCRYPTION_KEY"); },
   get anthropicKey() { return optional("ANTHROPIC_API_KEY"); },
+  get vapiApiKey() { return optional("VAPI_API_KEY"); },
+  get vapiPhoneNumberId() { return optional("VAPI_PHONE_NUMBER_ID"); },
+  get vapiAssistantId() { return optional("VAPI_ASSISTANT_ID"); },
+  get vapiWebhookSecret() { return optional("VAPI_WEBHOOK_SECRET"); },
+  get twilioAccountSid() { return optional("TWILIO_ACCOUNT_SID"); },
+  get twilioAuthToken() { return optional("TWILIO_AUTH_TOKEN"); },
+  get twilioFromNumber() { return optional("TWILIO_FROM_NUMBER"); },
 };

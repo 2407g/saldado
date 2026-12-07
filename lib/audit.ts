@@ -21,7 +21,8 @@ export type AuditAction =
   | "agente.negociacion"
   | "cuenta.demo_creada"
   | "cartera.sincronizada"
-  | "vapi.llamada";
+  | "vapi.llamada"
+  | "vapi.tool_cobro";
 
 export interface AuditEntry {
   negocioId: string | null;
