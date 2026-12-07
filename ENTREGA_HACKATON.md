@@ -13,8 +13,9 @@ Para total cumplimiento con las reglas del Hackatón México 2026, declaramos ex
 - **Tablero split-screen y página hospedada de pago:** `app/demo/page.tsx`, `app/demo/DemoClient.tsx`, `app/pagar/[cobroId]/page.tsx`, `app/pagar/[cobroId]/PagarClient.tsx`, `app/globals.css`.
 - **Base de datos, RLS, Realtime y utilidades multi-tenant:** `infra/migrations/001_saldado_core.sql`, `infra/migrations/002_auditoria_rls.sql`, `infra/seed/seed.sql`, `lib/negocios.ts`, `lib/crypto.ts`, `lib/audit.ts`, `lib/rate-limit.ts`.
 - **Comprobante público, proxy PDF/XML y resiliencia multi-jurado:** `app/api/cuentas/[id]/recibo/route.ts`, `app/api/cuentas/[id]/recibo/archivo/route.ts`, `app/api/cuentas/demo/route.ts`.
-- **Cerebro de Cobranza (política de parcialidades + intérprete):** `lib/cobranza/policy.ts`, `lib/cobranza/agent.ts`, `app/api/cobranza/route.ts`.
+- **Cerebro de Cobranza (política de parcialidades + Claude tool calling):** `lib/cobranza/policy.ts`, `lib/cobranza/agent.ts`, `app/api/cobranza/route.ts`.
 - **Conector de cartera CSV / Google Sheet:** `lib/crm/sheet.ts`, `app/api/cartera/sync/route.ts`.
+- **Voz IA en vivo (Vapi tool calling) y Mensajería Twilio:** `lib/vapi/phone.ts`, `app/api/vapi/webhook/route.ts`, `lib/messaging/twilio.ts`, `app/api/twilio/webhook/route.ts`.
 
 ### Componentes previos reciclados / patrones adaptados
 - **Timbrado CFDI 4.0 (`lib/cfdi/facturapi.ts`):** adaptado de `aurbit-ads/app/api/facturacion/timbrar/route.ts` con default `XAXX010101000` (Público en General) y switch opcional de RFC.
@@ -22,7 +23,7 @@ Para total cumplimiento con las reglas del Hackatón México 2026, declaramos ex
 - **Agente conversacional (`lib/cobranza/agent.ts`):** patrón de `aurbit-ads/lib/agents/text-agent.ts` adaptado con fallback determinista en español.
 - **Conector Sheet (`lib/crm/sheet.ts`):** patrón de `aurbit-ads/lib/engine/node-handlers.ts` adaptado a CSV público con validación anti-SSRF.
 - **Recibo verificable (`lib/audit/merkle.ts`):** hash Merkle SHA-256 en TypeScript puro adaptado de `packages/aurbit-acg/gateway/ReasoningAuditEngine.ts` (sin blockchain ni criptoactivos).
-- **Disparador de voz Vapi (`app/api/vapi/llamar/route.ts`):** adaptado de `aurbit-ads/app/api/vapi/*` con rate-limit estricto y modo seguro `dry_run`.
+- **Disparador de voz Vapi (`app/api/vapi/llamar/route.ts` + `app/api/vapi/webhook/route.ts`):** adaptado de `aurbit-ads/app/api/vapi/*` con rate-limit estricto (`3/5 min`) y herramienta en vivo `generar_cobro_codi`.
 
 ### Excluidos explícitamente
 - Cero contratos inteligentes, cero cripto/blockchain, cero escrow o agregación de pagos de terceros, y cero simuladores `SandboxSTPProvider`/STP. Cada negocio cobra con su propia llave de pey directo a su cuenta bancaria.

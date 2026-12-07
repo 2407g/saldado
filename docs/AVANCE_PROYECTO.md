@@ -9,8 +9,8 @@
 **Saldado** está **100% operativo en producción**, con cobros CoDi reales contra `https://api.pey.mx`, webhook verificado con Standard Webhooks, actualización en vivo por Supabase Realtime, timbrado automático de CFDI 4.0 con Facturapi, recibo verificable Merkle SHA-256 en TypeScript puro, Cerebro de Cobranza conversacional y sincronización de cartera desde Google Sheets / CSV.
 
 - **URL pública en producción (sin login):** `https://saldado-zeta.vercel.app/demo`
-- **Proyecto Vercel:** `g2407g3-6088/saldado` (último deploy verificado: `dpl_FUdGroRXkpr64uHEYE9qbdigGSwa`)
-- **Commit base de código:** `807d14c` (rama `main`, repositorio Git limpio, sin secretos rastreados)
+- **Proyecto Vercel:** `g2407g3-6088/saldado` (último deploy verificado: `dpl_UaAM8hjWLhDTgQtbBVzjH5aVqVeQ`)
+- **Commits en `main`:** `807d14c` (Fases 1–4), `79b2c3e` (docs), `e20090e` (Vapi live tool calling), `f183d55` (Claude tool calling + mensajería Twilio + barra de canales) — repositorio limpio, sin secretos rastreados.
 
 ---
 
@@ -51,15 +51,17 @@
   - `POST /api/cuentas/demo` ([`route.ts`](../app/api/cuentas/demo/route.ts)): crea cuentas vencidas frescas de `$1.00 MXN` sin borrar `eventos_webhook`, `facturas` ni `logs_auditoria`.
 
 ### Fase 2 — P1 Diferenciadores
-- **Cerebro de Cobranza:**
-  - [`lib/cobranza/policy.ts`](../lib/cobranza/policy.ts) + [`lib/cobranza/agent.ts`](../lib/cobranza/agent.ts) + [`app/api/cobranza/route.ts`](../app/api/cobranza/route.ts): interpreta español natural (Claude si hay `ANTHROPIC_API_KEY`, fallback determinista garantizado), aplica política de parcialidades o pronto pago, registra en `planes_pago` y emite el cobro CoDi real por el monto acordado.
+- **Cerebro de Cobranza (Claude tool calling + determinista):**
+  - [`lib/cobranza/policy.ts`](../lib/cobranza/policy.ts) + [`lib/cobranza/agent.ts`](../lib/cobranza/agent.ts) + [`app/api/cobranza/route.ts`](../app/api/cobranza/route.ts): usa Anthropic Messages API (`claude-haiku-4-5` o `ANTHROPIC_MODEL`) con tool calling estricto (`proponer_acuerdo_codi`) acotado por política, más fallback determinista corregido (`\bpagos\b` en plural para que `"Pago el total ahora"` liquide el 100% en 1 pago). Registra parcialidades en `planes_pago` y emite el cobro CoDi real.
+- **Mensajería automática y bidireccional (Twilio):**
+  - [`lib/messaging/twilio.ts`](../lib/messaging/twilio.ts) + [`app/api/twilio/webhook/route.ts`](../app/api/twilio/webhook/route.ts): al emitir cobros (`lib/cobros.ts`) envía automáticamente por SMS el enlace `/pagar/[cobroId]` si hay credenciales `TWILIO_*`, y atiende mensajes entrantes SMS/WhatsApp pasándolos por el agente de Claude/determinista y respondiendo TwiML con el cobro CoDi actualizado.
 - **Sync de cartera real:**
   - [`lib/crm/sheet.ts`](../lib/crm/sheet.ts) + [`app/api/cartera/sync/route.ts`](../app/api/cartera/sync/route.ts): importa CSV desde Google Sheet público (reescritura `/export?format=csv` + validación anti-SSRF) o Sheet demo con deduplicación.
 
-### Fase 3 — P2 Confianza y métricas CFO
+### Fase 3 — P2 Confianza, Voz en vivo y métricas CFO
 - **Recibo verificable sin blockchain:** [`lib/audit/merkle.ts`](../lib/audit/merkle.ts) calcula y verifica en tiempo constante el Merkle Root SHA-256 sobre `cuenta_id`, `monto_centavos`, `pey_transaction_id` y `uuid_cfdi`.
-- **Tablero Split-Screen y KPIs CFO:** [`app/demo/page.tsx`](../app/demo/page.tsx), [`app/demo/DemoClient.tsx`](../app/demo/DemoClient.tsx) y [`app/globals.css`](../app/globals.css) muestran cartera por cobrar, recuperado en vivo, ahorro en comisiones (`CoDi 0%` vs `tarjeta 4.176%`) y CFDIs timbrados, con suscripción Realtime a `INSERT` y `UPDATE`.
-- **Voz IA controlada:** [`app/api/vapi/llamar/route.ts`](../app/api/vapi/llamar/route.ts) con rate-limit (`3 req / 5 min`) y modo seguro `dry_run` auditado cuando no hay credenciales `VAPI_*`.
+- **Tablero Split-Screen, barra de canales y KPIs CFO:** [`app/demo/page.tsx`](../app/demo/page.tsx), [`app/demo/DemoClient.tsx`](../app/demo/DemoClient.tsx) y [`app/globals.css`](../app/globals.css) muestran barra ejecutiva de canales (`CoDi Live`, `CFDI 4.0`, `Claude IA`, `Voz Vapi`, `Mensajería Twilio`), cartera por cobrar, recuperado en vivo, ahorro en comisiones (`CoDi 0%` vs `tarjeta 4.176%`) y CFDIs timbrados, con suscripción Realtime a `INSERT` y `UPDATE` (`cuentas_por_cobrar` y `cobros`).
+- **Voz IA en vivo (Vapi + Tool Calling):** [`lib/vapi/phone.ts`](../lib/vapi/phone.ts), [`app/api/vapi/llamar/route.ts`](../app/api/vapi/llamar/route.ts) y [`app/api/vapi/webhook/route.ts`](../app/api/vapi/webhook/route.ts): normalizan teléfonos MX (`+52` / 10 dígitos), mantienen rate-limit (`3 req / 5 min`), arman asistente en español de México y ejecutan la tool `generar_cobro_codi` en tiempo real durante la llamada (Push CoDi + SMS + actualización Realtime en `/demo`).
 
 ### Fase 4 — Entregables, cumplimiento y Git
 - [`COMPONENTES_PREVIOS.md`](COMPONENTES_PREVIOS.md) reconciliado 1:1 con los archivos reales en producción.
@@ -82,6 +84,10 @@
 | `GET /api/cuentas/.../recibo/archivo?formato=pdf` | `200 OK` (`application/pdf`, `93,675` bytes, firma `%PDF-`) |
 | `GET /api/cuentas/.../recibo/archivo?formato=xml` | `200 OK` (`application/xml; charset=utf-8`, `4,486` bytes) |
 | `GET /pagar/e4ed09e2-f08c-4ae4-9548-f73305e668d2` | `200 OK` |
+| `GET /` | `307` → `/demo` |
+| `POST /api/cobranza` (`"Pago el total ahora"`, `generarCobro: false`) | `200 OK` (`politica: "total"`, `parcialidades: 1`, `montoCobroCentavos: 1200`) |
+| `POST /api/vapi/webhook` (`status-update` + `tool-calls` fuera de política) | `200 OK` (`{ ok: true }` y `{ results: [{ toolCallId, result }] }`) |
+| `POST /api/twilio/webhook` (`From=+525500000002`, saludo) | `200 OK` (`text/xml` TwiML `<Response><Message>...</Message></Response>`) |
 | `GET /api/webhooks/pey/00000000-0000-0000-0000-0000000000a1` | `405 Method Not Allowed` (endpoint público esperando `POST`) |
 
 ---

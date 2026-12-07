@@ -8,8 +8,9 @@
 - **UI pública y experiencia de pago**: `app/demo/page.tsx`, `app/demo/DemoClient.tsx`, `app/pagar/[cobroId]/page.tsx`, `app/pagar/[cobroId]/PagarClient.tsx`, `app/globals.css`.
 - **Modelo de datos, RLS y auditoría**: `infra/migrations/001_saldado_core.sql`, `infra/migrations/002_auditoria_rls.sql`, `infra/seed/seed.sql`, `lib/audit.ts`, `lib/negocios.ts`, `lib/crypto.ts`, `lib/rate-limit.ts`.
 - **Comprobante público y proxy CFDI**: `app/api/cuentas/[id]/recibo/route.ts`, `app/api/cuentas/[id]/recibo/archivo/route.ts`, `app/api/cuentas/demo/route.ts`.
-- **Cerebro de Cobranza (política de parcialidades + intérprete IA)**: `lib/cobranza/policy.ts`, `lib/cobranza/agent.ts`, `app/api/cobranza/route.ts`.
+- **Cerebro de Cobranza (política de parcialidades + Claude tool calling)**: `lib/cobranza/policy.ts`, `lib/cobranza/agent.ts`, `app/api/cobranza/route.ts`.
 - **Sync de cartera CSV / Google Sheet**: `lib/crm/sheet.ts`, `app/api/cartera/sync/route.ts`.
+- **Voz IA en vivo (Vapi tool calling) y Mensajería Twilio**: `lib/vapi/phone.ts`, `app/api/vapi/webhook/route.ts`, `lib/messaging/twilio.ts`, `app/api/twilio/webhook/route.ts`.
 
 ## Componentes PREVIOS reciclados / patrones adaptados (declarados)
 
@@ -20,7 +21,7 @@
 | Lógica conversacional con estado | `aurbit-ads/lib/agents/text-agent.ts` | Patrón adaptado en `lib/cobranza/agent.ts` (opcional Anthropic + motor determinista en español). |
 | Conector de cartera desde Google Sheet | `aurbit-ads/lib/engine/node-handlers.ts` | Patrón adaptado para CSV público en `lib/crm/sheet.ts` + `app/api/cartera/sync/route.ts`. |
 | Recibo verificable (Merkle SHA-256 en TS puro) | `packages/aurbit-acg/gateway/ReasoningAuditEngine.ts` | Algoritmo adaptado en TypeScript puro (`node:crypto`) en `lib/audit/merkle.ts`. **Sin blockchain.** |
-| Disparador de voz saliente (Vapi) | `aurbit-ads/app/api/vapi/*` | Adaptado con rate-limit estricto y modo seguro `dry_run` en `app/api/vapi/llamar/route.ts`. |
+| Disparador de voz saliente (Vapi) | `aurbit-ads/app/api/vapi/*` | Adaptado con rate-limit estricto (`3/5 min`) y tool calling en vivo en `app/api/vapi/llamar/route.ts` + `app/api/vapi/webhook/route.ts`. |
 
 ## Explícitamente NO usado (para cumplir reglas del hackatón)
 
