@@ -1,0 +1,93 @@
+/**
+ * POST /api/cobros — crea un Mensaje de Cobro CoDi para una cuenta por cobrar.
+ *
+ * Body: { cuentaId, metodo: "qr" | "pn" | "enlace", payerPhone?, receptor? }
+ * Seguridad: rate limit por IP · validación zod · el MONTO sale de la BD (nunca
+ * del cliente) · se cobra con la llave del PROPIO negocio · auditoría.
+ */
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { getNegocioConfig } from "@/lib/negocios";
+import { checkRateLimit, clientIp } from "@/lib/rate-limit";
+import { emitirCobroCodi, ReceptorSchema, resolvePublicOrigin } from "@/lib/cobros";
+
+const BodySchema = z.object({
+  cuentaId: z.string().uuid(),
+  metodo: z.enum(["qr", "pn", "enlace"]).default("qr"),
+  payerPhone: z.string().regex(/^\d{10}$/, "teléfono de 10 dígitos").optional(),
+  receptor: ReceptorSchema.optional(),
+});
+
+export async function POST(req: NextRequest) {
+  const rl = checkRateLimit(`cobros:${clientIp(req.headers)}`, 15, 60_000);
+  if (!rl.ok) {
+    return NextResponse.json(
+      { error: "rate_limited" },
+      { status: 429, headers: { "Retry-After": String(Math.ceil(rl.retryAfterMs / 1000)) } },
+    );
+  }
+
+  const parsed = BodySchema.safeParse(await req.json().catch(() => ({})));
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "payload_invalido", detail: parsed.error.issues[0]?.message },
+      { status: 422 },
+    );
+  }
+  const { cuentaId, metodo, payerPhone, receptor } = parsed.data;
+  if (metodo === "pn" && !payerPhone) {
+    return NextResponse.json(
+      { error: "telefono_requerido", detail: "push requiere payerPhone (10 dígitos)" },
+      { status: 422 },
+    );
+  }
+
+  const sb = supabaseAdmin();
+  const { data: cuenta } = await sb
+    .from("cuentas_por_cobrar")
+    .select("id, negocio_id, concepto, monto_centavos, estatus")
+    .eq("id", cuentaId)
+    .maybeSingle();
+
+  if (!cuenta) return NextResponse.json({ error: "cuenta_no_encontrada" }, { status: 404 });
+  if (!["vencida", "en_cobro"].includes(cuenta.estatus as string)) {
+    return NextResponse.json(
+      { error: "estatus_invalido", detail: `la cuenta está ${cuenta.estatus}` },
+      { status: 409 },
+    );
+  }
+
+  const negocio = await getNegocioConfig(cuenta.negocio_id as string);
+  if (!negocio?.peyApiKey) {
+    return NextResponse.json({ error: "negocio_sin_pey" }, { status: 503 });
+  }
+
+  try {
+    const cobro = await emitirCobroCodi({
+      sb,
+      negocio,
+      cuentaId: String(cuenta.id),
+      concepto: `Saldo ${String(cuenta.concepto)}`,
+      montoCentavos: Number(cuenta.monto_centavos),
+      metodo,
+      payerPhone,
+      receptor,
+      origin: resolvePublicOrigin(req.nextUrl.origin),
+    });
+
+    return NextResponse.json({
+      ok: true,
+      cobroId: cobro.cobroId,
+      chargeId: cobro.chargeId,
+      metodo: cobro.metodo,
+      numRef: cobro.numRef,
+      qrPayload: cobro.qrPayload,
+      codiId: cobro.codiId,
+      paymentUrl: cobro.paymentUrl,
+    });
+  } catch (err) {
+    console.error("[cobros] fallo:", err instanceof Error ? err.message : err);
+    return NextResponse.json({ error: "cobro_fallido" }, { status: 502 });
+  }
+}

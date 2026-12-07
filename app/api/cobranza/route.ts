@@ -1,0 +1,160 @@
+/**
+ * POST /api/cobranza — Cerebro de Cobranza conversacional y emisión de acuerdo CoDi.
+ *
+ * Interpreta la propuesta del deudor, evalúa la política de parcialidades/descuento,
+ * registra el plan de pago en `planes_pago` y emite el cobro CoDi real por el
+ * monto acordado directamente en la cuenta pey del negocio.
+ */
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { getNegocioConfig } from "@/lib/negocios";
+import { checkRateLimit, clientIp } from "@/lib/rate-limit";
+import { logAction } from "@/lib/audit";
+import { interpretarMensaje } from "@/lib/cobranza/agent";
+import { negociar, POLITICA_DEFAULT } from "@/lib/cobranza/policy";
+import { emitirCobroCodi, ReceptorSchema, resolvePublicOrigin } from "@/lib/cobros";
+
+const BodySchema = z.object({
+  cuentaId: z.string().uuid(),
+  mensaje: z.string().trim().min(1, "mensaje requerido").max(500),
+  metodo: z.enum(["qr", "pn", "enlace"]).default("qr"),
+  payerPhone: z.string().regex(/^\d{10}$/, "teléfono de 10 dígitos").optional(),
+  generarCobro: z.boolean().default(true),
+  receptor: ReceptorSchema.optional(),
+});
+
+export async function POST(req: NextRequest) {
+  const rl = checkRateLimit(`cobranza:${clientIp(req.headers)}`, 20, 60_000);
+  if (!rl.ok) {
+    return NextResponse.json(
+      { error: "rate_limited" },
+      { status: 429, headers: { "Retry-After": String(Math.ceil(rl.retryAfterMs / 1000)) } },
+    );
+  }
+
+  const parsed = BodySchema.safeParse(await req.json().catch(() => ({})));
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "payload_invalido", detail: parsed.error.issues[0]?.message },
+      { status: 422 },
+    );
+  }
+
+  const { cuentaId, mensaje, metodo, payerPhone, generarCobro, receptor } = parsed.data;
+  if (metodo === "pn" && !payerPhone) {
+    return NextResponse.json(
+      { error: "telefono_requerido", detail: "push requiere payerPhone (10 dígitos)" },
+      { status: 422 },
+    );
+  }
+
+  const sb = supabaseAdmin();
+  const { data: cuenta } = await sb
+    .from("cuentas_por_cobrar")
+    .select("id, negocio_id, cliente_nombre, concepto, monto_centavos, estatus")
+    .eq("id", cuentaId)
+    .maybeSingle();
+
+  if (!cuenta) return NextResponse.json({ error: "cuenta_no_encontrada" }, { status: 404 });
+  if (!["vencida", "en_cobro"].includes(String(cuenta.estatus))) {
+    return NextResponse.json(
+      { error: "estatus_invalido", detail: `la cuenta está ${cuenta.estatus}` },
+      { status: 409 },
+    );
+  }
+
+  const negocio = await getNegocioConfig(String(cuenta.negocio_id));
+  if (!negocio) {
+    return NextResponse.json({ error: "negocio_no_encontrado" }, { status: 404 });
+  }
+
+  const montoTotalCentavos = Number(cuenta.monto_centavos);
+  const { intencion, mensajeConversacional, motor } = await interpretarMensaje(mensaje, {
+    clienteNombre: String(cuenta.cliente_nombre),
+    concepto: String(cuenta.concepto),
+    montoMxn: montoTotalCentavos / 100,
+  });
+
+  const crudo = negociar(montoTotalCentavos, intencion, POLITICA_DEFAULT);
+  const resultado = {
+    ...crudo,
+    montoCobroCentavos: Math.max(1, crudo.montoCobroCentavos),
+  };
+
+  await logAction(sb, {
+    negocioId: negocio.id,
+    accion: "agente.negociacion",
+    detalle: `cuenta=${cuentaId} politica=${resultado.politica}`,
+    meta: {
+      motor,
+      intencion: intencion.tipo,
+      aceptada: resultado.aceptada,
+      parcialidades: resultado.parcialidades,
+      montoCobroMxn: resultado.montoCobroCentavos / 100,
+    },
+  });
+
+  if (!resultado.aceptada || !generarCobro) {
+    return NextResponse.json({
+      ok: true,
+      motor,
+      intencion,
+      resultado,
+      mensajeAgente: mensajeConversacional ?? resultado.resumen,
+      cobro: null,
+    });
+  }
+
+  if (!negocio.peyApiKey) {
+    return NextResponse.json({ error: "negocio_sin_pey" }, { status: 503 });
+  }
+
+  if (resultado.parcialidades > 1) {
+    await sb.from("planes_pago").insert({
+      cuenta_id: cuentaId,
+      parcialidades: resultado.parcialidades,
+      monto_parcial_centavos: resultado.montoCobroCentavos,
+    });
+  }
+
+  const conceptoCobro =
+    resultado.parcialidades > 1
+      ? `Parcialidad 1/${resultado.parcialidades} ${String(cuenta.concepto)}`
+      : `Saldo ${String(cuenta.concepto)}`;
+
+  try {
+    const cobro = await emitirCobroCodi({
+      sb,
+      negocio,
+      cuentaId,
+      concepto: conceptoCobro,
+      montoCentavos: resultado.montoCobroCentavos,
+      metodo,
+      payerPhone,
+      receptor,
+      origin: resolvePublicOrigin(req.nextUrl.origin),
+    });
+
+    return NextResponse.json({
+      ok: true,
+      motor,
+      intencion,
+      resultado,
+      mensajeAgente: resultado.resumen,
+      cobro: {
+        id: cobro.cobroId,
+        chargeId: cobro.chargeId,
+        metodo: cobro.metodo,
+        numRef: cobro.numRef,
+        montoCentavos: cobro.montoCentavos,
+        qrPayload: cobro.qrPayload,
+        codiId: cobro.codiId,
+        paymentUrl: cobro.paymentUrl,
+      },
+    });
+  } catch (err) {
+    console.error("[cobranza] error emitiendo cobro:", err instanceof Error ? err.message : err);
+    return NextResponse.json({ error: "cobro_fallido" }, { status: 502 });
+  }
+}

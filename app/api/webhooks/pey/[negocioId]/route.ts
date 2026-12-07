@@ -1,0 +1,137 @@
+/**
+ * POST /api/webhooks/pey/[negocioId] — CORAZÓN de Saldado.
+ *
+ * pey llama aquí al pagarse un cobro CoDi. Blindaje:
+ *   1. body CRUDO (para verificar firma).
+ *   2. firma Standard Webhooks con el secreto del PROPIO negocio (fail-closed).
+ *   3. idempotencia atómica (UNIQUE en eventos_webhook.transaction_id).
+ *   4. confirmación real con GET /transaction/{id} → status PAID + payableId.
+ *   5. correlación: cobro.pey_charge_id == payableId (o == transactionId / numRef).
+ *   6. reacción: cuenta → pagada + CFDI automático + auditoría.
+ * Nunca expone detalles internos en la respuesta.
+ */
+import { NextRequest, NextResponse } from "next/server";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { getNegocioConfig } from "@/lib/negocios";
+import { readWebhookHeaders, verifyStandardWebhook } from "@/lib/pey/webhook";
+import { getTransaction } from "@/lib/pey/adapter";
+import { timbrarCfdi } from "@/lib/cfdi/facturapi";
+import { logAction } from "@/lib/audit";
+import type { PeyWebhookPayload } from "@/lib/pey/types";
+
+export async function POST(req: NextRequest, { params }: { params: Promise<{ negocioId: string }> }) {
+  const { negocioId } = await params;
+  const sb = supabaseAdmin();
+
+  // 1. Body crudo (no req.json(): rompería la verificación de firma).
+  const rawBody = await req.text();
+
+  // 2. Verificar firma con el secreto del propio negocio.
+  const negocio = await getNegocioConfig(negocioId);
+  if (!negocio?.peyWebhookSecret) {
+    await logAction(sb, { negocioId, accion: "webhook.rechazado", detalle: "negocio sin secreto" });
+    return NextResponse.json({ error: "no_configurado" }, { status: 400 });
+  }
+  if (!verifyStandardWebhook(rawBody, readWebhookHeaders(req.headers), negocio.peyWebhookSecret)) {
+    await logAction(sb, { negocioId, accion: "webhook.rechazado", detalle: "firma inválida" });
+    return NextResponse.json({ error: "firma_invalida" }, { status: 400 });
+  }
+
+  let payload: PeyWebhookPayload;
+  try { payload = JSON.parse(rawBody); } catch { return NextResponse.json({ error: "payload_invalido" }, { status: 400 }); }
+  if (!payload?.transactionId) return NextResponse.json({ error: "payload_invalido" }, { status: 400 });
+
+  // 3. Idempotencia atómica: el INSERT es la puerta.
+  const { error: dupErr } = await sb.from("eventos_webhook").insert({
+    transaction_id: payload.transactionId,
+    tipo_evento: payload.type ?? "codi.payment_received",
+    payload: payload as unknown as Record<string, unknown>,
+    recibido_el: new Date().toISOString(),
+  });
+  if (dupErr) {
+    if (dupErr.code === "23505") {
+      await logAction(sb, { negocioId, accion: "webhook.duplicado", detalle: `tx=${payload.transactionId}` });
+      return NextResponse.json({ ok: true, idempotent: true });
+    }
+    console.error("[pey/webhook] idempotencia:", dupErr.message);
+    return NextResponse.json({ error: "temporal" }, { status: 500 }); // pey reintenta
+  }
+  await logAction(sb, { negocioId, accion: "webhook.recibido", detalle: `tx=${payload.transactionId}` });
+
+  // 4. Confirmar el pago realmente contra pey (no confiar ciegamente).
+  let payableId = payload.payableId;
+  if (negocio.peyApiKey) {
+    try {
+      const info = await getTransaction(payload.transactionId, { apiKey: negocio.peyApiKey });
+      if (info.status !== "PAID") return NextResponse.json({ ok: true, note: "pago no confirmado" });
+      payableId = info.payableId ?? payableId;
+    } catch (err) {
+      console.error("[pey/webhook] confirmación:", err instanceof Error ? err.message : err);
+      return NextResponse.json({ error: "temporal" }, { status: 500 }); // reintentar
+    }
+  }
+
+  // 5. Correlacionar con el cobro: pey_charge_id == payableId | codiQrId | transactionId; o num_ref.
+  type CobroRow = { id: string; cuenta_id: string; monto_centavos: number };
+  const candidatos = [payableId, payload.codiQrId, payload.transactionId].filter(Boolean) as string[];
+  let cobro: CobroRow | null = null;
+  if (candidatos.length) {
+    const { data } = await sb
+      .from("cobros")
+      .select("id, cuenta_id, monto_centavos")
+      .in("pey_charge_id", candidatos)
+      .eq("negocio_id", negocioId)
+      .maybeSingle();
+    cobro = (data as CobroRow | null) ?? null;
+  }
+  if (!cobro && payload.numRef) {
+    const { data } = await sb
+      .from("cobros")
+      .select("id, cuenta_id, monto_centavos")
+      .eq("num_ref", payload.numRef)
+      .eq("negocio_id", negocioId)
+      .maybeSingle();
+    cobro = (data as CobroRow | null) ?? null;
+  }
+  if (!cobro) return NextResponse.json({ ok: true, note: "sin cobro asociado" }); // ack sin reaccionar
+
+  // 6. Reacción autónoma.
+  const nowIso = new Date().toISOString();
+  await sb.from("cobros").update({ estatus: "pagado", pey_transaction_id: payload.transactionId, pagado_el: nowIso }).eq("id", cobro.id);
+  await sb.from("cuentas_por_cobrar").update({ estatus: "pagada", actualizado_el: nowIso }).eq("id", cobro.cuenta_id);
+  await logAction(sb, { negocioId, accion: "cobro.pagado", detalle: `tx=${payload.transactionId}`, meta: { montoMxn: Number(cobro.monto_centavos) / 100 } });
+
+  // CFDI (default Público en General). Best-effort: no revierte el pago.
+  if (negocio.facturapiKey) {
+    try {
+      const ext = payload.metadata?.externalMetadata;
+      const receptor =
+        ext?.cfdi_rfc && ext?.cfdi_nombre && ext?.cfdi_regimen && ext?.cfdi_cp
+          ? {
+              tax_id: ext.cfdi_rfc,
+              legal_name: ext.cfdi_nombre,
+              tax_system: ext.cfdi_regimen,
+              zip: ext.cfdi_cp,
+            }
+          : undefined;
+      const factura = await timbrarCfdi({
+        facturapiKey: negocio.facturapiKey,
+        concepto: `Pago cuenta ${String(cobro.cuenta_id).slice(0, 8)}`,
+        montoMxn: Number(cobro.monto_centavos) / 100,
+        receptor,
+      });
+      await sb.from("facturas").insert({
+        cobro_id: cobro.id,
+        uuid_cfdi: factura.uuid,
+        pdf_url: factura.pdfUrl,
+        xml_url: factura.xmlUrl,
+        receptor_rfc: factura.receptorRfc,
+      });
+      await logAction(sb, { negocioId, accion: "cfdi.timbrado", detalle: `uuid=${factura.uuid}` });
+    } catch (err) {
+      await logAction(sb, { negocioId, accion: "cfdi.error", detalle: err instanceof Error ? err.message : "error" });
+    }
+  }
+
+  return NextResponse.json({ ok: true });
+}

@@ -1,0 +1,44 @@
+/**
+ * Acceso tipado y validado a variables de entorno (solo server).
+ *
+ * Regla de seguridad: los secretos NUNCA se exponen al cliente. Solo las
+ * variables NEXT_PUBLIC_* pueden viajar al browser. Las funciones que leen
+ * secretos (serverEnv) lanzan si se invocan en el cliente.
+ */
+
+function assertServer(name: string): void {
+  if (typeof window !== "undefined") {
+    throw new Error(`[env] "${name}" es un secreto de servidor y no puede leerse en el cliente.`);
+  }
+}
+
+function required(name: string): string {
+  assertServer(name);
+  const v = process.env[name];
+  if (!v) throw new Error(`[env] falta la variable requerida ${name}`);
+  return v;
+}
+
+function optional(name: string): string | undefined {
+  assertServer(name);
+  return process.env[name] || undefined;
+}
+
+/** Variables públicas (seguras para el browser). */
+export const publicEnv = {
+  appUrl: process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
+  supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
+  supabaseAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "",
+};
+
+/** Secretos de servidor. Lectura perezosa: no rompe el build si faltan. */
+export const serverEnv = {
+  get supabaseServiceRole() { return required("SUPABASE_SERVICE_ROLE_KEY"); },
+  get peyApiKey() { return optional("PEY_API_KEY"); },
+  get peyApiBase() { return optional("PEY_API_BASE"); },
+  get peyBankAccountId() { return optional("PEY_BANK_ACCOUNT_ID"); },
+  get peyWebhookSecret() { return optional("PEY_WEBHOOK_SECRET"); },
+  get facturapiKey() { return optional("FACTURAPI_KEY"); },
+  get encryptionKey() { return optional("SALDADO_ENCRYPTION_KEY"); },
+  get anthropicKey() { return optional("ANTHROPIC_API_KEY"); },
+};
