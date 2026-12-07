@@ -5,7 +5,7 @@
  *   1. Valida el monto acordado contra `lib/cobranza/policy.ts`.
  *   2. Emite el cobro CoDi real contra Pey (`createPushCharge` o enlace `/pagar/[cobroId]`)
  *      y lo persiste en Supabase (Realtime cambia `/demo` a `en_cobro` en vivo).
- *   3. Si hay variables `TWILIO_*` configuradas, envía el enlace por SMS (best-effort).
+ *   3. Envía automáticamente el enlace `/pagar/[cobroId]` por SMS vía Twilio si está configurado.
  *   4. Responde SIEMPRE HTTP 200 con `{ results: [{ toolCallId, result: "..." }] }`.
  */
 import crypto from "node:crypto";
@@ -46,11 +46,6 @@ function timingSafeSecretMatch(provided: string | null, expected: string): boole
   return crypto.timingSafeEqual(a, b);
 }
 
-function resolveWebhookOrigin(requestOrigin: string): string {
-  const origin = resolvePublicOrigin(requestOrigin);
-  return origin.includes("localhost") ? "https://saldado-zeta.vercel.app" : origin;
-}
-
 function parseToolArgs(rawArgs: unknown): Record<string, unknown> {
   if (!rawArgs) return {};
   if (typeof rawArgs === "string") {
@@ -62,30 +57,6 @@ function parseToolArgs(rawArgs: unknown): Record<string, unknown> {
   }
   if (typeof rawArgs === "object") return rawArgs as Record<string, unknown>;
   return {};
-}
-
-async function enviarSmsTwilio(toE164: string, bodyText: string): Promise<boolean> {
-  const sid = serverEnv.twilioAccountSid;
-  const token = serverEnv.twilioAuthToken;
-  const from = serverEnv.twilioFromNumber;
-  if (!sid || !token || !from) return false;
-
-  try {
-    const auth = Buffer.from(`${sid}:${token}`).toString("base64");
-    const params = new URLSearchParams({ To: toE164, From: from, Body: bodyText });
-    const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${auth}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: params.toString(),
-    });
-    return res.ok;
-  } catch (err) {
-    console.error("[vapi/webhook] Twilio SMS error:", err instanceof Error ? err.message : err);
-    return false;
-  }
 }
 
 export async function POST(req: NextRequest) {
@@ -120,7 +91,7 @@ export async function POST(req: NextRequest) {
     [];
 
   const sb = supabaseAdmin();
-  const origin = resolveWebhookOrigin(req.nextUrl.origin);
+  const origin = resolvePublicOrigin(req.nextUrl.origin);
   const callMeta = message.call?.metadata;
 
   const results: Array<{ toolCallId: string; result: string }> = [];
@@ -239,14 +210,10 @@ export async function POST(req: NextRequest) {
         montoCentavos: solicitadoCentavos,
         metodo: metodoReal,
         payerPhone: metodoReal === "pn" ? phone?.local10 : undefined,
+        clienteTel: (cuenta.cliente_tel as string | null) ?? null,
+        enviarSms: true,
         origin,
       });
-
-      let smsEnviado = false;
-      if (cobro.paymentUrl && phone?.e164) {
-        const smsText = `Saldado (${negocio.nombre}): cobra tu saldo de $${(solicitadoCentavos / 100).toFixed(2)} MXN sin comisiones por CoDi aquí: ${cobro.paymentUrl}`;
-        smsEnviado = await enviarSmsTwilio(phone.e164, smsText);
-      }
 
       await logAction(sb, {
         negocioId: negocio.id,
@@ -257,18 +224,19 @@ export async function POST(req: NextRequest) {
           cobroId: cobro.cobroId,
           metodo: metodoReal,
           numRef: cobro.numRef,
-          smsEnviado,
+          smsEnviado: cobro.smsEnviado,
         },
       });
 
+      const smsNota = cobro.smsEnviado ? " y enviamos un SMS con el enlace de pago" : "";
       const canalMsg =
         metodoReal === "pn"
-          ? `notificación Push CoDi enviada al teléfono terminado en ${phone?.local10.slice(-4)} (folio ${cobro.codiId ?? cobro.chargeId})`
-          : `enlace de pago CoDi creado en ${cobro.paymentUrl}${smsEnviado ? " y enviado por SMS" : ""}`;
+          ? `notificación Push CoDi enviada al teléfono terminado en ${phone?.local10.slice(-4)} (folio ${cobro.codiId ?? cobro.chargeId})${smsNota}`
+          : `enlace de pago CoDi creado en ${cobro.paymentUrl}${smsNota}`;
 
       results.push({
         toolCallId,
-        result: `Cobro CoDi generado con éxito por $${(solicitadoCentavos / 100).toFixed(2)} MXN, referencia ${cobro.numRef}. Canal: ${canalMsg}. Confírmale verbalmente al cliente que ya puede autorizarlo desde su app bancaria.`,
+        result: `Cobro CoDi generado con éxito por $${(solicitadoCentavos / 100).toFixed(2)} MXN, referencia ${cobro.numRef}. Canal: ${canalMsg}. Confírmale verbalmente al cliente que ya llegó a su teléfono para que lo autorice en su app bancaria.`,
       });
     } catch (err) {
       console.error("[vapi/webhook] tool-calls error:", err instanceof Error ? err.message : err);

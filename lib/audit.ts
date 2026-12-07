@@ -22,7 +22,8 @@ export type AuditAction =
   | "cuenta.demo_creada"
   | "cartera.sincronizada"
   | "vapi.llamada"
-  | "vapi.tool_cobro";
+  | "vapi.tool_cobro"
+  | "twilio.mensaje";
 
 export interface AuditEntry {
   negocioId: string | null;

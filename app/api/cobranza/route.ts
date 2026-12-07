@@ -1,9 +1,9 @@
 /**
  * POST /api/cobranza — Cerebro de Cobranza conversacional y emisión de acuerdo CoDi.
  *
- * Interpreta la propuesta del deudor, evalúa la política de parcialidades/descuento,
- * registra el plan de pago en `planes_pago` y emite el cobro CoDi real por el
- * monto acordado directamente en la cuenta pey del negocio.
+ * Interpreta la propuesta del deudor (Claude tool calling o fallback determinista),
+ * evalúa la política de parcialidades/descuento, registra en `planes_pago` y
+ * emite el cobro CoDi real (+ SMS Twilio opcional) por el monto acordado.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -18,7 +18,7 @@ import { emitirCobroCodi, ReceptorSchema, resolvePublicOrigin } from "@/lib/cobr
 const BodySchema = z.object({
   cuentaId: z.string().uuid(),
   mensaje: z.string().trim().min(1, "mensaje requerido").max(500),
-  metodo: z.enum(["qr", "pn", "enlace"]).default("qr"),
+  metodo: z.enum(["qr", "pn", "enlace"]).optional(),
   payerPhone: z.string().regex(/^\d{10}$/, "teléfono de 10 dígitos").optional(),
   generarCobro: z.boolean().default(true),
   receptor: ReceptorSchema.optional(),
@@ -41,8 +41,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { cuentaId, mensaje, metodo, payerPhone, generarCobro, receptor } = parsed.data;
-  if (metodo === "pn" && !payerPhone) {
+  const { cuentaId, mensaje, metodo: metodoExplicit, payerPhone, generarCobro, receptor } = parsed.data;
+  if (metodoExplicit === "pn" && !payerPhone) {
     return NextResponse.json(
       { error: "telefono_requerido", detail: "push requiere payerPhone (10 dígitos)" },
       { status: 422 },
@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
   const sb = supabaseAdmin();
   const { data: cuenta } = await sb
     .from("cuentas_por_cobrar")
-    .select("id, negocio_id, cliente_nombre, concepto, monto_centavos, estatus")
+    .select("id, negocio_id, cliente_nombre, cliente_tel, concepto, monto_centavos, estatus")
     .eq("id", cuentaId)
     .maybeSingle();
 
@@ -70,11 +70,16 @@ export async function POST(req: NextRequest) {
   }
 
   const montoTotalCentavos = Number(cuenta.monto_centavos);
-  const { intencion, mensajeConversacional, motor } = await interpretarMensaje(mensaje, {
+  const { intencion, mensajeConversacional, metodoSugerido, motor } = await interpretarMensaje(mensaje, {
     clienteNombre: String(cuenta.cliente_nombre),
     concepto: String(cuenta.concepto),
     montoMxn: montoTotalCentavos / 100,
   });
+
+  const metodoFinal =
+    metodoExplicit ??
+    (metodoSugerido === "pn" && !payerPhone ? "enlace" : metodoSugerido) ??
+    "qr";
 
   const crudo = negociar(montoTotalCentavos, intencion, POLITICA_DEFAULT);
   const resultado = {
@@ -130,8 +135,9 @@ export async function POST(req: NextRequest) {
       cuentaId,
       concepto: conceptoCobro,
       montoCentavos: resultado.montoCobroCentavos,
-      metodo,
+      metodo: metodoFinal,
       payerPhone,
+      clienteTel: (cuenta.cliente_tel as string | null) ?? null,
       receptor,
       origin: resolvePublicOrigin(req.nextUrl.origin),
     });
@@ -141,7 +147,8 @@ export async function POST(req: NextRequest) {
       motor,
       intencion,
       resultado,
-      mensajeAgente: resultado.resumen,
+      mensajeAgente: mensajeConversacional ?? resultado.resumen,
+      smsEnviado: cobro.smsEnviado,
       cobro: {
         id: cobro.cobroId,
         chargeId: cobro.chargeId,

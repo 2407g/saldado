@@ -1,9 +1,10 @@
 /**
- * Servicio compartido de emisión de cobros CoDi (QR, Push Notification y Enlace).
+ * Servicio compartido de emisión de cobros CoDi (QR, Push Notification y Enlace)
+ * y envío automático opcional de SMS vía Twilio.
  *
- * Reutilizado por `/api/cobros` y `/api/cobranza` para evitar duplicación y
- * garantizar que el monto SIEMPRE provenga de la base de datos o de una política
- * validada en servidor.
+ * Reutilizado por `/api/cobros`, `/api/cobranza`, `/api/vapi/webhook` y
+ * `/api/twilio/webhook` para evitar duplicación y garantizar que el monto
+ * SIEMPRE provenga de la base de datos o de una política validada en servidor.
  */
 import crypto from "node:crypto";
 import { z } from "zod";
@@ -11,6 +12,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createPushCharge, createQrCharge, generateNumRef } from "@/lib/pey/adapter";
 import { logAction } from "@/lib/audit";
 import type { NegocioConfig } from "@/lib/negocios";
+import { isTwilioConfigured, sendCobroSms } from "@/lib/messaging/twilio";
 
 export const ReceptorSchema = z.object({
   tax_id: z.string().trim().min(12, "RFC inválido").max(13, "RFC inválido"),
@@ -30,6 +32,8 @@ export interface EmitirCobroInput {
   montoCentavos: number;
   metodo: MetodoCobro;
   payerPhone?: string;
+  clienteTel?: string | null;
+  enviarSms?: boolean;
   receptor?: ReceptorInput;
   origin: string;
 }
@@ -42,7 +46,8 @@ export interface EmitirCobroOutput {
   montoCentavos: number;
   qrPayload: string | null;
   codiId: string | null;
-  paymentUrl: string | null;
+  paymentUrl: string;
+  smsEnviado: boolean;
 }
 
 /** Calcula la URL pública base respetando producción cuando NEXT_PUBLIC_APP_URL no es localhost. */
@@ -51,12 +56,13 @@ export function resolvePublicOrigin(requestOrigin: string): string {
   if (configured?.startsWith("http") && !configured.includes("localhost")) {
     return configured.replace(/\/+$/, "");
   }
-  return requestOrigin.replace(/\/+$/, "");
+  const clean = requestOrigin.replace(/\/+$/, "");
+  return clean.includes("localhost") ? "https://saldado-zeta.vercel.app" : clean;
 }
 
 /**
  * Crea el Mensaje de Cobro CoDi en pey, persiste en `cobros`, marca la cuenta
- * `en_cobro` y registra el evento en `logs_auditoria`.
+ * `en_cobro`, envía SMS automático si Twilio está activo y registra en auditoría.
  */
 export async function emitirCobroCodi(input: EmitirCobroInput): Promise<EmitirCobroOutput> {
   if (!input.negocio.peyApiKey) {
@@ -99,8 +105,7 @@ export async function emitirCobroCodi(input: EmitirCobroInput): Promise<EmitirCo
         );
 
   const cobroId = crypto.randomUUID();
-  const paymentUrl =
-    input.metodo === "enlace" ? `${input.origin}/pagar/${cobroId}` : null;
+  const paymentUrl = `${input.origin}/pagar/${cobroId}`;
 
   const { error: insertErr } = await input.sb.from("cobros").insert({
     id: cobroId,
@@ -123,11 +128,25 @@ export async function emitirCobroCodi(input: EmitirCobroInput): Promise<EmitirCo
     .update({ estatus: "en_cobro", actualizado_el: new Date().toISOString() })
     .eq("id", input.cuentaId);
 
+  let smsEnviado = false;
+  const smsTarget = input.payerPhone ?? input.clienteTel ?? undefined;
+  if (input.enviarSms !== false && smsTarget && isTwilioConfigured()) {
+    const smsRes = await sendCobroSms({
+      to: smsTarget,
+      negocioNombre: input.negocio.nombre,
+      montoCentavos: input.montoCentavos,
+      numRef,
+      paymentUrl,
+      esPush: input.metodo === "pn",
+    });
+    smsEnviado = smsRes.ok;
+  }
+
   await logAction(input.sb, {
     negocioId: input.negocio.id,
     accion: "cobro.creado",
     detalle: `charge=${charge.chargeId}`,
-    meta: { metodo: input.metodo, montoMxn, cobroId },
+    meta: { metodo: input.metodo, montoMxn, cobroId, smsEnviado },
   });
 
   return {
@@ -139,5 +158,6 @@ export async function emitirCobroCodi(input: EmitirCobroInput): Promise<EmitirCo
     qrPayload: charge.qrString ?? null,
     codiId: charge.codiId ?? null,
     paymentUrl,
+    smsEnviado,
   };
 }

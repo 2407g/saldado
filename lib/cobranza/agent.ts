@@ -1,12 +1,13 @@
 /**
- * Cerebro de Cobranza — intérprete conversacional con respaldo determinista.
+ * Cerebro de Cobranza — intérprete conversacional con Claude (tool calling estricto)
+ * y respaldo determinista en español.
  *
- * Si existe `ANTHROPIC_API_KEY`, consulta a Claude para interpretar lenguaje
- * natural en español mexicano; si la llave falta o la llamada falla, cae de
- * inmediato al motor determinista en español para garantizar 100% de disponibilidad.
+ * Si existe `ANTHROPIC_API_KEY`, invoca la Messages API de Anthropic con una
+ * herramienta forzada (`proponer_acuerdo_codi`) acotada por `POLITICA_DEFAULT`.
+ * Si la llave falta o la llamada falla, cae de inmediato a `parseDeterminista`.
  */
 import { serverEnv } from "@/lib/env";
-import type { IntencionDeudor } from "./policy";
+import { POLITICA_DEFAULT, type IntencionDeudor } from "./policy";
 
 export interface InterpretacionContexto {
   clienteNombre: string;
@@ -17,6 +18,7 @@ export interface InterpretacionContexto {
 export interface InterpretacionResultado {
   intencion: IntencionDeudor;
   mensajeConversacional?: string;
+  metodoSugerido?: "qr" | "pn" | "enlace";
   motor: "anthropic" | "determinista";
 }
 
@@ -54,12 +56,20 @@ function extraerCantidad(norm: string): number | undefined {
   return undefined;
 }
 
-/** Intérprete determinista en español (siempre disponible, cero dependencias). */
+/**
+ * Intérprete determinista en español (siempre disponible, cero dependencias).
+ * Orden estricto:
+ *   1. Parcialidades explícitas (plural "pagos", "parcialidad", "abonos", etc.)
+ *   2. Descuento / pronto pago
+ *   3. Pago total explícito ("total", "todo", "completo", "100%")
+ *   4. Pronto pago ("pronto pago", "pago hoy", "liquido hoy")
+ *   5. Confirmación de cobro directo ("manda", "envia", "qr", "enlace", "acepto")
+ */
 export function parseDeterminista(mensaje: string): IntencionDeudor {
   const norm = normalizar(mensaje);
   if (!norm) return { tipo: "sin_intencion" };
 
-  if (/(parcialidad|pagos?|abonos?|plazos?|quincena|mitad|partes?|divid|diferir|meses)/.test(norm)) {
+  if (/(parcialidad|\bpagos\b|abonos?|plazos?|quincenas?|mitad|partes?|divid|diferir|mensualidad|\bmeses\b)/.test(norm)) {
     const cantidad = extraerCantidad(norm);
     return { tipo: "parcialidades", ...(cantidad ? { cantidad } : {}) };
   }
@@ -73,18 +83,30 @@ export function parseDeterminista(mensaje: string): IntencionDeudor {
     return { tipo: "pide_descuento", ...(pct ? { porcentaje: pct } : {}) };
   }
 
+  if (/(\btotal\b|\btodo\b|\bcompleto\b|100%)/.test(norm)) {
+    return { tipo: "pagar_total" };
+  }
+
   if (/(pronto pago|pago hoy|liquido hoy|ahorita|de una vez|hoy mismo)/.test(norm)) {
     return { tipo: "pronto_pago" };
   }
 
-  if (/(total|todo|completo|manda|envia|genera|qr|enlace|link|acepto|va\b|si\b|listo|pagar ya|cobrame)/.test(norm)) {
+  if (/(manda|envia|genera|qr|enlace|link|acepto|\bva\b|\bsi\b|listo|pagar ya|cobrame|push)/.test(norm)) {
     return { tipo: "pagar_total" };
   }
 
   return { tipo: "sin_intencion" };
 }
 
-/** Interpreta el mensaje del deudor usando Claude si está disponible o el parser determinista. */
+interface ClaudeToolInput {
+  tipo?: string;
+  cantidad?: number;
+  porcentaje?: number;
+  metodoSugerido?: string;
+  respuesta?: string;
+}
+
+/** Interpreta el mensaje del deudor con Claude (tool calling estricto) o fallback determinista. */
 export async function interpretarMensaje(
   mensaje: string,
   ctx: InterpretacionContexto,
@@ -95,16 +117,18 @@ export async function interpretarMensaje(
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8_000);
+  const timeout = setTimeout(() => controller.abort(), 10_000);
   try {
     const systemPrompt = [
-      "Eres el Cerebro de Cobranza de Saldado para una PyME mexicana.",
-      "Clasifica la intención del cliente en JSON estricto sin markdown:",
-      '{"tipo":"pagar_total"|"parcialidades"|"pronto_pago"|"pide_descuento"|"sin_intencion","cantidad"?:number,"porcentaje"?:number,"respuesta":string}',
-      "porcentaje debe estar entre 0 y 1 (ej. 0.1 para 10%). respuesta debe ser breve, amable y en español de México.",
-    ].join(" ");
+      "Eres el Cerebro de Cobranza de Saldado para una PyME mexicana. Respondes en español mexicano cordial, directo y breve (máximo 2 oraciones).",
+      "Reglas estrictas de política del negocio:",
+      `- Pago total hoy: 100% ($${ctx.montoMxn.toFixed(2)} MXN).`,
+      `- Pronto pago hoy: máximo ${Math.round(POLITICA_DEFAULT.maxDescuentoProntoPago * 100)}% de descuento si liquida hoy en una sola exhibición.`,
+      `- Parcialidades: máximo ${POLITICA_DEFAULT.maxParcialidades} pagos y primer pago mínimo de ${Math.round(POLITICA_DEFAULT.minPrimerPago * 100)}% del adeudo.`,
+      "Evalúa el mensaje del cliente y llama OBLIGATORIAMENTE a `proponer_acuerdo_codi`.",
+    ].join("\n");
 
-    const userPrompt = `Cliente: ${ctx.clienteNombre}. Concepto: ${ctx.concepto}. Adeudo: $${ctx.montoMxn.toFixed(2)} MXN. Mensaje del cliente: "${mensaje}"`;
+    const userPrompt = `Cliente: ${ctx.clienteNombre}. Concepto: ${ctx.concepto}. Adeudo actual: $${ctx.montoMxn.toFixed(2)} MXN. Mensaje del cliente: "${mensaje}"`;
 
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
@@ -115,10 +139,49 @@ export async function interpretarMensaje(
         "content-type": "application/json",
       },
       body: JSON.stringify({
-        model: "claude-3-5-haiku-latest",
-        max_tokens: 220,
+        model: serverEnv.anthropicModel,
+        max_tokens: 300,
         system: systemPrompt,
         messages: [{ role: "user", content: userPrompt }],
+        tools: [
+          {
+            name: "proponer_acuerdo_codi",
+            description:
+              "Clasifica la intención del cliente y propone el acuerdo de pago CoDi dentro de la política del negocio.",
+            input_schema: {
+              type: "object",
+              properties: {
+                tipo: {
+                  type: "string",
+                  enum: ["pagar_total", "parcialidades", "pronto_pago", "pide_descuento", "sin_intencion"],
+                },
+                cantidad: {
+                  type: "integer",
+                  minimum: 2,
+                  maximum: POLITICA_DEFAULT.maxParcialidades,
+                  description: "Número de parcialidades si tipo === 'parcialidades'.",
+                },
+                porcentaje: {
+                  type: "number",
+                  minimum: 0,
+                  maximum: 0.5,
+                  description: "Descuento solicitado entre 0 y 0.5 si tipo === 'pide_descuento'.",
+                },
+                metodoSugerido: {
+                  type: "string",
+                  enum: ["qr", "push", "enlace"],
+                  description: "Canal CoDi preferido si el cliente lo mencionó.",
+                },
+                respuesta: {
+                  type: "string",
+                  description: "Mensaje breve y claro para responderle al cliente en español de México.",
+                },
+              },
+              required: ["tipo", "respuesta"],
+            },
+          },
+        ],
+        tool_choice: { type: "tool", name: "proponer_acuerdo_codi" },
       }),
     });
 
@@ -126,19 +189,16 @@ export async function interpretarMensaje(
       return { intencion: parseDeterminista(mensaje), motor: "determinista" };
     }
 
-    const data = (await res.json()) as { content?: Array<{ type: string; text?: string }> };
-    const text = data.content?.find((c) => c.type === "text")?.text ?? "";
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
+    const data = (await res.json()) as {
+      content?: Array<{ type: string; name?: string; input?: ClaudeToolInput }>;
+    };
+    const toolBlock = data.content?.find(
+      (c) => c.type === "tool_use" && c.name === "proponer_acuerdo_codi",
+    );
+    const parsed = toolBlock?.input;
+    if (!parsed) {
       return { intencion: parseDeterminista(mensaje), motor: "determinista" };
     }
-
-    const parsed = JSON.parse(jsonMatch[0]) as {
-      tipo?: string;
-      cantidad?: number;
-      porcentaje?: number;
-      respuesta?: string;
-    };
 
     let intencion: IntencionDeudor;
     switch (parsed.tipo) {
@@ -159,7 +219,7 @@ export async function interpretarMensaje(
       case "pide_descuento":
         intencion = {
           tipo: "pide_descuento",
-          ...(typeof parsed.porcentaje === "number" && parsed.porcentaje > 0 && parsed.porcentaje <= 1
+          ...(typeof parsed.porcentaje === "number" && parsed.porcentaje > 0 && parsed.porcentaje <= 0.5
             ? { porcentaje: parsed.porcentaje }
             : {}),
         };
@@ -168,9 +228,19 @@ export async function interpretarMensaje(
         intencion = parseDeterminista(mensaje);
     }
 
+    const metodoSugerido =
+      parsed.metodoSugerido === "push"
+        ? "pn"
+        : parsed.metodoSugerido === "enlace"
+          ? "enlace"
+          : parsed.metodoSugerido === "qr"
+            ? "qr"
+            : undefined;
+
     return {
       intencion,
       mensajeConversacional: typeof parsed.respuesta === "string" ? parsed.respuesta : undefined,
+      metodoSugerido,
       motor: "anthropic",
     };
   } catch {

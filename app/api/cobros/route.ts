@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
   const sb = supabaseAdmin();
   const { data: cuenta } = await sb
     .from("cuentas_por_cobrar")
-    .select("id, negocio_id, concepto, monto_centavos, estatus")
+    .select("id, negocio_id, cliente_tel, concepto, monto_centavos, estatus")
     .eq("id", cuentaId)
     .maybeSingle();
 
@@ -72,6 +72,7 @@ export async function POST(req: NextRequest) {
       montoCentavos: Number(cuenta.monto_centavos),
       metodo,
       payerPhone,
+      clienteTel: (cuenta.cliente_tel as string | null) ?? null,
       receptor,
       origin: resolvePublicOrigin(req.nextUrl.origin),
     });
@@ -85,6 +86,7 @@ export async function POST(req: NextRequest) {
       qrPayload: cobro.qrPayload,
       codiId: cobro.codiId,
       paymentUrl: cobro.paymentUrl,
+      smsEnviado: cobro.smsEnviado,
     });
   } catch (err) {
     console.error("[cobros] fallo:", err instanceof Error ? err.message : err);

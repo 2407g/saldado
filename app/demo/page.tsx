@@ -1,5 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import DemoClient, { type Cuenta } from "./DemoClient";
+import { serverEnv } from "@/lib/env";
+import { isTwilioConfigured } from "@/lib/messaging/twilio";
+import DemoClient, { type ChannelStatus, type Cuenta } from "./DemoClient";
 
 // El tablero refleja estado real; no se cachea.
 export const dynamic = "force-dynamic";
@@ -8,6 +10,15 @@ export default async function DemoPage() {
   let cuentas: Cuenta[] = [];
   let initialFacturasCount = 0;
   let configured = true;
+
+  const channels: ChannelStatus = {
+    codiLive: Boolean(serverEnv.peyApiKey),
+    cfdiFacturapi: Boolean(serverEnv.facturapiKey),
+    claudeIa: Boolean(serverEnv.anthropicKey),
+    vozVapi: Boolean(serverEnv.vapiApiKey && serverEnv.vapiPhoneNumberId),
+    mensajeriaTwilio: isTwilioConfigured(),
+  };
+
   try {
     const sb = supabaseAdmin();
     const [{ data }, { count }] = await Promise.all([
@@ -21,13 +32,14 @@ export default async function DemoPage() {
     cuentas = (data ?? []) as Cuenta[];
     initialFacturasCount = count ?? 0;
   } catch {
-    // Supabase aún sin configurar (faltan llaves): el tablero muestra el estado vacío.
     configured = false;
   }
+
   return (
     <DemoClient
       initialCuentas={cuentas}
       initialFacturasCount={initialFacturasCount}
+      channels={channels}
       configured={configured}
     />
   );

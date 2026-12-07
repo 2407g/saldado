@@ -28,6 +28,42 @@ body {
   border-bottom: 1px solid var(--border);
   background: #0f131d;
 }
+.channel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 28px;
+  border-bottom: 1px solid var(--border);
+  background: #0b0e14;
+}
+.channel-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.channel-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.dot-on { background: var(--ok); box-shadow: 0 0 8px rgba(34,197,94,.7); }
+.dot-standby { background: var(--warn); }
 @media (max-width: 960px) { .kpi-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .kpi-bar { grid-template-columns: 1fr; } }
 

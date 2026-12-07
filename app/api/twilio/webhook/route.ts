@@ -1,0 +1,179 @@
+/**
+ * POST /api/twilio/webhook — receptor entrante de SMS / WhatsApp vía Twilio.
+ *
+ * Flujo:
+ *   1. Recibe `From` y `Body` (`application/x-www-form-urlencoded`).
+ *   2. Normaliza teléfono mexicano (10 díg. / +52 / whatsapp:+521...).
+ *   3. Localiza la cuenta pendiente del remitente (o la vencida más reciente).
+ *   4. Pasa el mensaje por `interpretarMensaje` (Claude / determinista) + `negociar`.
+ *   5. Si hay acuerdo, genera el cobro CoDi real (Push si hay 10 díg., o Enlace)
+ *      y responde TwiML con la referencia y el enlace `/pagar/[cobroId]`.
+ */
+import { NextRequest, NextResponse } from "next/server";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { getNegocioConfig } from "@/lib/negocios";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { logAction } from "@/lib/audit";
+import { interpretarMensaje } from "@/lib/cobranza/agent";
+import { negociar, POLITICA_DEFAULT } from "@/lib/cobranza/policy";
+import { emitirCobroCodi, resolvePublicOrigin } from "@/lib/cobros";
+import { buildTwimlResponse } from "@/lib/messaging/twilio";
+import { normalizeMexicanPhone } from "@/lib/vapi/phone";
+
+export const dynamic = "force-dynamic";
+
+const DEMO_NEGOCIO_ID = "00000000-0000-0000-0000-0000000000a1";
+
+function twiml(message: string, status = 200): NextResponse {
+  return new NextResponse(buildTwimlResponse(message), {
+    status,
+    headers: { "Content-Type": "text/xml; charset=utf-8" },
+  });
+}
+
+export async function POST(req: NextRequest) {
+  const rawForm = await req.text();
+  const params = new URLSearchParams(rawForm);
+
+  const rawFrom = (params.get("From") ?? "").replace(/^whatsapp:/i, "").trim();
+  const rawBody = (params.get("Body") ?? "").trim();
+  const messageSid = params.get("MessageSid") ?? "";
+
+  if (!rawBody) {
+    return twiml("Hola, soy el asistente de Saldado. Escríbeme si quieres pagar el total, pedir pronto pago o dividir en parcialidades.");
+  }
+
+  const phone = normalizeMexicanPhone(rawFrom);
+  const rlKey = phone?.local10 ?? (rawFrom || "anon");
+  const rl = checkRateLimit(`twilio-in:${rlKey}`, 15, 60_000);
+  if (!rl.ok) {
+    return twiml("Recibimos demasiados mensajes seguidos. Intenta de nuevo en un minuto.", 429);
+  }
+
+  const sb = supabaseAdmin();
+
+  // Buscar cuenta pendiente asociada al teléfono; si no coincide, tomar la vencida más reciente del negocio demo.
+  type CuentaRow = {
+    id: string;
+    negocio_id: string;
+    cliente_nombre: string;
+    cliente_tel: string | null;
+    concepto: string;
+    monto_centavos: number;
+    estatus: string;
+  };
+
+  let cuenta: CuentaRow | null = null;
+  if (phone) {
+    const { data } = await sb
+      .from("cuentas_por_cobrar")
+      .select("id, negocio_id, cliente_nombre, cliente_tel, concepto, monto_centavos, estatus")
+      .eq("negocio_id", DEMO_NEGOCIO_ID)
+      .in("estatus", ["vencida", "en_cobro"])
+      .ilike("cliente_tel", `%${phone.local10}`)
+      .order("creado_el", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    cuenta = (data as CuentaRow | null) ?? null;
+  }
+
+  if (!cuenta) {
+    const { data } = await sb
+      .from("cuentas_por_cobrar")
+      .select("id, negocio_id, cliente_nombre, cliente_tel, concepto, monto_centavos, estatus")
+      .eq("negocio_id", DEMO_NEGOCIO_ID)
+      .in("estatus", ["vencida", "en_cobro"])
+      .order("creado_el", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    cuenta = (data as CuentaRow | null) ?? null;
+  }
+
+  if (!cuenta) {
+    return twiml("No encontramos cuentas pendientes por cobrar en este momento. ¡Gracias!");
+  }
+
+  const negocio = await getNegocioConfig(cuenta.negocio_id);
+  if (!negocio) {
+    return twiml("Servicio temporalmente no disponible. Intenta más tarde.");
+  }
+
+  const montoTotalCentavos = Number(cuenta.monto_centavos);
+  const { intencion, mensajeConversacional, motor } = await interpretarMensaje(rawBody, {
+    clienteNombre: cuenta.cliente_nombre,
+    concepto: cuenta.concepto,
+    montoMxn: montoTotalCentavos / 100,
+  });
+
+  const crudo = negociar(montoTotalCentavos, intencion, POLITICA_DEFAULT);
+  const resultado = {
+    ...crudo,
+    montoCobroCentavos: Math.max(1, crudo.montoCobroCentavos),
+  };
+
+  if (!resultado.aceptada) {
+    await logAction(sb, {
+      negocioId: negocio.id,
+      accion: "twilio.mensaje",
+      detalle: `sid=${messageSid || "sin_sid"} acuerdo=no`,
+      meta: { motor, intencion: intencion.tipo, cuentaId: cuenta.id },
+    });
+    return twiml(mensajeConversacional ?? resultado.resumen);
+  }
+
+  if (!negocio.peyApiKey) {
+    return twiml("El comercio aún no completa su llave CoDi en Saldado.");
+  }
+
+  if (resultado.parcialidades > 1) {
+    await sb.from("planes_pago").insert({
+      cuenta_id: cuenta.id,
+      parcialidades: resultado.parcialidades,
+      monto_parcial_centavos: resultado.montoCobroCentavos,
+    });
+  }
+
+  const metodo = phone?.local10 ? "pn" : "enlace";
+  const conceptoCobro =
+    resultado.parcialidades > 1
+      ? `Parcialidad 1/${resultado.parcialidades} ${cuenta.concepto}`
+      : `Saldo ${cuenta.concepto}`;
+
+  try {
+    const cobro = await emitirCobroCodi({
+      sb,
+      negocio,
+      cuentaId: cuenta.id,
+      concepto: conceptoCobro,
+      montoCentavos: resultado.montoCobroCentavos,
+      metodo,
+      payerPhone: phone?.local10,
+      enviarSms: false, // La respuesta TwiML ya entrega el mensaje al cliente sin duplicar.
+      origin: resolvePublicOrigin(req.nextUrl.origin),
+    });
+
+    await logAction(sb, {
+      negocioId: negocio.id,
+      accion: "twilio.mensaje",
+      detalle: `sid=${messageSid || "sin_sid"} cobro=${cobro.cobroId}`,
+      meta: {
+        motor,
+        intencion: intencion.tipo,
+        metodo,
+        montoMxn: cobro.montoCentavos / 100,
+      },
+    });
+
+    const montoMxn = (cobro.montoCentavos / 100).toFixed(2);
+    const notaPush =
+      metodo === "pn"
+        ? "Enviamos el Push CoDi a tu app bancaria y también puedes pagar aquí:"
+        : "Paga sin comisiones por CoDi aquí:";
+    const textoRespuesta = `${mensajeConversacional ?? resultado.resumen} Monto: $${montoMxn} MXN (Ref. #${cobro.numRef}). ${notaPush} ${cobro.paymentUrl}`;
+
+    return twiml(textoRespuesta);
+  } catch (err) {
+    console.error("[twilio/webhook] error emitiendo cobro:", err instanceof Error ? err.message : err);
+    return twiml("Tuvimos un problema temporal al generar tu cobro CoDi. Por favor reintenta en un minuto.");
+  }
+}
