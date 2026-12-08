@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
   const sb = supabaseAdmin();
   const { data: cuenta } = await sb
     .from("cuentas_por_cobrar")
-    .select("id, negocio_id, cliente_nombre, cliente_tel, concepto, monto_centavos, estatus")
+    .select("id, negocio_id, cliente_nombre, cliente_tel, concepto, monto_centavos, pagado_centavos, estatus")
     .eq("id", cuentaId)
     .maybeSingle();
 
@@ -64,12 +64,20 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const saldoCentavos = Math.max(0, Number(cuenta.monto_centavos) - Number(cuenta.pagado_centavos ?? 0));
+  if (saldoCentavos <= 0) {
+    return NextResponse.json(
+      { error: "cuenta_saldada", detail: "Esta cuenta ya no tiene saldo pendiente." },
+      { status: 409 },
+    );
+  }
+
   const negocio = await getNegocioConfig(String(cuenta.negocio_id));
   if (!negocio) {
     return NextResponse.json({ error: "negocio_no_encontrado" }, { status: 404 });
   }
 
-  const montoTotalCentavos = Number(cuenta.monto_centavos);
+  const montoTotalCentavos = saldoCentavos;
   const { intencion, mensajeConversacional, metodoSugerido, motor } = await interpretarMensaje(mensaje, {
     clienteNombre: String(cuenta.cliente_nombre),
     concepto: String(cuenta.concepto),

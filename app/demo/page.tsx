@@ -2,8 +2,8 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { serverEnv } from "@/lib/env";
 import { isTwilioConfigured } from "@/lib/messaging/twilio";
 import DemoClient, { type ChannelStatus, type Cuenta } from "./DemoClient";
+import PilotoCard from "./PilotoCard";
 
-// El tablero refleja estado real; no se cachea.
 export const dynamic = "force-dynamic";
 
 export default async function DemoPage() {
@@ -24,7 +24,7 @@ export default async function DemoPage() {
     const [{ data }, { count }] = await Promise.all([
       sb
         .from("cuentas_por_cobrar")
-        .select("id, cliente_nombre, cliente_tel, concepto, monto_centavos, estatus, origen, vence_el")
+        .select("id, cliente_nombre, cliente_tel, concepto, monto_centavos, pagado_centavos, estatus, origen, vence_el")
         .order("creado_el", { ascending: false })
         .limit(30),
       sb.from("facturas").select("id", { count: "exact", head: true }),
@@ -41,6 +41,7 @@ export default async function DemoPage() {
       initialFacturasCount={initialFacturasCount}
       channels={channels}
       configured={configured}
+      pilotoSlot={<PilotoCard />}
     />
   );
 }

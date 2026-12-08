@@ -95,11 +95,43 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ neg
   }
   if (!cobro) return NextResponse.json({ ok: true, note: "sin cobro asociado" }); // ack sin reaccionar
 
-  // 6. Reacción autónoma.
+  // 6. Reacción autónoma. Soporta PAGOS PARCIALES: acumula abonos y solo marca
+  //    'pagada' cuando cubren el total; si no, la cuenta sigue activa con su saldo.
   const nowIso = new Date().toISOString();
   await sb.from("cobros").update({ estatus: "pagado", pey_transaction_id: payload.transactionId, pagado_el: nowIso }).eq("id", cobro.id);
-  await sb.from("cuentas_por_cobrar").update({ estatus: "pagada", actualizado_el: nowIso }).eq("id", cobro.cuenta_id);
-  await logAction(sb, { negocioId, accion: "cobro.pagado", detalle: `tx=${payload.transactionId}`, meta: { montoMxn: Number(cobro.monto_centavos) / 100 } });
+
+  const { data: cuentaRow } = await sb
+    .from("cuentas_por_cobrar")
+    .select("monto_centavos")
+    .eq("id", cobro.cuenta_id)
+    .maybeSingle();
+  const totalCuenta = Number(cuentaRow?.monto_centavos ?? cobro.monto_centavos);
+  const { data: abonos } = await sb
+    .from("cobros")
+    .select("monto_centavos")
+    .eq("cuenta_id", cobro.cuenta_id)
+    .eq("estatus", "pagado");
+  const pagadoAcum = (abonos ?? []).reduce((acc, r) => acc + Number((r as { monto_centavos: number }).monto_centavos), 0);
+  const liquidada = pagadoAcum >= totalCuenta;
+
+  await sb
+    .from("cuentas_por_cobrar")
+    .update({
+      estatus: liquidada ? "pagada" : "en_cobro",
+      pagado_centavos: pagadoAcum,
+      actualizado_el: nowIso,
+    })
+    .eq("id", cobro.cuenta_id);
+
+  const saldoCentavos = Math.max(0, totalCuenta - pagadoAcum);
+  await logAction(sb, {
+    negocioId,
+    accion: liquidada ? "cobro.pagado" : "cobro.parcial",
+    detalle: liquidada
+      ? `tx=${payload.transactionId} liquidada`
+      : `tx=${payload.transactionId} abono=${(Number(cobro.monto_centavos) / 100).toFixed(2)} saldo=${(saldoCentavos / 100).toFixed(2)}`,
+    meta: { montoMxn: Number(cobro.monto_centavos) / 100, pagadoAcum, totalCuenta, saldoCentavos, liquidada },
+  });
 
   // CFDI (default Público en General). Best-effort: no revierte el pago.
   if (negocio.facturapiKey) {

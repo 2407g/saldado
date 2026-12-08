@@ -12,6 +12,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type AuditAction =
   | "cobro.creado"
   | "cobro.pagado"
+  | "cobro.parcial"
   | "cfdi.timbrado"
   | "cfdi.error"
   | "webhook.recibido"
@@ -19,11 +20,14 @@ export type AuditAction =
   | "webhook.duplicado"
   | "agente.decision"
   | "agente.negociacion"
+  | "cuenta.creada"
   | "cuenta.demo_creada"
   | "cartera.sincronizada"
   | "vapi.llamada"
   | "vapi.tool_cobro"
-  | "twilio.mensaje";
+  | "twilio.mensaje"
+  | "piloto.iniciado"
+  | "mensaje.proactivo";
 
 export interface AuditEntry {
   negocioId: string | null;

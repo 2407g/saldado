@@ -1,0 +1,156 @@
+/**
+ * POST /api/piloto — "Ponte en los zapatos del deudor".
+ *
+ * El juez/usuario escribe su nombre + su celular (+52) y acepta recibir un cobro
+ * real de $1.00 MXN. Esto:
+ *   1. Crea una cuenta vencida de $1.00 a su nombre y teléfono.
+ *   2. Emite un cobro CoDi real (Push a su app bancaria, con enlace de respaldo).
+ *   3. Le manda un WhatsApp real (fallback SMS) con el cobro personalizado.
+ * A partir de aquí el deudor puede responder por WhatsApp (negocia con Claude en
+ * `/api/twilio/webhook`) y, si no paga, el tablero escala a una llamada Vapi.
+ *
+ * No toca pey/adapter, webhook pey ni facturapi.
+ */
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { getNegocioConfig } from "@/lib/negocios";
+import { checkRateLimit, clientIp } from "@/lib/rate-limit";
+import { logAction } from "@/lib/audit";
+import { emitirCobroCodi, resolvePublicOrigin } from "@/lib/cobros";
+import { sendProactivo } from "@/lib/messaging/twilio";
+import { normalizeMexicanPhone } from "@/lib/vapi/phone";
+
+export const dynamic = "force-dynamic";
+
+const DEMO_NEGOCIO_ID = "00000000-0000-0000-0000-0000000000a1";
+
+const BodySchema = z.object({
+  nombre: z.string().trim().min(2, "Nombre requerido").max(60),
+  telefono: z.string().trim().min(10, "Celular de 10 dígitos").max(24),
+  consent: z.literal(true, { errorMap: () => ({ message: "Debes autorizar recibir el cobro de prueba." }) }),
+});
+
+export async function POST(req: NextRequest) {
+  // Rate-limit fuerte: manda WhatsApp real + habilita llamada. 2 por 10 min por IP.
+  const rl = checkRateLimit(`piloto:${clientIp(req.headers)}`, 2, 600_000);
+  if (!rl.ok) {
+    return NextResponse.json(
+      { error: "rate_limited", detail: "Máximo 2 pilotos cada 10 minutos. Espera un momento." },
+      { status: 429, headers: { "Retry-After": String(Math.ceil(rl.retryAfterMs / 1000)) } },
+    );
+  }
+
+  const parsed = BodySchema.safeParse(await req.json().catch(() => ({})));
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "payload_invalido", detail: parsed.error.issues[0]?.message },
+      { status: 422 },
+    );
+  }
+
+  const phone = normalizeMexicanPhone(parsed.data.telefono);
+  if (!phone) {
+    return NextResponse.json(
+      { error: "telefono_invalido", detail: "Ingresa un celular mexicano válido de 10 dígitos." },
+      { status: 422 },
+    );
+  }
+  const nombre = parsed.data.nombre;
+  const sb = supabaseAdmin();
+  const origin = resolvePublicOrigin(req.nextUrl.origin);
+
+  // 1. Crear la cuenta vencida de $1.00 a su nombre/teléfono.
+  const ayer = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const { data: cuenta, error: errCuenta } = await sb
+    .from("cuentas_por_cobrar")
+    .insert({
+      negocio_id: DEMO_NEGOCIO_ID,
+      cliente_nombre: nombre,
+      cliente_tel: phone.e164,
+      concepto: "Cobro de prueba Saldado",
+      monto_centavos: 100,
+      vence_el: ayer,
+      estatus: "vencida",
+      origen: "piloto",
+    })
+    .select("id, cliente_nombre, cliente_tel, concepto, monto_centavos, estatus, origen, vence_el")
+    .single();
+
+  if (errCuenta || !cuenta) {
+    console.error("[piloto] no se creó la cuenta:", errCuenta?.message);
+    return NextResponse.json({ error: "no_se_pudo_crear_cuenta" }, { status: 500 });
+  }
+
+  await logAction(sb, {
+    negocioId: DEMO_NEGOCIO_ID,
+    accion: "piloto.iniciado",
+    detalle: `${nombre} · ${phone.e164}`,
+    meta: { cuentaId: cuenta.id, telefono: phone.e164 },
+  });
+
+  const negocio = await getNegocioConfig(DEMO_NEGOCIO_ID);
+  if (!negocio?.peyApiKey) {
+    return NextResponse.json(
+      { ok: true, cuenta, cobro: null, canal: "ninguno", aviso: "pey no configurado: cuenta creada sin cobro." },
+      { status: 200 },
+    );
+  }
+
+  // 2. Emitir el cobro CoDi real (Push a su banco, con enlace de respaldo).
+  let paymentUrl: string | null = null;
+  let numRef: string | null = null;
+  let cobroId: string | null = null;
+  try {
+    const cobro = await emitirCobroCodi({
+      sb,
+      negocio,
+      cuentaId: cuenta.id,
+      concepto: "Cobro de prueba Saldado",
+      montoCentavos: 100,
+      metodo: "pn",
+      payerPhone: phone.local10,
+      clienteTel: phone.e164,
+      enviarSms: false, // Se envía el mensaje proactivo abajo con copy personalizado.
+      origin,
+    });
+    paymentUrl = cobro.paymentUrl;
+    numRef = cobro.numRef;
+    cobroId = cobro.cobroId;
+  } catch (err) {
+    console.error("[piloto] cobro CoDi falló:", err instanceof Error ? err.message : err);
+    // Continúa: aún mandamos el mensaje y el deudor puede responder para negociar.
+  }
+
+  // 3. Primer contacto proactivo: WhatsApp real (fallback SMS).
+  const linkNota = paymentUrl
+    ? ` Ya te mandé el cobro CoDi a tu banco; también puedes pagar aquí: ${paymentUrl}`
+    : "";
+  const mensaje =
+    `Hola ${nombre}, soy el asistente de cobranza de Taller Mecánico Torres (Saldado). ` +
+    `Tienes un saldo de $1.00 MXN pendiente.${linkNota} ` +
+    `Si prefieres, respóndeme por aquí: puedo darte pronto pago o dividirlo en parcialidades.`;
+
+  const envio = await sendProactivo({ to: phone.e164, body: mensaje });
+
+  await logAction(sb, {
+    negocioId: DEMO_NEGOCIO_ID,
+    accion: "mensaje.proactivo",
+    detalle: `canal=${envio.canal} ${envio.ok ? "ok" : envio.error ?? "fallo"}`,
+    meta: { cuentaId: cuenta.id, canal: envio.canal, cobroId, numRef },
+  });
+
+  return NextResponse.json({
+    ok: true,
+    cuenta,
+    cobroId,
+    numRef,
+    paymentUrl,
+    canal: envio.canal,
+    canalOk: envio.ok,
+    telefono: phone,
+    aviso: envio.ok
+      ? null
+      : "No se pudo enviar el mensaje (revisa que el teléfono se haya unido al Sandbox de WhatsApp o esté verificado en Twilio).",
+  });
+}

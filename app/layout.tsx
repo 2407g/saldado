@@ -1,14 +1,31 @@
 import type { Metadata } from "next";
+import { Inter, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 
+// Fuentes self-hosted por next/font → servidas desde el propio origen,
+// compatibles con el CSP (font-src 'self'). Space Grotesk = display (ADN AURBIT),
+// Inter = cuerpo.
+const sans = Inter({
+  subsets: ["latin"],
+  variable: "--font-sans",
+  display: "swap",
+});
+const display = Space_Grotesk({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-display",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "Saldado — cobrador autónomo con IA",
-  description: "Cobra por CoDi, timbra CFDI y cierra la cuenta sin intervención humana.",
+  title: "Saldado — cobranza autónoma con CoDi",
+  description:
+    "Un agente de IA llama al deudor, acuerda el pago y le manda un cobro CoDi en vivo. Al pagar, la cuenta se salda sola y se timbra el CFDI. Cobro directo, sin comisiones.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es">
+    <html lang="es" className={`${sans.variable} ${display.variable}`}>
       <body>{children}</body>
     </html>
   );

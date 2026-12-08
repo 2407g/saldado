@@ -17,6 +17,13 @@ import { serverEnv } from "@/lib/env";
 import { logAction } from "@/lib/audit";
 import { emitirCobroCodi, resolvePublicOrigin } from "@/lib/cobros";
 import { negociar, POLITICA_DEFAULT } from "@/lib/cobranza/policy";
+import {
+  construirCalendario,
+  evaluarCalendarioConAbonos,
+  fechaHablada,
+  type Calendario,
+} from "@/lib/cobranza/calendario";
+import { pesosEnPalabras } from "@/lib/vapi/money-words";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
 
 export const dynamic = "force-dynamic";
@@ -57,6 +64,28 @@ function parseToolArgs(rawArgs: unknown): Record<string, unknown> {
   }
   if (typeof rawArgs === "object") return rawArgs as Record<string, unknown>;
   return {};
+}
+
+/**
+ * Narra el calendario para que el agente lo DIGA sin confundirse. Montos en
+ * palabras y fechas en español. `soloFuturos` omite el pago de hoy (útil tras
+ * confirmar que la primera parcialidad ya se liquidó).
+ */
+function describirCalendario(cal: Calendario, pagadoCentavos: number, soloFuturos: boolean): string {
+  const items = evaluarCalendarioConAbonos(cal, pagadoCentavos).filter((p) =>
+    soloFuturos ? !p.pagada : true,
+  );
+  if (items.length === 0) return "No quedan pagos pendientes: la cuenta quedó liquidada por completo.";
+  const frases = items.map((p) => {
+    const monto = pesosEnPalabras(p.pendienteCentavos > 0 ? p.pendienteCentavos : p.montoCentavos);
+    if (p.esHoy && !p.pagada) return `el primer pago, ${monto}, es hoy`;
+    return `${monto} el ${fechaHablada(p.venceEl)}`;
+  });
+  const total = cal.parcialidades.length;
+  const encabezado = soloFuturos
+    ? `Quedan ${items.length} pago${items.length === 1 ? "" : "s"} pendiente${items.length === 1 ? "" : "s"}`
+    : `El plan queda en ${total} pagos`;
+  return `${encabezado}: ${frases.join("; ")}.`;
 }
 
 export async function POST(req: NextRequest) {
@@ -101,6 +130,81 @@ export async function POST(req: NextRequest) {
     const toolCallId = String(tc.id ?? item.id ?? "unknown");
     const fnName = tc.function?.name ?? item.function?.name;
 
+    // --- Herramienta: verificar_estado_pago (consulta en vivo si ya se pagó) ---
+    if (fnName === "verificar_estado_pago") {
+      try {
+        const args = parseToolArgs(tc.function?.arguments ?? item.function?.arguments);
+        const cId = typeof args.cuentaId === "string" ? args.cuentaId.trim() : callMeta?.cuentaId;
+        if (!cId || !UuidSchema.safeParse(cId).success) {
+          results.push({ toolCallId, result: "Error: falta un cuentaId UUID válido para verificar el pago." });
+          continue;
+        }
+        const [{ data: cuentaV }, { data: ultimoCobro }, { data: plan }] = await Promise.all([
+          sb
+            .from("cuentas_por_cobrar")
+            .select("id, estatus, monto_centavos, pagado_centavos")
+            .eq("id", cId)
+            .maybeSingle(),
+          sb
+            .from("cobros")
+            .select("estatus, monto_centavos, num_ref, pagado_el")
+            .eq("cuenta_id", cId)
+            .order("creado_el", { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+          sb
+            .from("planes_pago")
+            .select("parcialidades, monto_parcial_centavos, acordado_el")
+            .eq("cuenta_id", cId)
+            .order("acordado_el", { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+        ]);
+
+        const totalCuenta = Number(cuentaV?.monto_centavos ?? 0);
+        const pagadoAcum = Number(cuentaV?.pagado_centavos ?? 0);
+        const saldoRestante = Math.max(0, totalCuenta - pagadoAcum);
+
+        // Solo confirmamos el cobro recién emitido si el último cobro ya pasó a 'pagado' (o la cuenta quedó liquidada).
+        const pagado =
+          String(cuentaV?.estatus) === "pagada" ||
+          (Boolean(ultimoCobro) && String(ultimoCobro?.estatus) === "pagado");
+
+        if (pagado) {
+          const montoPagado = pesosEnPalabras(Number(ultimoCobro?.monto_centavos ?? pagadoAcum));
+          let cierrePlan = "No queda saldo pendiente: la cuenta está saldada al cien por ciento.";
+          if (saldoRestante > 0) {
+            const saldoTxt = pesosEnPalabras(saldoRestante);
+            if (plan && Number(plan.parcialidades) > 1) {
+              const cal = construirCalendario({
+                totalCentavos: totalCuenta,
+                parcialidades: Number(plan.parcialidades),
+                montoPrimeraCentavos: Number(plan.monto_parcial_centavos),
+                fechaBase: plan.acordado_el ? new Date(String(plan.acordado_el)) : new Date(),
+              });
+              cierrePlan = `Le queda un saldo pendiente de ${saldoTxt}. ${describirCalendario(cal, pagadoAcum, true)}`;
+            } else {
+              cierrePlan = `Le queda un saldo pendiente de ${saldoTxt}.`;
+            }
+          }
+          results.push({
+            toolCallId,
+            result: `PAGO VALIDADO. Se confirmó el abono por ${montoPagado}. ${cierrePlan} Confírmale claramente al cliente: "su pago por ${montoPagado} ha sido validado", indícale ${saldoRestante > 0 ? "el saldo pendiente y las fechas exactas de sus próximos pagos" : "que su cuenta quedó liquidada"}, menciona que su factura CFDI 4.0 ya se generó automáticamente, despídete con calidez en una oración completa y luego usa endCall.`,
+          });
+        } else {
+          results.push({
+            toolCallId,
+            result:
+              "Aún no veo reflejado el pago. Pídele amablemente que abra la notificación CoDi en la app de su banco y la autorice; espera unos segundos y usa esta herramienta otra vez para confirmar. No cuelgues todavía.",
+          });
+        }
+      } catch (err) {
+        console.error("[vapi/webhook] verificar_estado_pago error:", err instanceof Error ? err.message : err);
+        results.push({ toolCallId, result: "No pude verificar el estado del pago ahora mismo; intenta de nuevo en unos segundos." });
+      }
+      continue;
+    }
+
     if (fnName !== "generar_cobro_codi") {
       results.push({ toolCallId, result: `Herramienta "${fnName ?? "desconocida"}" no soportada.` });
       continue;
@@ -120,7 +224,7 @@ export async function POST(req: NextRequest) {
 
       const { data: cuenta } = await sb
         .from("cuentas_por_cobrar")
-        .select("id, negocio_id, cliente_nombre, cliente_tel, concepto, monto_centavos, estatus")
+        .select("id, negocio_id, cliente_nombre, cliente_tel, concepto, monto_centavos, pagado_centavos, estatus")
         .eq("id", rawCuentaId)
         .maybeSingle();
 
@@ -154,8 +258,18 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      // Validar monto contra la política oficial de lib/cobranza/policy.ts
-      const totalCentavos = Number(cuenta.monto_centavos);
+      // Validar monto contra el SALDO PENDIENTE usando la política oficial de lib/cobranza/policy.ts
+      const totalOriginalCentavos = Number(cuenta.monto_centavos);
+      const pagadoPrevioCentavos = Number(cuenta.pagado_centavos ?? 0);
+      const totalCentavos = Math.max(0, totalOriginalCentavos - pagadoPrevioCentavos);
+      if (totalCentavos <= 0) {
+        results.push({
+          toolCallId,
+          result: "Esta cuenta ya no tiene saldo pendiente. Agradece al cliente y despídete cordialmente.",
+        });
+        continue;
+      }
+
       const prontoPago = negociar(totalCentavos, { tipo: "pronto_pago" }, POLITICA_DEFAULT);
       const maxParcial = negociar(
         totalCentavos,
@@ -172,7 +286,7 @@ export async function POST(req: NextRequest) {
       if (!Number.isFinite(montoPesos) || solicitadoCentavos < minPermitido || solicitadoCentavos > totalCentavos) {
         results.push({
           toolCallId,
-          result: `Monto $${Number.isFinite(montoPesos) ? montoPesos.toFixed(2) : "inválido"} MXN fuera de política. El mínimo permitido hoy es $${(minPermitido / 100).toFixed(2)} MXN y el total es $${(totalCentavos / 100).toFixed(2)} MXN. Propón un monto dentro de ese rango.`,
+          result: `Monto $${Number.isFinite(montoPesos) ? montoPesos.toFixed(2) : "inválido"} MXN fuera de política sobre el saldo pendiente. El mínimo permitido hoy es $${(minPermitido / 100).toFixed(2)} MXN y el saldo restante es $${(totalCentavos / 100).toFixed(2)} MXN. Propón un monto dentro de ese rango.`,
         });
         continue;
       }
@@ -228,15 +342,29 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      const smsNota = cobro.smsEnviado ? " y enviamos un SMS con el enlace de pago" : "";
       const canalMsg =
         metodoReal === "pn"
-          ? `notificación Push CoDi enviada al teléfono terminado en ${phone?.local10.slice(-4)} (folio ${cobro.codiId ?? cobro.chargeId})${smsNota}`
-          : `enlace de pago CoDi creado en ${cobro.paymentUrl}${smsNota}`;
+          ? "le llegó una notificación Push CoDi a la app de su banco"
+          : "se le envió un enlace de pago CoDi por mensaje";
 
+      // Calendario hablado del acuerdo (solo si hay parcialidades).
+      let planMsg = "";
+      if (esParcialidad) {
+        const cal = construirCalendario({
+          totalCentavos,
+          parcialidades,
+          montoPrimeraCentavos: solicitadoCentavos,
+        });
+        planMsg = " " + describirCalendario(cal, 0, false);
+      }
+
+      const montoPalabras = pesosEnPalabras(solicitadoCentavos);
       results.push({
         toolCallId,
-        result: `Cobro CoDi generado con éxito por $${(solicitadoCentavos / 100).toFixed(2)} MXN, referencia ${cobro.numRef}. Canal: ${canalMsg}. Confírmale verbalmente al cliente que ya llegó a su teléfono para que lo autorice en su app bancaria.`,
+        result:
+          `Cobro CoDi generado con éxito por ${montoPalabras}; ${canalMsg}.${planMsg} ` +
+          `Dile al cliente, con el monto SIEMPRE en palabras (por ejemplo "${montoPalabras}", nunca cifras con punto), que ya le llegó la notificación para que la autorice en su app. ` +
+          `En cuanto diga que ya la autorizó, usa la herramienta verificar_estado_pago con cuentaId "${rawCuentaId}" para confirmar el pago antes de despedirte.`,
       });
     } catch (err) {
       console.error("[vapi/webhook] tool-calls error:", err instanceof Error ? err.message : err);

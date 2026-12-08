@@ -16,6 +16,7 @@ const BodySchema = z.object({
   cuentaId: z.string().uuid(),
   metodo: z.enum(["qr", "pn", "enlace"]).default("qr"),
   payerPhone: z.string().regex(/^\d{10}$/, "teléfono de 10 dígitos").optional(),
+  montoCentavos: z.number().int().min(1).optional(),
   receptor: ReceptorSchema.optional(),
 });
 
@@ -35,7 +36,7 @@ export async function POST(req: NextRequest) {
       { status: 422 },
     );
   }
-  const { cuentaId, metodo, payerPhone, receptor } = parsed.data;
+  const { cuentaId, metodo, payerPhone, montoCentavos: montoSolicitado, receptor } = parsed.data;
   if (metodo === "pn" && !payerPhone) {
     return NextResponse.json(
       { error: "telefono_requerido", detail: "push requiere payerPhone (10 dígitos)" },
@@ -46,7 +47,7 @@ export async function POST(req: NextRequest) {
   const sb = supabaseAdmin();
   const { data: cuenta } = await sb
     .from("cuentas_por_cobrar")
-    .select("id, negocio_id, cliente_tel, concepto, monto_centavos, estatus")
+    .select("id, negocio_id, cliente_tel, concepto, monto_centavos, pagado_centavos, estatus")
     .eq("id", cuentaId)
     .maybeSingle();
 
@@ -58,6 +59,15 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const saldoCentavos = Math.max(0, Number(cuenta.monto_centavos) - Number(cuenta.pagado_centavos ?? 0));
+  if (saldoCentavos <= 0) {
+    return NextResponse.json(
+      { error: "cuenta_saldada", detail: "Esta cuenta ya cubrió el 100% de su saldo." },
+      { status: 409 },
+    );
+  }
+  const montoACobrar = montoSolicitado ? Math.min(saldoCentavos, montoSolicitado) : saldoCentavos;
+
   const negocio = await getNegocioConfig(cuenta.negocio_id as string);
   if (!negocio?.peyApiKey) {
     return NextResponse.json({ error: "negocio_sin_pey" }, { status: 503 });
@@ -68,8 +78,10 @@ export async function POST(req: NextRequest) {
       sb,
       negocio,
       cuentaId: String(cuenta.id),
-      concepto: `Saldo ${String(cuenta.concepto)}`,
-      montoCentavos: Number(cuenta.monto_centavos),
+      concepto: montoACobrar < Number(cuenta.monto_centavos)
+        ? `Abono ${String(cuenta.concepto)}`
+        : `Saldo ${String(cuenta.concepto)}`,
+      montoCentavos: montoACobrar,
       metodo,
       payerPhone,
       clienteTel: (cuenta.cliente_tel as string | null) ?? null,

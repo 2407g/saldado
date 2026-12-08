@@ -46,8 +46,14 @@ export const serverEnv = {
   get vapiPhoneNumberId() { return optional("VAPI_PHONE_NUMBER_ID"); },
   get vapiAssistantId() { return optional("VAPI_ASSISTANT_ID"); },
   get vapiWebhookSecret() { return optional("VAPI_WEBHOOK_SECRET"); },
+  // Voz configurable: por defecto OpenAI (habla español sin credenciales extra).
+  // Para acento mexicano natural: VAPI_VOICE_PROVIDER=azure, VAPI_VOICE_ID=es-MX-DaliaNeural.
+  get vapiVoiceProvider() { return optional("VAPI_VOICE_PROVIDER") ?? "openai"; },
+  get vapiVoiceId() { return optional("VAPI_VOICE_ID") ?? "nova"; },
   get twilioAccountSid() { return optional("TWILIO_ACCOUNT_SID"); },
   get twilioAuthToken() { return optional("TWILIO_AUTH_TOKEN"); },
   get twilioPhoneNumber() { return optional("TWILIO_PHONE_NUMBER") ?? optional("TWILIO_FROM_NUMBER"); },
   get twilioFromNumber() { return optional("TWILIO_PHONE_NUMBER") ?? optional("TWILIO_FROM_NUMBER"); },
+  // Número WhatsApp de Twilio (Sandbox o productivo), ej. "whatsapp:+14155238886".
+  get twilioWhatsappNumber() { return optional("TWILIO_WHATSAPP_NUMBER"); },
 };

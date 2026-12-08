@@ -24,15 +24,25 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "formato_invalido" }, { status: 400 });
   }
 
+  const cobroIdParam = req.nextUrl.searchParams.get("cobroId");
+  if (cobroIdParam && !UuidSchema.safeParse(cobroIdParam).success) {
+    return NextResponse.json({ error: "cobro_id_invalido" }, { status: 400 });
+  }
+
   const sb = supabaseAdmin();
-  const { data: cobro } = await sb
+  let cobroQuery = sb
     .from("cobros")
     .select("id, negocio_id")
     .eq("cuenta_id", id)
-    .eq("estatus", "pagado")
-    .order("pagado_el", { ascending: false, nullsFirst: false })
-    .limit(1)
-    .maybeSingle();
+    .eq("estatus", "pagado");
+
+  if (cobroIdParam) {
+    cobroQuery = cobroQuery.eq("id", cobroIdParam);
+  } else {
+    cobroQuery = cobroQuery.order("pagado_el", { ascending: false, nullsFirst: false });
+  }
+
+  const { data: cobro } = await cobroQuery.limit(1).maybeSingle();
 
   if (!cobro) {
     return NextResponse.json({ error: "cobro_no_pagado" }, { status: 404 });

@@ -87,6 +87,75 @@ export async function sendCobroSms(input: {
   return sendSms({ to: input.to, body });
 }
 
+/**
+ * Envía un mensaje de WhatsApp real vía Twilio (prefijo `whatsapp:`). Usa el
+ * número de `TWILIO_WHATSAPP_NUMBER` (Sandbox o productivo). Devuelve skipped si
+ * no está configurado.
+ */
+export async function sendWhatsApp(input: { to: string; body: string }): Promise<SendSmsResult> {
+  const sid = serverEnv.twilioAccountSid;
+  const token = serverEnv.twilioAuthToken;
+  const waFromRaw = serverEnv.twilioWhatsappNumber;
+
+  if (!sid || !token || !waFromRaw) {
+    return { ok: false, skipped: true };
+  }
+  const from = waFromRaw.startsWith("whatsapp:") ? waFromRaw : `whatsapp:${waFromRaw}`;
+
+  // WhatsApp México: Twilio registra la línea con el prefijo móvil +521 + 10 díg.
+  // (distinto a SMS/Vapi, que usan +52 + 10 díg.). Si no se respeta, el mensaje
+  // no llega y cae a SMS.
+  const normalized = normalizeMexicanPhone(input.to);
+  let toWa = "";
+  if (normalized) {
+    toWa = `whatsapp:+521${normalized.local10}`;
+  } else if (input.to.startsWith("whatsapp:")) {
+    toWa = input.to.trim();
+  } else if (input.to.startsWith("+")) {
+    toWa = `whatsapp:${input.to.trim()}`;
+  } else {
+    return { ok: false, error: "telefono_invalido" };
+  }
+
+  try {
+    const auth = Buffer.from(`${sid}:${token}`).toString("base64");
+    const params = new URLSearchParams({
+      To: toWa,
+      From: from,
+      Body: input.body.slice(0, 1500),
+    });
+    const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+      method: "POST",
+      headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/x-www-form-urlencoded" },
+      body: params.toString(),
+    });
+    const raw = (await res.json().catch(() => ({}))) as { sid?: string; message?: string };
+    if (!res.ok) {
+      console.error("[twilio] envío WhatsApp falló:", res.status, raw.message ?? "");
+      return { ok: false, error: raw.message ?? `HTTP ${res.status}` };
+    }
+    return { ok: true, sid: raw.sid };
+  } catch (err) {
+    console.error("[twilio] red error (wa):", err instanceof Error ? err.message : err);
+    return { ok: false, error: err instanceof Error ? err.message : "network_error" };
+  }
+}
+
+/**
+ * Envío proactivo multicanal: intenta WhatsApp primero y cae a SMS si WhatsApp
+ * no está configurado o falla. Devuelve el canal que efectivamente entregó.
+ */
+export async function sendProactivo(input: { to: string; body: string }): Promise<SendSmsResult & { canal: "whatsapp" | "sms" | "ninguno" }> {
+  const wa = await sendWhatsApp(input);
+  if (wa.ok) return { ...wa, canal: "whatsapp" };
+
+  const sms = await sendSms(input);
+  if (sms.ok) return { ...sms, canal: "sms" };
+
+  // Ninguno entregó: devuelve el error más informativo.
+  return { ...(wa.skipped ? sms : wa), canal: "ninguno" };
+}
+
 function escapeXml(value: string): string {
   return value
     .replace(/&/g, "&amp;")

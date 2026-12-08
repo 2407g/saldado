@@ -60,6 +60,7 @@ export async function POST(req: NextRequest) {
     cliente_tel: string | null;
     concepto: string;
     monto_centavos: number;
+    pagado_centavos: number | null;
     estatus: string;
   };
 
@@ -67,7 +68,7 @@ export async function POST(req: NextRequest) {
   if (phone) {
     const { data } = await sb
       .from("cuentas_por_cobrar")
-      .select("id, negocio_id, cliente_nombre, cliente_tel, concepto, monto_centavos, estatus")
+      .select("id, negocio_id, cliente_nombre, cliente_tel, concepto, monto_centavos, pagado_centavos, estatus")
       .eq("negocio_id", DEMO_NEGOCIO_ID)
       .in("estatus", ["vencida", "en_cobro"])
       .ilike("cliente_tel", `%${phone.local10}`)
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest) {
   if (!cuenta) {
     const { data } = await sb
       .from("cuentas_por_cobrar")
-      .select("id, negocio_id, cliente_nombre, cliente_tel, concepto, monto_centavos, estatus")
+      .select("id, negocio_id, cliente_nombre, cliente_tel, concepto, monto_centavos, pagado_centavos, estatus")
       .eq("negocio_id", DEMO_NEGOCIO_ID)
       .in("estatus", ["vencida", "en_cobro"])
       .order("creado_el", { ascending: false })
@@ -98,7 +99,13 @@ export async function POST(req: NextRequest) {
     return twiml("Servicio temporalmente no disponible. Intenta más tarde.");
   }
 
-  const montoTotalCentavos = Number(cuenta.monto_centavos);
+  const montoTotalCentavos = Math.max(
+    0,
+    Number(cuenta.monto_centavos) - Number(cuenta.pagado_centavos ?? 0),
+  );
+  if (montoTotalCentavos <= 0) {
+    return twiml("Esta cuenta ya fue saldada por completo. ¡Muchas gracias!");
+  }
   const { intencion, mensajeConversacional, motor } = await interpretarMensaje(rawBody, {
     clienteNombre: cuenta.cliente_nombre,
     concepto: cuenta.concepto,

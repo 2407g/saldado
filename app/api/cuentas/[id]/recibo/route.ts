@@ -31,14 +31,22 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "cuenta_no_encontrada" }, { status: 404 });
   }
 
-  const { data: cobro } = await sb
+  const cobroIdParam = req.nextUrl.searchParams.get("cobroId");
+  if (cobroIdParam && !UuidSchema.safeParse(cobroIdParam).success) {
+    return NextResponse.json({ error: "cobro_id_invalido" }, { status: 400 });
+  }
+
+  let cobroQuery = sb
     .from("cobros")
     .select("id, pey_charge_id, pey_transaction_id, num_ref, metodo, monto_centavos, pagado_el")
     .eq("cuenta_id", id)
-    .eq("estatus", "pagado")
-    .order("pagado_el", { ascending: false, nullsFirst: false })
-    .limit(1)
-    .maybeSingle();
+    .eq("estatus", "pagado");
+  if (cobroIdParam) {
+    cobroQuery = cobroQuery.eq("id", cobroIdParam);
+  } else {
+    cobroQuery = cobroQuery.order("pagado_el", { ascending: false, nullsFirst: false });
+  }
+  const { data: cobro } = await cobroQuery.limit(1).maybeSingle();
 
   if (!cobro) {
     return NextResponse.json({ error: "cobro_no_pagado" }, { status: 404 });
