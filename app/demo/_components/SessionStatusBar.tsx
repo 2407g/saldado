@@ -6,7 +6,7 @@
  * - Botón "Reiniciar demo"
  * - Pill "● 4/5 Canales" marcando explícitamente Twilio como LÍMITE DIARIO (nunca ACTIVO)
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { RefreshIcon, ShieldIcon } from "@/components/Icons";
 import type { ChannelStatus } from "./types";
@@ -21,6 +21,15 @@ export default function SessionStatusBar({
 }) {
   const [showPopover, setShowPopover] = useState(false);
   const [resetOk, setResetOk] = useState(false);
+
+  useEffect(() => {
+    if (!showPopover) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowPopover(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showPopover]);
 
   const items = [
     { key: "codi", label: "CoDi Producción (pey)", status: channels.codiLive ? "ok" : "standby" },

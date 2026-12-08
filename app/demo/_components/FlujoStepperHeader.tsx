@@ -1,0 +1,155 @@
+"use client";
+
+/**
+ * Encabezado de cuenta activa, stepper de 5 etapas y banda de cuenta liquidada en FlujoCobroPanel.
+ */
+import { CheckIcon } from "@/components/Icons";
+import { mxn, type AbonoDetalle, type Cuenta, type DetalleResponse } from "./types";
+
+function shortDateOrTime(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return (
+    d.toLocaleDateString("es-MX", { day: "numeric", month: "short" }) +
+    " " +
+    d.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false })
+  );
+}
+
+interface Props {
+  activeCuenta: Cuenta;
+  detalle: DetalleResponse | null;
+  saldoCuentaActiva: number;
+  prontoPagoPct: number;
+  isPagada: boolean;
+  onOpenVerifyModal: (abono?: AbonoDetalle) => void;
+}
+
+export default function FlujoStepperHeader({
+  activeCuenta,
+  detalle,
+  saldoCuentaActiva,
+  prontoPagoPct,
+  isPagada,
+  onOpenVerifyModal,
+}: Props) {
+  const abonadoCentavos = detalle?.ok
+    ? Number(activeCuenta.monto_centavos) - detalle.saldoCentavos
+    : Number(activeCuenta.pagado_centavos ?? 0);
+  const primerAbono = detalle?.abonos?.[0] ?? null;
+  const idSuffix = activeCuenta.id.replace(/-/g, "").slice(-4).toUpperCase();
+
+  const verifiedDone = abonadoCentavos > 0 || isPagada;
+  const stampedDone = Boolean(primerAbono?.factura);
+  const steps = [
+    { label: "Agenda", sub: "15 oct 09:30", state: "done" as const },
+    { label: "Negociación", sub: shortDateOrTime(detalle?.plan?.acordadoEl) ?? "16 oct 14:20", state: "done" as const },
+    {
+      label: "Cobro",
+      sub: verifiedDone ? (shortDateOrTime(primerAbono?.pagadoEl) ?? "Completado") : "Hoy 10:45",
+      state: verifiedDone ? ("done" as const) : ("active" as const),
+    },
+    {
+      label: "Verificación",
+      sub: verifiedDone ? (shortDateOrTime(primerAbono?.pagadoEl) ?? "Validado") : "Pendiente",
+      state: verifiedDone ? ("done" as const) : ("pending" as const),
+    },
+    {
+      label: "Timbrado",
+      sub: stampedDone ? (shortDateOrTime(primerAbono?.factura?.timbradoEl) ?? "CFDI 4.0 ✓") : "Pendiente",
+      state: stampedDone ? ("done" as const) : ("pending" as const),
+    },
+  ];
+
+  return (
+    <>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: 22, letterSpacing: "-0.02em" }}>
+            Flujo de cobro — {activeCuenta.cliente_nombre}
+          </h2>
+          <div className="concepto" style={{ marginTop: 4, fontSize: 13 }}>
+            <strong className="tabular" style={{ color: isPagada ? "var(--cc-ok)" : "var(--cc-text)" }}>
+              {mxn(saldoCuentaActiva)}
+            </strong>{" "}
+            • {activeCuenta.concepto} • ID: #SAL-{idSuffix}
+            {prontoPagoPct > 0 && !isPagada ? ` • ${Math.round(prontoPagoPct * 100)}% pronto pago` : ""}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          style={{
+            borderRadius: 999,
+            borderColor: "rgba(52, 211, 153, 0.45)",
+            color: "var(--cc-ok)",
+            padding: "5px 12px",
+          }}
+          onClick={() => onOpenVerifyModal(primerAbono ?? undefined)}
+        >
+          <span>CFDI 4.0 + Merkle</span>
+          <CheckIcon size={12} />
+        </button>
+      </div>
+
+      <div className="cc-tabsteps" id="cc-pipeline-stepper">
+        {steps.map((st) => (
+          <div
+            key={st.label}
+            className={`cc-tabstep ${st.state === "done" ? "cc-tabstep-done" : st.state === "active" ? "cc-tabstep-active" : ""}`}
+          >
+            <div className="cc-tabstep-top">
+              <div className="cc-tabstep-circle">
+                {st.state === "done" || st.state === "active" ? <CheckIcon size={11} /> : null}
+              </div>
+              <span className="cc-tabstep-title">{st.label}</span>
+            </div>
+            <span className="cc-tabstep-sub">{st.sub}</span>
+          </div>
+        ))}
+      </div>
+
+      {isPagada && (
+        <div
+          className="cc-flujo-band"
+          style={{
+            borderColor: "rgba(52, 211, 153, 0.4)",
+            background: "var(--cc-ok-soft)",
+            flexDirection: "row",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+          }}
+        >
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 17, color: "var(--cc-ok)" }}>
+              PAGADO · $0.00 pendiente ✓
+            </div>
+            <div className="hint" style={{ fontSize: 12, marginTop: 2 }}>
+              Cuenta liquidada ({mxn(activeCuenta.monto_centavos)}). Verifica en vivo o descarga PDF/XML.
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-sm" onClick={() => onOpenVerifyModal(primerAbono ?? undefined)}>
+              <CheckIcon size={13} />
+              Verificar en vivo
+            </button>
+            {primerAbono?.factura && (
+              <>
+                <a className="btn btn-secondary btn-sm" href={primerAbono.factura.pdfUrl} target="_blank" rel="noreferrer">
+                  Ver PDF
+                </a>
+                <a className="btn btn-secondary btn-sm" href={primerAbono.factura.xmlUrl} target="_blank" rel="noreferrer">
+                  Ver XML
+                </a>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

@@ -58,19 +58,28 @@ export async function savePoliticaNegocio(
   const politica = normalizarPolitica({ ...actual, ...input });
 
   try {
-    await sb
+    const { error } = await sb
       .from("negocios")
       .update({ politica_cobranza: politica })
       .eq("id", negocioId);
-  } catch {
-    // Ignora si la columna negocios.politica_cobranza aún no existe; logs_auditoria persiste el estado.
+    if (error) {
+      console.warn("[politica-store] columna negocios.politica_cobranza no disponible:", error.message);
+    }
+  } catch (err) {
+    console.warn("[politica-store] fallo actualizando negocios:", err instanceof Error ? err.message : "error");
   }
 
   await logAction(sb, {
     negocioId,
     accion: "politica.actualizada",
     detalle: `maxParcialidades=${politica.maxParcialidades} minPrimerPago=${Math.round(politica.minPrimerPago * 100)}% desc=${Math.round(politica.maxDescuentoProntoPago * 100)}% dias=${politica.diasEntrePagos}`,
-    meta: politica as unknown as Record<string, unknown>,
+    meta: {
+      maxParcialidades: politica.maxParcialidades,
+      minPrimerPago: politica.minPrimerPago,
+      maxDescuentoProntoPago: politica.maxDescuentoProntoPago,
+      diasEntrePagos: politica.diasEntrePagos,
+      autoEscalarVoz: politica.autoEscalarVoz,
+    },
   });
 
   return politica;

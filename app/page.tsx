@@ -1,5 +1,9 @@
+/**
+ * Landing principal de Saldado con arquitectura editorial y widget en vivo.
+ */
 import Link from "next/link";
 import CobrosEnVivo from "./_components/CobrosEnVivo";
+import HeroVideo from "./_components/HeroVideo";
 import {
   ArrowRightIcon,
   BrainIcon,
@@ -119,9 +123,7 @@ export default function Home() {
       {/* HERO FULL-BLEED EDITORIAL */}
       <header className="hero-full">
         <div className="hero-bg" aria-hidden>
-          <video autoPlay muted loop playsInline preload="auto" poster="/hero-saldado.jpg?v=2">
-            <source src="/video-hero.mp4" type="video/mp4" />
-          </video>
+          <HeroVideo />
           <div className="hero-scrim-left" />
           <div className="hero-scrim-bottom" />
         </div>

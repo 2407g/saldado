@@ -3,7 +3,8 @@
 .next
 node_modules
 tests
-scripts
+scripts/*
+!scripts/verify-security.mjs
 docs
 infra
 .env*

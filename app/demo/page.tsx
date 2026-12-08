@@ -1,3 +1,6 @@
+/**
+ * Página SSR del tablero interactivo `/demo` (estado inicial sin PII ni cuentas de piloto).
+ */
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { serverEnv } from "@/lib/env";
 import { isTwilioConfigured } from "@/lib/messaging/twilio";

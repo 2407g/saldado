@@ -1,0 +1,33 @@
+rules:
+  - id: saldado-no-dangerously-set-inner-html
+    patterns:
+      - pattern: dangerouslySetInnerHTML
+    message: Prohibido usar dangerouslySetInnerHTML en Saldado; usar escapeHtml o renderizado declarativo React.
+    languages: [typescript, tsx]
+    severity: ERROR
+
+  - id: saldado-no-wildcard-postmessage
+    patterns:
+      - pattern: $TARGET.postMessage($MSG, "*")
+    message: Prohibido postMessage con origen comodin "*"; usa window.location.origin.
+    languages: [typescript, tsx, javascript]
+    severity: ERROR
+
+  - id: saldado-no-utc-date-slice
+    patterns:
+      - pattern: $DATE.toISOString().slice(0, 10)
+    message: Usa fechaMxIso / hoyMxIso / sumarDiasMxIso de lib/dates-mx.ts en lugar de UTC .toISOString().slice(0, 10).
+    languages: [typescript, tsx]
+    severity: WARNING
+
+  - id: saldado-service-role-key-boundary
+    patterns:
+      - pattern: process.env.SUPABASE_SERVICE_ROLE_KEY
+    paths:
+      exclude:
+        - lib/env.ts
+        - lib/supabase-admin.ts
+        - scripts/
+    message: Acceso a SUPABASE_SERVICE_ROLE_KEY debe centralizarse en lib/env.ts / lib/supabase-admin.ts.
+    languages: [typescript, tsx]
+    severity: ERROR

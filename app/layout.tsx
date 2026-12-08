@@ -1,3 +1,6 @@
+/**
+ * Layout raíz Next.js App Router para Saldado (tipografía self-hosted y estilos globales).
+ */
 import type { Metadata } from "next";
 import { Inter, Space_Grotesk } from "next/font/google";
 import "./globals.css";

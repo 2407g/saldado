@@ -1,3 +1,6 @@
+/**
+ * Aviso de Privacidad LFPDPPP de Saldado para la demostración de cobranza autónoma.
+ */
 import Link from "next/link";
 import { ArrowRightIcon, SaldadoLogo, ShieldIcon } from "@/components/Icons";
 

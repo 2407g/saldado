@@ -1,0 +1,317 @@
+@media (min-width: 1180px) {
+  .cc-col {
+    overflow-y: auto;
+    padding-right: 3px;
+  }
+  .cc-col::-webkit-scrollbar {
+    width: 5px;
+  }
+  .cc-col::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .cc-col::-webkit-scrollbar-thumb {
+    background: var(--cc-border);
+    border-radius: 999px;
+  }
+}
+
+/* Columna 1: Agenda compacta */
+.cc-agenda-card {
+  background: var(--cc-card);
+  border: 1px solid var(--cc-border);
+  border-radius: 18px;
+  padding: 20px;
+  box-shadow: var(--cc-card-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.cc-search-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.cc-search-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.cc-search-ico {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--cc-faint);
+  pointer-events: none;
+}
+.cc-search-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px 0 28px;
+  font-size: 12px;
+  border-radius: 8px;
+  background: var(--cc-elevated);
+  color: var(--cc-text);
+  border: 1px solid var(--cc-border);
+  font-family: inherit;
+}
+.cc-search-input:focus {
+  outline: none;
+  border-color: var(--cc-gold);
+}
+.cc-filter-pills {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.cc-filter-pill {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-elevated);
+  color: var(--cc-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+.cc-filter-pill-active {
+  background: var(--cc-gold-soft);
+  border-color: var(--cc-gold);
+  color: var(--cc-gold);
+}
+.demo-shell[data-theme="light"] .cc-filter-pill-active {
+  color: #854D0E;
+}
+
+/* Columna 2: Stepper horizontal de 5 etapas */
+.cc-stepper-card {
+  background: var(--cc-card);
+  border: 1px solid var(--cc-border);
+  border-radius: 13px;
+  padding: 13px 16px;
+  box-shadow: var(--cc-card-shadow);
+  flex-shrink: 0;
+}
+.cc-stepper-track {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 16px;
+  padding-top: 12px;
+  position: relative;
+}
+.cc-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 5px;
+}
+/* Conector curvo tipo puente (∩) entre nodos del stepper */
+.cc-step::before {
+  content: "";
+  position: absolute;
+  top: -9px;
+  left: -50%;
+  right: 50%;
+  height: 20px;
+  border: 2px solid var(--cc-border);
+  border-bottom: none;
+  border-radius: 16px 16px 0 0;
+  background: transparent;
+  z-index: 0;
+}
+.cc-step:first-child::before {
+  display: none;
+}
+.cc-step-done::before,
+.cc-step-current::before {
+  border-color: var(--cc-step-accent);
+}
+.cc-step-dot {
+  position: relative;
+  z-index: 1;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--cc-elevated);
+  border: 2px solid var(--cc-border-strong);
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--cc-muted);
+}
+.cc-step-done .cc-step-dot {
+  background: var(--cc-step-accent);
+  border-color: var(--cc-step-accent);
+  color: #FFFFFF;
+}
+.cc-step-current .cc-step-dot {
+  background: var(--cc-card);
+  border-color: var(--cc-gold);
+  box-shadow: 0 0 0 3px var(--cc-gold-soft);
+  color: var(--cc-gold);
+}
+.demo-shell[data-theme="light"] .cc-step-current .cc-step-dot {
+  border-color: var(--cc-blue);
+  box-shadow: 0 0 0 3px var(--cc-blue-soft);
+  color: var(--cc-blue);
+}
+.cc-step-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cc-muted);
+  line-height: 1.2;
+}
+.cc-step-current .cc-step-label,
+.cc-step-done .cc-step-label {
+  color: var(--cc-text);
+}
+.cc-step-sub {
+  font-size: 9.5px;
+  font-family: var(--font-mono);
+  color: var(--cc-gold);
+}
+.demo-shell[data-theme="light"] .cc-step-sub {
+  color: var(--cc-blue);
+}
+
+@media (max-width: 640px) {
+  .cc-stepper-track {
+    grid-template-columns: repeat(5, minmax(84px, 1fr));
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+}
+
+/* Expediente y Central CoDi cards */
+.cc-section-card {
+  background: var(--cc-card);
+  border: 1px solid var(--cc-border);
+  border-radius: 18px;
+  padding: 22px 24px;
+  box-shadow: var(--cc-card-shadow);
+}
+.cc-qr-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--cc-elevated);
+  border: 1px solid var(--cc-border);
+  margin: 10px 0;
+}
+.cc-qr-box img {
+  width: 96px;
+  height: 96px;
+  border-radius: 8px;
+  background: #FFFFFF;
+  padding: 6px;
+  border: 1px solid var(--cc-border);
+  flex-shrink: 0;
+}
+
+/* Modal centrado "Ponte en los zapatos del deudor" */
+.cc-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(9, 9, 11, 0.72);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+.cc-modal-card {
+  position: relative;
+  width: 100%;
+  max-width: 640px;
+  max-height: 90vh;
+  overflow-y: auto;
+  border-radius: 16px;
+  background: var(--cc-card);
+  border: 1px solid var(--cc-border-strong);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+.cc-modal-card .piloto {
+  margin: 0;
+  border: 0;
+  box-shadow: none;
+}
+.cc-modal-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-elevated);
+  color: var(--cc-text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.cc-modal-close:hover {
+  border-color: var(--cc-gold);
+}
+
+/* Widget inline Cóbrame ($1.00 MXN) en la franja superior */
+.cc-cobrame-card {
+  gap: 7px;
+  justify-content: center;
+}
+.cc-cobrame-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 6px;
+  align-items: center;
+}
+@media (max-width: 640px) {
+  .cc-cobrame-row {
+    grid-template-columns: 1fr;
+  }
+}
+.cc-cobrame-input {
+  height: 31px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+.cc-cobrame-btn {
+  height: 31px;
+  white-space: nowrap;
+}
+.cc-cobrame-consent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--cc-muted);
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+/* Kanban 4 columnas (Pipeline) */
+.cc-kanban {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 1080px) {
+  .cc-kanban {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .cc-kanban {
+    grid-template-columns: 1fr;
+  }
+}

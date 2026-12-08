@@ -87,10 +87,20 @@ export default function PagarClient({ cobro }: PagarProps) {
         },
       )
       .subscribe();
+    const bcast = sb
+      .channel(`saldado:cobro:${cobro.id}`)
+      .on("broadcast", { event: "cobro_actualizado" }, (msg) => {
+        const payload = msg.payload as { estatus?: string } | undefined;
+        if (payload?.estatus === "pagado" || payload?.estatus === "pagada") {
+          setEstatus("pagada");
+        }
+      })
+      .subscribe();
     return () => {
       void sb.removeChannel(channel);
+      void sb.removeChannel(bcast);
     };
-  }, [cobro.cuentaId]);
+  }, [cobro.cuentaId, cobro.id]);
 
   async function copiarPayload() {
     if (!cobro.qrPayload) return;

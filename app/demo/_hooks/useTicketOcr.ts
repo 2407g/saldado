@@ -1,0 +1,228 @@
+"use client";
+
+/**
+ * Hook de lectura OCR asistida de tickets/facturas para prellenado seguro del alta de deuda.
+ */
+import { useEffect, useState, type ChangeEvent, type Dispatch, type SetStateAction } from "react";
+
+export interface AgendaFormState {
+  clienteNombre: string;
+  telefono: string;
+  concepto: string;
+  referencia?: string;
+  montoPesos: string;
+  venceEl?: string;
+}
+
+export interface OcrAssistState {
+  loading: boolean;
+  fromOcr: boolean;
+  fileName?: string;
+  rfc?: string;
+  fecha?: string;
+  subtotal?: number;
+  iva?: number;
+  descuento?: number;
+  calculado?: number;
+  desglosaImpuestos?: boolean;
+  confianzaGeneral?: number;
+  confianzaMonto?: number;
+  confianzaReferencia?: number;
+  alertaMatematica?: boolean;
+  alertaReferencia?: boolean;
+  segundaPasada?: boolean;
+  warn?: string;
+}
+
+export const MAX_OCR_PER_SESSION = 5;
+const OCR_USED_KEY = "saldado_ocr_used_v1";
+const OCR_ALLOWED_MIME = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+
+async function prepareTicketDataUrl(file: File): Promise<string> {
+  if (!OCR_ALLOWED_MIME.has(file.type.toLowerCase())) {
+    throw new Error("Sube una imagen JPG, PNG o WebP del ticket.");
+  }
+
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error("No se pudo leer el archivo seleccionado."));
+    reader.readAsDataURL(file);
+  });
+
+  if (file.size <= 1_400_000) return rawDataUrl;
+
+  return new Promise<string>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxSide = 1600;
+      const scale = Math.min(1, maxSide / Math.max(img.width, img.height, 1));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(rawDataUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL("image/jpeg", 0.86));
+    };
+    img.onerror = () => resolve(rawDataUrl);
+    img.src = rawDataUrl;
+  });
+}
+
+export function useTicketOcr(opts: {
+  setShowAgendaForm: Dispatch<SetStateAction<boolean>>;
+  setShowSheetBox: Dispatch<SetStateAction<boolean>>;
+  setAgendaForm: Dispatch<SetStateAction<AgendaFormState>>;
+}) {
+  const { setShowAgendaForm, setShowSheetBox, setAgendaForm } = opts;
+  const [ocrState, setOcrState] = useState<OcrAssistState>({ loading: false, fromOcr: false });
+  const [ocrUsed, setOcrUsed] = useState<number>(0);
+
+  useEffect(() => {
+    try {
+      const saved = Number(window.sessionStorage.getItem(OCR_USED_KEY) ?? "0");
+      if (Number.isFinite(saved) && saved >= 0) {
+        setOcrUsed(Math.min(MAX_OCR_PER_SESSION, saved));
+      }
+    } catch (err) {
+      console.warn("[ocr] sessionStorage no disponible:", err instanceof Error ? err.message : "error");
+    }
+  }, []);
+
+  function bumpOcrUsage(serverRemaining?: number) {
+    setOcrUsed((prev) => {
+      const next =
+        typeof serverRemaining === "number" && Number.isFinite(serverRemaining)
+          ? Math.min(MAX_OCR_PER_SESSION, Math.max(prev + 1, MAX_OCR_PER_SESSION - serverRemaining))
+          : Math.min(MAX_OCR_PER_SESSION, prev + 1);
+      try {
+        window.sessionStorage.setItem(OCR_USED_KEY, String(next));
+      } catch (err) {
+        console.warn("[ocr] no se pudo persistir cuota local:", err instanceof Error ? err.message : "error");
+      }
+      return next;
+    });
+  }
+
+  async function handleTicketFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setShowAgendaForm(true);
+    setShowSheetBox(false);
+
+    if (ocrUsed >= MAX_OCR_PER_SESSION) {
+      setAgendaForm({ clienteNombre: "", telefono: "", concepto: "", referencia: "", montoPesos: "", venceEl: "" });
+      setOcrState({
+        loading: false,
+        fromOcr: false,
+        fileName: file.name,
+        warn: `Usaste tus ${MAX_OCR_PER_SESSION} lecturas OCR de esta sesión. Puedes capturar la deuda manualmente sin límite.`,
+      });
+      return;
+    }
+
+    setOcrState({ loading: true, fromOcr: false, fileName: file.name });
+
+    try {
+      const image = await prepareTicketDataUrl(file);
+      const res = await fetch("/api/ocr/ticket", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image }),
+      });
+
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        detail?: string;
+        remaining?: number;
+        datos?: {
+          negocio: string;
+          rfc: string;
+          fecha: string;
+          numero_ticket: string;
+          concepto: string;
+          subtotal: number;
+          iva: number;
+          descuento: number;
+          total: number;
+          celular: string;
+          confianza_general: number;
+          confianza_campos: { monto: number; referencia: number };
+          calculado: number;
+          desglosa_impuestos: boolean;
+          alerta_matematica: boolean;
+          alerta_referencia: boolean;
+          segunda_pasada: boolean;
+        };
+      };
+
+      if (res.status === 429) {
+        bumpOcrUsage(0);
+        throw new Error(data.detail ?? `Límite de ${MAX_OCR_PER_SESSION} lecturas por sesión alcanzado. Captura manualmente.`);
+      }
+
+      bumpOcrUsage(data.remaining);
+      if (!res.ok || !data.ok || !data.datos) {
+        throw new Error(data.detail ?? "No pudimos leer el ticket. Captura los datos manualmente.");
+      }
+
+      const d = data.datos;
+      const cleanRef = (d.numero_ticket ?? "").replace(/[^a-zA-Z0-9]/g, "");
+      setAgendaForm({
+        clienteNombre: d.negocio ?? "",
+        telefono: d.celular ?? "",
+        concepto: d.concepto ?? (cleanRef ? `Ticket ${cleanRef}` : ""),
+        referencia: cleanRef,
+        montoPesos: d.total >= 0.01 ? d.total.toFixed(2) : "",
+        venceEl: d.fecha ?? "",
+      });
+
+      const warnParts: string[] = [];
+      if (d.alerta_matematica && d.desglosa_impuestos) {
+        warnParts.push(
+          `El desglose calculado ($${d.calculado.toFixed(2)}) difiere del TOTAL impreso ($${d.total.toFixed(2)}). Revisa el monto antes de guardar.`,
+        );
+      }
+      if (!d.negocio || d.total < 0.01) {
+        warnParts.push("Faltó leer algún dato obligatorio en el ticket. Complétalo antes de guardar.");
+      }
+
+      setOcrState({
+        loading: false,
+        fromOcr: true,
+        fileName: file.name,
+        rfc: d.rfc,
+        fecha: d.fecha,
+        subtotal: d.subtotal,
+        iva: d.iva,
+        descuento: d.descuento,
+        calculado: d.calculado,
+        desglosaImpuestos: d.desglosa_impuestos,
+        confianzaGeneral: d.confianza_general,
+        confianzaMonto: d.confianza_campos.monto,
+        confianzaReferencia: d.confianza_campos.referencia,
+        alertaMatematica: d.alerta_matematica,
+        alertaReferencia: d.alerta_referencia,
+        segundaPasada: d.segunda_pasada,
+        warn: warnParts.length > 0 ? warnParts.join(" ") : undefined,
+      });
+    } catch (err) {
+      setAgendaForm({ clienteNombre: "", telefono: "", concepto: "", referencia: "", montoPesos: "", venceEl: "" });
+      setOcrState({
+        loading: false,
+        fromOcr: false,
+        fileName: file.name,
+        warn: err instanceof Error ? err.message : "No pudimos leer el ticket. Captura los datos manualmente.",
+      });
+    }
+  }
+
+  const remainingOcr = Math.max(0, MAX_OCR_PER_SESSION - ocrUsed);
+  return { ocrState, setOcrState, remainingOcr, handleTicketFile };
+}
