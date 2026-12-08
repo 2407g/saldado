@@ -17,6 +17,7 @@ import { readWebhookHeaders, verifyStandardWebhook } from "@/lib/pey/webhook";
 import { getTransaction } from "@/lib/pey/adapter";
 import { timbrarCfdi } from "@/lib/cfdi/facturapi";
 import { logAction } from "@/lib/audit";
+import { broadcastDemoUpdate } from "@/lib/realtime-broadcast";
 import type { PeyWebhookPayload } from "@/lib/pey/types";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ negocioId: string }> }) {
@@ -93,7 +94,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ neg
       .maybeSingle();
     cobro = (data as CobroRow | null) ?? null;
   }
-  if (!cobro) return NextResponse.json({ ok: true, note: "sin cobro asociado" }); // ack sin reaccionar
+  if (!cobro) {
+    // Antes se respondía en silencio: el pago quedaba sin rastro en la
+    // bitácora y el usuario no veía qué pasó. Ahora queda registrado.
+    await logAction(sb, {
+      negocioId,
+      accion: "webhook.sin_cobro",
+      detalle: `tx=${payload.transactionId} numRef=${payload.numRef ?? "sin_ref"}`,
+    });
+    return NextResponse.json({ ok: true, note: "sin cobro asociado" }); // ack sin reaccionar
+  }
 
   // 6. Reacción autónoma. Soporta PAGOS PARCIALES: acumula abonos y solo marca
   //    'pagada' cuando cubren el total; si no, la cuenta sigue activa con su saldo.
@@ -131,6 +141,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ neg
       ? `tx=${payload.transactionId} liquidada`
       : `tx=${payload.transactionId} abono=${(Number(cobro.monto_centavos) / 100).toFixed(2)} saldo=${(saldoCentavos / 100).toFixed(2)}`,
     meta: { montoMxn: Number(cobro.monto_centavos) / 100, pagadoAcum, totalCuenta, saldoCentavos, liquidada },
+  });
+
+  // Notificar en vivo al tablero: antes el webhook no emitía broadcast, así
+  // que el demo solo se actualizaba al pulsar "Actualizar" y el pago no se
+  // veía automático aunque ya estuviera timbrado.
+  await broadcastDemoUpdate(sb, {
+    type: "cobro_actualizado",
+    cobroId: cobro.id,
+    cuentaId: cobro.cuenta_id,
+    estatus: liquidada ? "pagada" : "en_cobro",
   });
 
   // CFDI (default Público en General). Best-effort: no revierte el pago.

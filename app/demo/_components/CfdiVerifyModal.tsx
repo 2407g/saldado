@@ -99,14 +99,20 @@ export default function CfdiVerifyModal({
   if (!target) return null;
 
   const cobroId = data?.cobro.id ?? target.cobroId;
-  const pdfUrl = `/api/cuentas/${target.cuentaId}/recibo/archivo?formato=pdf${cobroId ? `&cobroId=${cobroId}` : ""}`;
-  const xmlUrl = `/api/cuentas/${target.cuentaId}/recibo/archivo?formato=xml${cobroId ? `&cobroId=${cobroId}` : ""}`;
+  // Las URLs de descarga vienen del API de recibo ya firmadas con token
+  // (60 min, ligado a cuenta+cobro); nunca se construyen a mano en cliente.
+  const pdfUrl =
+    data?.factura?.pdfUrl ??
+    `/api/cuentas/${target.cuentaId}/recibo/archivo?formato=pdf${cobroId ? `&cobroId=${cobroId}` : ""}`;
+  const xmlUrl =
+    data?.factura?.xmlUrl ??
+    `/api/cuentas/${target.cuentaId}/recibo/archivo?formato=xml${cobroId ? `&cobroId=${cobroId}` : ""}`;
 
   const fechaRaw = data?.factura?.timbradoEl ?? data?.cobro.pagadoEl ?? target.pagadoEl ?? null;
   const fechaTexto = fechaRaw
     ? new Date(fechaRaw).toLocaleString("es-MX", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
     : "—";
-  const numRef = data?.cobro.numRef ?? target.numRef ?? "—";
+  const numRef = data?.cobro.numRef ?? target.numRef ?? (loading ? "Cargando…" : "—");
   const montoCentavos = data?.cobro.montoCentavos ?? target.montoCentavos;
   const uuidCfdi = data?.factura?.uuidCfdi ?? target.uuidCfdi ?? cobroId ?? "—";
   const merkleRoot = data?.merkle.root ?? target.merkleRoot ?? "—";

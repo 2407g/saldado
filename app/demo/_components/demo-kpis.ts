@@ -8,6 +8,22 @@ export function isHistoricalSeedRow(c: Cuenta): boolean {
   return c.origen === "historial_pagado" || c.origen === "historial_abono";
 }
 
+/**
+ * Única fuente de verdad de Recuperado: suma de cobros CoDi con estatus
+ * "pagado" de la tabla `cobros` (la misma que alimenta la vista CoDi).
+ * Las filas semilla `historial_pagado/abono` de `cuentas` son un espejo
+ * histórico de esos mismos pagos y NO deben sumarse aparte (doble conteo).
+ * Incluye el $1.00 piloto, cuya cuenta origen=piloto no está en la cartera
+ * visible pero cuyo cobro sí está en `cobros`.
+ */
+export function recuperadoFromCobrosPagados(
+  cobros: Array<{ estatus: string; monto_centavos: number | string }>,
+): number {
+  return cobros
+    .filter((c) => c.estatus === "pagado")
+    .reduce((acc, c) => acc + Number(c.monto_centavos ?? 0), 0);
+}
+
 export function computeDemoKpis(cuentas: Cuenta[], descuentoPctByCuenta: Record<string, number>) {
   let porCobrarCentavos = 0;
   let cuentasConSaldoCount = 0;

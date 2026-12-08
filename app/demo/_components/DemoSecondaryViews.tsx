@@ -33,6 +33,7 @@ interface Props {
   activeView: TopView;
   cuentasCartera: Cuenta[];
   cuentas: Cuenta[];
+  recuperadoCentavos: number;
   setCuentas: Dispatch<SetStateAction<Cuenta[]>>;
   setActiveId: Dispatch<SetStateAction<string | null>>;
   setActiveView: Dispatch<SetStateAction<TopView>>;
@@ -85,6 +86,7 @@ export default function DemoSecondaryViews({
   activeView,
   cuentasCartera,
   cuentas,
+  recuperadoCentavos,
   setCuentas,
   setActiveId,
   setActiveView,
@@ -120,7 +122,9 @@ export default function DemoSecondaryViews({
 }: Props) {
   return (
     <>
-      {activeView === "pipeline" && <PipelineView cuentas={cuentasCartera} onSelectCuenta={abrirCuentaDesdeVista} />}
+      {activeView === "pipeline" && (
+        <PipelineView cuentas={cuentas} recuperadoCentavos={recuperadoCentavos} onSelectCuenta={abrirCuentaDesdeVista} />
+      )}
 
       {activeView === "voz" && <VozLogsView logs={logs} loading={vistasLoading} onRefresh={() => void recargarVistas()} />}
 
@@ -146,6 +150,7 @@ export default function DemoSecondaryViews({
               clienteNombre: f.cliente_nombre,
               concepto: f.concepto,
               montoCentavos: f.monto_centavos,
+              numRef: f.num_ref,
               uuidCfdi: f.uuid_cfdi,
               pagadoEl: f.timbrado_el,
               merkleRoot: f.merkleRoot,

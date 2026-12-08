@@ -4,6 +4,7 @@
  * Vista "Pipeline": tablero Kanban en 4 columnas alimentado en vivo por `cuentas_por_cobrar`.
  * Al hacer clic en cualquier tarjeta, selecciona la cuenta y abre su expediente en "Cobranza".
  */
+import { isHistoricalSeedRow } from "./demo-kpis";
 import { mxn, type Cuenta } from "./types";
 
 interface ColumnSpec {
@@ -15,9 +16,13 @@ interface ColumnSpec {
 
 export default function PipelineView({
   cuentas,
+  recuperadoCentavos,
   onSelectCuenta,
 }: {
   cuentas: Cuenta[];
+  /** Recuperado de la única fuente de verdad (cobros CoDi pagados); si no
+   * se pasa, se calcula de las columnas como respaldo. */
+  recuperadoCentavos?: number;
   onSelectCuenta: (cuentaId: string) => void;
 }) {
   const vencidas: Cuenta[] = [];
@@ -26,7 +31,21 @@ export default function PipelineView({
   const pagadas: Cuenta[] = [];
 
   for (const c of cuentas) {
-    const abonado = Number(c.pagado_centavos ?? 0);
+    // Las filas semilla históricas no son deudores vivos: su pago ya ocurrió
+    // y se refleja en Recuperado; clasificarlas como pagadas/parciales para
+    // que las columnas cuadren con el KPI (antes caían en "vencidas" o se
+    // excluían y Pipeline mostraba Recuperado $0.00). En las semilla el abono
+    // viene en `monto_centavos` cuando `pagado_centavos` es nulo.
+    const abonado = isHistoricalSeedRow(c)
+      ? Number(c.pagado_centavos ?? 0) > 0
+        ? Number(c.pagado_centavos)
+        : Number(c.monto_centavos)
+      : Number(c.pagado_centavos ?? 0);
+    if (isHistoricalSeedRow(c)) {
+      if (c.origen === "historial_pagado") pagadas.push(c);
+      else parciales.push(c);
+      continue;
+    }
     if (c.estatus === "pagada") {
       pagadas.push(c);
     } else if (abonado > 0) {
@@ -55,8 +74,21 @@ export default function PipelineView({
       0,
     );
 
-  const totalAbonadoParciales = parciales.reduce((acc, c) => acc + Number(c.pagado_centavos ?? 0), 0);
+  const totalAbonadoParciales = parciales.reduce(
+    (acc, c) =>
+      acc +
+      (isHistoricalSeedRow(c) && Number(c.pagado_centavos ?? 0) <= 0
+        ? Number(c.monto_centavos)
+        : Number(c.pagado_centavos ?? 0)),
+    0,
+  );
   const totalSaldadoCol = sumSaldo(pagadas, true);
+  // Recuperado de la única fuente de verdad (cobros CoDi pagados), igual que
+  // el KPI de Cobranza y el volumen de la vista CoDi. La diferencia con la
+  // suma de columnas corresponde a cobros de prueba/piloto cuya cuenta no está
+  // en la cartera visible (p. ej. el $1.00 de German).
+  const recuperadoTotal = recuperadoCentavos ?? totalSaldadoCol + totalAbonadoParciales;
+  const recuperadoExtraCentavos = Math.max(0, recuperadoTotal - (totalSaldadoCol + totalAbonadoParciales));
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -66,7 +98,8 @@ export default function PipelineView({
           <h2 style={{ margin: "2px 0 0", fontSize: 18 }}>Embudo de recuperación ({cuentas.length} cuentas)</h2>
         </div>
         <span className="hint" style={{ fontSize: 12, margin: 0 }}>
-          Recuperado total: <strong style={{ color: "var(--cc-ok)" }}>{mxn(totalSaldadoCol + totalAbonadoParciales)}</strong> ({mxn(totalSaldadoCol)} saldadas + {mxn(totalAbonadoParciales)} en abonos) · Clic en una tarjeta para operar.
+          Recuperado total: <strong style={{ color: "var(--cc-ok)" }}>{mxn(recuperadoTotal)}</strong> ({mxn(totalSaldadoCol)} saldadas + {mxn(totalAbonadoParciales)} en abonos
+          {recuperadoExtraCentavos > 0 ? ` + ${mxn(recuperadoExtraCentavos)} cobros de prueba` : ""}) · Clic en una tarjeta para operar.
         </span>
       </div>
 

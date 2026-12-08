@@ -17,6 +17,20 @@ export function isTwilioConfigured(): boolean {
   );
 }
 
+/**
+ * Sanea errores del proveedor: Twilio devuelve el Account SID en texto plano
+ * en sus mensajes ("Account AC… exceeded the 5 daily messages limit").
+ * Nunca se propaga el mensaje crudo a logs, bitácora ni respuestas: solo un
+ * código genérico. El detalle técnico queda en `console.error` del servidor.
+ */
+export function sanitizeTwilioError(raw?: string | null): string {
+  const msg = (raw ?? "").toLowerCase();
+  if (/exceed|limit|quota|63007|63038/.test(msg)) return "limite_diario_twilio";
+  if (/invalid|not a valid|not verified|21211|21608/.test(msg)) return "destinatario_invalido";
+  if (/unreachable|not reachable/.test(msg)) return "destinatario_no_alcanzable";
+  return "envio_fallido";
+}
+
 export interface SendSmsResult {
   ok: boolean;
   sid?: string;
@@ -60,8 +74,8 @@ export async function sendSms(input: { to: string; body: string }): Promise<Send
 
     const raw = (await res.json().catch(() => ({}))) as { sid?: string; message?: string };
     if (!res.ok) {
-      console.error("[twilio] envío SMS falló:", res.status, raw.message ?? "");
-      return { ok: false, error: raw.message ?? `HTTP ${res.status}` };
+      console.error("[twilio] envío SMS falló:", res.status);
+      return { ok: false, error: sanitizeTwilioError(raw.message) };
     }
 
     return { ok: true, sid: raw.sid };
@@ -133,8 +147,8 @@ export async function sendWhatsApp(input: { to: string; body: string }): Promise
     });
     const raw = (await res.json().catch(() => ({}))) as { sid?: string; message?: string };
     if (!res.ok) {
-      console.error("[twilio] envío WhatsApp falló:", res.status, raw.message ?? "");
-      return { ok: false, error: raw.message ?? `HTTP ${res.status}` };
+      console.error("[twilio] envío WhatsApp falló:", res.status);
+      return { ok: false, error: sanitizeTwilioError(raw.message) };
     }
     return { ok: true, sid: raw.sid };
   } catch (err) {

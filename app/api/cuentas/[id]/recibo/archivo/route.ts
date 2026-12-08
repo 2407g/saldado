@@ -9,6 +9,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { assertSafeExternalUrl } from "@/lib/net/ssrf";
 import { z } from "zod";
 import { computeReceiptMerkle } from "@/lib/audit/merkle";
+import { verifyArchivoToken } from "@/lib/consent-token";
+import { isAdminRequest } from "@/lib/env";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getNegocioConfig } from "@/lib/negocios";
 
@@ -101,6 +103,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const cobroIdParam = req.nextUrl.searchParams.get("cobroId");
   if (cobroIdParam && !UuidSchema.safeParse(cobroIdParam).success) {
     return NextResponse.json({ error: "cobro_id_invalido" }, { status: 400 });
+  }
+
+  // El comprobante solo se sirve con token firmado vigente (emitido por
+  // /api/cuentas/[id]/recibo o por /api/demo/vistas) o petición admin.
+  // Sin token, adivinar cuentaId+cobroId ya no basta para descargar PDF/XML.
+  if (!cobroIdParam) {
+    return NextResponse.json({ error: "cobro_id_requerido" }, { status: 400 });
+  }
+  const token = req.nextUrl.searchParams.get("token");
+  if (!isAdminRequest(req) && !verifyArchivoToken(token, id, cobroIdParam)) {
+    return NextResponse.json({ error: "token_invalido" }, { status: 401 });
   }
 
   const sb = supabaseAdmin();

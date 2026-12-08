@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { computeReceiptMerkle, verifyReceiptMerkle } from "@/lib/audit/merkle";
+import { issueArchivoToken } from "@/lib/consent-token";
 
 export const dynamic = "force-dynamic";
 
@@ -95,8 +96,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
           uuidCfdi: factura.uuid_cfdi,
           receptorRfc: factura.receptor_rfc,
           timbradoEl: factura.timbrado_el,
-          pdfUrl: `/api/cuentas/${id}/recibo/archivo?formato=pdf`,
-          xmlUrl: `/api/cuentas/${id}/recibo/archivo?formato=xml`,
+          pdfUrl: `/api/cuentas/${id}/recibo/archivo?formato=pdf&cobroId=${cobro.id}&token=${issueArchivoToken(id, cobro.id)}`,
+          xmlUrl: `/api/cuentas/${id}/recibo/archivo?formato=xml&cobroId=${cobro.id}&token=${issueArchivoToken(id, cobro.id)}`,
         }
       : null,
     merkle,

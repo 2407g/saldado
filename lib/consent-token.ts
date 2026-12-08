@@ -97,3 +97,39 @@ export function verifySessionCookieValue(cookieVal?: string | null): string | nu
   const expected = crypto.createHmac("sha256", getHmacKey("ocr-session")).update(sid).digest("base64url");
   return timingSafeB64Match(sig, expected) ? sid : null;
 }
+
+/**
+ * Token firmado de corta duración (60 min) para descargar el PDF/XML de un
+ * cobro pagado (`/api/cuentas/[id]/recibo/archivo`). Ligado a cuenta+cobro:
+ * adivinar el UUID de cuenta/cobro ya no basta para abrir el comprobante.
+ * No es de un solo uso estricto (no hay estado en BD); la expiración corta
+ * y el ligue cuenta+cobro son la protección.
+ */
+export function issueArchivoToken(cuentaId: string, cobroId: string, ttlSeconds = 3600): string {
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const body = Buffer.from(JSON.stringify({ cuentaId, cobroId, exp }), "utf8").toString("base64url");
+  const sig = crypto.createHmac("sha256", getHmacKey("consent")).update(`archivo:${body}`).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+export function verifyArchivoToken(token: string | null | undefined, cuentaId: string, cobroId: string): boolean {
+  if (!token) return false;
+  const dot = token.indexOf(".");
+  if (dot <= 0) return false;
+  const body = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  const expected = crypto.createHmac("sha256", getHmacKey("consent")).update(`archivo:${body}`).digest("base64url");
+  if (!timingSafeB64Match(sig, expected)) return false;
+  try {
+    const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as {
+      cuentaId?: string;
+      cobroId?: string;
+      exp?: number;
+    };
+    if (parsed.cuentaId !== cuentaId || parsed.cobroId !== cobroId) return false;
+    if (typeof parsed.exp !== "number" || parsed.exp < Math.floor(Date.now() / 1000)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -4,7 +4,7 @@
  */
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { sanitizeAuditMeta, sanitizePhoneText } from "./privacy";
+import { sanitizeAuditMeta, sanitizePhoneText, sanitizeSensitiveText } from "./privacy";
 
 export interface AuditEntry {
   negocioId: string;
@@ -17,7 +17,9 @@ export interface AuditEntry {
 /** Inserta un evento de auditoría saneado contra PII/credenciales. */
 export async function logAction(sb: SupabaseClient, entry: AuditEntry): Promise<void> {
   try {
-    const detalleLimpio = entry.detalle ? sanitizePhoneText(entry.detalle) : null;
+    const detalleLimpio = entry.detalle
+      ? sanitizeSensitiveText(sanitizePhoneText(entry.detalle))
+      : null;
     const metaLimpia = sanitizeAuditMeta(entry.meta ?? undefined) ?? {};
     const { error } = await sb.from("logs_auditoria").insert({
       negocio_id: entry.negocioId,

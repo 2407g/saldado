@@ -52,6 +52,21 @@ export function maskSecret(raw: string, prefixLen = 8, suffixLen = 4): string {
   return `${raw.slice(0, prefixLen)}••••${raw.slice(-suffixLen)}`;
 }
 
+/**
+ * Enmascara identificadores de proveedor que nunca deben salir a la UI ni a
+ * la bitácora: Twilio Account SID (`AC` + 32 hex) y Message SID (`SM` + 32 hex).
+ * Los mensajes de error de Twilio incluyen el Account SID en texto plano
+ * ("Account AC… exceeded the 5 daily messages limit"); sin esto, ese SID
+ * terminaba en `logs_auditoria.detalle` y visible en Voz IA.
+ */
+export function sanitizeSensitiveText(text?: string | null): string | null {
+  if (!text) return text ?? null;
+  return text
+    .replace(/\bAC[0-9a-f]{32}\b/gi, "AC••••••••")
+    .replace(/\bSM[0-9a-f]{32}\b/gi, "SM••••••••")
+    .replace(/Account\s+AC[0-9a-f]{8,}/gi, "Account AC••••••••");
+}
+
 /** Purga llaves de credenciales/tokens y enmascara teléfonos en objetos `meta` antes de auditar. */
 export function sanitizeAuditMeta(
   meta?: Record<string, unknown> | null
@@ -60,7 +75,7 @@ export function sanitizeAuditMeta(
 
   const cleanValue = (val: unknown): unknown => {
     if (val === null || val === undefined) return val;
-    if (typeof val === "string") return sanitizePhoneText(val) ?? val;
+    if (typeof val === "string") return sanitizeSensitiveText(sanitizePhoneText(val)) ?? val;
     if (Array.isArray(val)) return val.map(cleanValue);
     if (typeof val === "object") {
       const out: Record<string, unknown> = {};

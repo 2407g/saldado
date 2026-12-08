@@ -33,9 +33,9 @@ export function buildPass2Prompt(pass1Summary: {
 La primera pasada reportó subtotal=${pass1Summary.subtotal}, iva=${pass1Summary.iva}, descuento=${pass1Summary.descuento}, total=${pass1Summary.total}, numero_ticket="${pass1Summary.numero_ticket}".
 
 Tu ÚNICA misión es verificar la imagen con lupa y llamar a \`verificar_total_y_folio\`:
-1. Re-lee dígito por dígito la línea de \`SUBTOTAL\` / \`BASE\`, la línea de \`IVA\` / \`IMPUESTO\` (sumando si hay más de un impuesto explícito), la línea de \`DESCUENTO\` (si existe) y la línea del **TOTAL FINAL A PAGAR** (diferenciándolo de EFECTIVO, TARJETA, CAMBIO o PUNTOS). NO promedies ni ajustes dígitos para que "cuadre": reporta exactamente lo que está impreso.
+1. Re-lee dígito por dígito la línea del **TOTAL FINAL A PAGAR** (diferenciándolo de EFECTIVO, TARJETA, CAMBIO o PUNTOS). El TOTAL impreso manda: NUNCA calcules total = subtotal + IVA; si la suma del desglose no cuadra con el TOTAL impreso, reporta el TOTAL impreso tal cual y baja tu confianza. Re-lee también la línea de \`SUBTOTAL\` / \`BASE\`, la línea de \`IVA\` / \`IMPUESTO\` (sumando si hay más de un impuesto explícito) y la línea de \`DESCUENTO\` (si existe), solo como desglose informativo. NO promedies ni ajustes dígitos para que "cuadre": reporta exactamente lo que está impreso.
 2. Re-lee carácter por carácter el **NÚMERO DE TICKET / FOLIO / ORDEN**, prestando atención extrema a caracteres semi-tapados por logos/marcas de agua y a \`0\` vs \`O\`, \`1\` vs \`I\`, \`8\` vs \`B\`, \`6\` vs \`G\`, \`2\` vs \`Z\`. Ignora prefijos de etiqueta como "Ticket:", "Folio:", "Orden #", "No.".
-3. Asigna \`confianza_monto\` (0-100) y \`confianza_referencia\` (0-100) según tu certeza visual real carácter por carácter (si algún carácter está tocado por un logo o doblez, baja \`confianza_referencia\` por debajo de 95).`;
+3. Asigna \`confianza_monto\` (0-100) y \`confianza_referencia\` (0-100) según tu certeza visual real carácter por carácter (si algún carácter está tocado por un logo o doblez, baja \`confianza_referencia\` por debajo de 95). Si el TOTAL que lees difiere del reportado en la primera pasada, pon \`confianza_monto\` en 50 o menos.`;
 }
 
 export const PASS1_SCHEMA = {

@@ -63,6 +63,11 @@ export function resolvePublicOrigin(requestOrigin: string): string {
 /**
  * Crea el Mensaje de Cobro CoDi en pey, persiste en `cobros`, marca la cuenta
  * `en_cobro`, envía SMS automático si Twilio está activo y registra en auditoría.
+ *
+ * Idempotencia de QR: antes de llamar a pey, reutiliza un cobro "creado"
+ * (pendiente) del mismo método y monto para la misma cuenta, emitido hace
+ * menos de 10 minutos (vigencia del QR). Sin esto, cada clic en "QR CoDi"
+ * creaba un cargo real nuevo aunque ya existiera uno pendiente.
  */
 export async function emitirCobroCodi(input: EmitirCobroInput): Promise<EmitirCobroOutput> {
   if (!input.negocio.peyApiKey) {
@@ -70,6 +75,41 @@ export async function emitirCobroCodi(input: EmitirCobroInput): Promise<EmitirCo
   }
 
   const montoMxn = Number(input.montoCentavos) / 100;
+
+  const vigenteDesde = new Date(Date.now() - 10 * 60_000).toISOString();
+  const { data: pendiente } = await input.sb
+    .from("cobros")
+    .select("id, pey_charge_id, num_ref, qr_payload, payment_url, creado_el")
+    .eq("cuenta_id", input.cuentaId)
+    .eq("negocio_id", input.negocio.id)
+    .eq("metodo", input.metodo)
+    .eq("monto_centavos", input.montoCentavos)
+    .eq("estatus", "creado")
+    .gte("creado_el", vigenteDesde)
+    .order("creado_el", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (pendiente) {
+    await logAction(input.sb, {
+      negocioId: input.negocio.id,
+      accion: "cobro.reutilizado",
+      detalle: `charge=${String(pendiente.pey_charge_id)} ref=${String(pendiente.num_ref)}`,
+      meta: { metodo: input.metodo, montoMxn, cobroId: String(pendiente.id) },
+    });
+    return {
+      cobroId: String(pendiente.id),
+      chargeId: String(pendiente.pey_charge_id),
+      metodo: input.metodo,
+      numRef: String(pendiente.num_ref),
+      montoCentavos: input.montoCentavos,
+      qrPayload: (pendiente.qr_payload as string | null) ?? null,
+      codiId: String(pendiente.pey_charge_id),
+      paymentUrl: String(pendiente.payment_url ?? ""),
+      smsEnviado: false,
+    };
+  }
+
   const numRef = generateNumRef();
   const metadata: Record<string, string> = {
     cuenta_id: input.cuentaId,

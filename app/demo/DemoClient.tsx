@@ -221,7 +221,7 @@ export default function DemoClient({
             </>
           )}
           <DemoSecondaryViews
-            activeView={s.activeView} cuentasCartera={s.cuentasCartera} cuentas={s.cuentas} setCuentas={s.setCuentas}
+            activeView={s.activeView} cuentasCartera={s.cuentasCartera} cuentas={s.cuentas} recuperadoCentavos={s.kpis.recuperadoCentavos} setCuentas={s.setCuentas}
             setActiveId={s.setActiveId} setActiveView={s.setActiveView} setActiveNav={s.setActiveNav} logs={s.logs}
             cobrosVista={s.cobrosVista} facturasVista={s.facturasVista} vistasLoading={s.vistasLoading}
             recargarVistas={s.recargarVistas} abrirCuentaDesdeVista={abrirCuentaDesdeVista}

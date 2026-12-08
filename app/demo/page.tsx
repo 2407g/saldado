@@ -19,7 +19,7 @@ export default async function DemoPage() {
   let initialPlanesByCuenta: Record<string, PlanResumen> = {};
   let initialFacturasCount = 0;
   let initialPolitica: PoliticaCobranza = { ...POLITICA_DEFAULT };
-  let initialVistas: DemoVistasSnapshot = { logs: [], cobros: [], facturas: [] };
+  let initialVistas: DemoVistasSnapshot = { logs: [], cobros: [], facturas: [], recuperadoCobrosCentavos: 0 };
   let configured = true;
 
   const channels: ChannelStatus = {

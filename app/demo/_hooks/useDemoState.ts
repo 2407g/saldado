@@ -9,7 +9,7 @@ import type { PoliticaCobranza } from "@/lib/cobranza/policy";
 import type { VerifyModalTarget } from "../_components/CfdiVerifyModal";
 import type { NavId } from "../_components/CommandSidebar";
 import type { TopView } from "../_components/CommandTopbar";
-import { computeDemoKpis, isHistoricalSeedRow, parseMxPhonePreview } from "../_components/demo-kpis";
+import { computeDemoKpis, isHistoricalSeedRow, parseMxPhonePreview, recuperadoFromCobrosPagados } from "../_components/demo-kpis";
 import type {
   AuditLogItem,
   ChatItem,
@@ -22,6 +22,7 @@ import type {
   FacturaVistaItem,
   PlanResumen,
 } from "../_components/types";
+import { TARJETA_FEE_RATE } from "../_components/types";
 import type { AgendaFormState } from "./useTicketOcr";
 
 const THEME_STORAGE_KEY = "saldado_theme";
@@ -207,7 +208,19 @@ export function useDemoState(params: {
     return cuotaActivaCentavos > 0 ? cuotaActivaCentavos : saldoCuentaActiva;
   }, [saldoCuentaActiva, montoElegidoCentavos, activeProntoPagoPct, cuotaActivaCentavos]);
 
-  const kpis = useMemo(() => computeDemoKpis(cuentas, descuentoPctByCuenta), [cuentas, descuentoPctByCuenta]);
+  // Recuperado: UNA sola fuente — los cobros CoDi pagados (misma tabla que
+  // alimenta la vista CoDi). Si aún no cargaron las vistas, se usa el cálculo
+  // por cuentas como respaldo transitorio.
+  const kpis = useMemo(() => {
+    const base = computeDemoKpis(cuentas, descuentoPctByCuenta);
+    const recuperadoVivo = recuperadoFromCobrosPagados(cobrosVista);
+    if (cobrosVista.length === 0) return base;
+    return {
+      ...base,
+      recuperadoCentavos: recuperadoVivo,
+      ahorroCodiCentavos: Math.round(recuperadoVivo * TARJETA_FEE_RATE),
+    };
+  }, [cuentas, descuentoPctByCuenta, cobrosVista]);
 
   const recargarVistas = useCallback(async () => {
     setVistasLoading(true);

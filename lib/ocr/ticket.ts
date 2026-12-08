@@ -281,20 +281,36 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
       const confR2 = clampPct(p2.confianza_referencia, confianzaReferencia);
       const ref2 = sanitizeAlphanumericRef(p2.numero_ticket);
 
-      const calc2 = Number((sub2 + iva2 - desc2).toFixed(2));
-      const p2MathOk = desglosa2 ? Math.abs(calc2 - tot2) <= 0.01 : true;
-      const p1MathOk = !mathMismatch1;
-
-      if (tot2 > 0 && ((p2MathOk && !p1MathOk) || (p2MathOk === p1MathOk && confM2 >= confianzaMonto))) {
-        subtotal = desglosa2 || sub2 > 0 ? sub2 : tot2;
-        iva = iva2;
-        descuento = desc2;
-        total = tot2;
-        desglosaImpuestos = desglosa2;
-        confianzaMonto = confM2;
+      // El TOTAL impreso manda: nunca se deriva de subtotal+IVA. La suma
+      // subtotal+IVA solo sirve como ALARMA, nunca como validación: en el
+      // ticket CLIKSTORE ambas pasadas leyeron mal subtotal ($3,751.34) e
+      // IVA ($666.71) y su suma daba exactamente el total malo ($4,418.05),
+      // así que la "validación matemática" pasaba con el total incorrecto.
+      // Si las dos pasadas difieren en el total, el monto queda en disputa:
+      // se conserva el de mayor confianza y se capa la confianza a ≤50.
+      if (tot2 > 0) {
+        if (Math.abs(tot2 - total) > 0.01) {
+          if (confM2 > confianzaMonto) {
+            total = tot2;
+            confianzaMonto = confM2;
+          }
+          confianzaMonto = Math.min(confianzaMonto, 50);
+        } else if (confM2 > confianzaMonto) {
+          subtotal = desglosa2 || sub2 > 0 ? sub2 : tot2;
+          iva = iva2;
+          descuento = desc2;
+          total = tot2;
+          desglosaImpuestos = desglosa2;
+          confianzaMonto = confM2;
+        }
       }
 
-      if (ref2 && (confR2 >= confianzaReferencia || !numeroTicket)) {
+      if (ref2 && ref2 !== numeroTicket) {
+        // Folio en disputa entre pasadas: se conserva el de mayor confianza
+        // y se capa la confianza de referencia a ≤50 para obligar revisión.
+        if (confR2 > confianzaReferencia) numeroTicket = ref2;
+        confianzaReferencia = Math.min(Math.max(confR2, confianzaReferencia), 50);
+      } else if (ref2 && confR2 >= confianzaReferencia) {
         numeroTicket = ref2;
         confianzaReferencia = confR2;
       } else if (!ref2 && !numeroTicket) {
@@ -306,6 +322,13 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
   const calculado = Number((subtotal + iva - descuento).toFixed(2));
   const alertaMatematica = desglosaImpuestos ? Math.abs(calculado - total) > 0.01 : false;
   const alertaReferencia = confianzaReferencia < 95 || !numeroTicket;
+  // Si el desglose no cuadra con el TOTAL impreso, el monto no es fiable:
+  // confianza del monto capada a ≤50 (el TOTAL impreso se conserva, nunca
+  // se recalcula desde el desglose).
+  if (alertaMatematica) confianzaMonto = Math.min(confianzaMonto, 50);
+  // La confianza general nunca puede ser mayor que la del campo con menos
+  // confianza: un 92% general con el total mal leído está prohibido.
+  const confianzaGeneralFinal = Math.min(confianzaGeneral, confianzaMonto, confianzaReferencia);
   const conceptoFinal = conceptoRaw || (numeroTicket ? `Ticket ${numeroTicket}` : "");
 
   return {
@@ -322,7 +345,7 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
       descuento,
       total,
       celular,
-      confianza_general: confianzaGeneral,
+      confianza_general: confianzaGeneralFinal,
       confianza_campos: { monto: confianzaMonto, referencia: confianzaReferencia },
       calculado,
       desglosa_impuestos: desglosaImpuestos,
@@ -338,7 +361,7 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
       concepto: conceptoFinal || null,
       celular,
       rfc,
-      confianza: Math.round((confianzaGeneral / 100) * 100) / 100,
+      confianza: Math.round((confianzaGeneralFinal / 100) * 100) / 100,
     },
   };
 }

@@ -6,6 +6,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { computeReceiptMerkle } from "@/lib/audit/merkle";
 import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
+import { issueArchivoToken } from "@/lib/consent-token";
 import { sanitizeAuditMeta, sanitizePhoneText } from "@/lib/privacy";
 
 export interface AuditLogItem {
@@ -38,6 +39,7 @@ export interface FacturaVistaItem {
   cliente_nombre: string;
   concepto: string;
   monto_centavos: number;
+  num_ref: string;
   uuid_cfdi: string | null;
   receptor_rfc: string | null;
   timbrado_el: string;
@@ -50,6 +52,8 @@ export interface DemoVistasSnapshot {
   logs: AuditLogItem[];
   cobros: CobroVistaItem[];
   facturas: FacturaVistaItem[];
+  /** Única fuente de verdad de Recuperado: suma de cobros CoDi con estatus pagado. */
+  recuperadoCobrosCentavos: number;
 }
 
 export async function cargarVistasDemo(
@@ -159,6 +163,8 @@ export async function cargarVistasDemo(
       peyTransactionId: String(cobro.pey_transaction_id ?? cobro.pey_charge_id ?? cobroId),
       uuidCfdi,
     });
+    const token = issueArchivoToken(cobro.cuenta_id, cobroId);
+    const numRef = cobrosRawAll.find((c) => c.id === cobroId)?.num_ref ?? "";
     facturas.push({
       id: String(f.id),
       cobro_id: cobroId,
@@ -166,14 +172,22 @@ export async function cargarVistasDemo(
       cliente_nombre: cta?.cliente_nombre ?? "Cliente",
       concepto: cta?.concepto ?? "Comprobante CFDI 4.0",
       monto_centavos: cobro.monto_centavos,
+      num_ref: numRef,
       uuid_cfdi: uuidCfdi,
       receptor_rfc: (f.receptor_rfc as string | null) ?? "XAXX010101000",
       timbrado_el: String(f.timbrado_el ?? ""),
-      pdfUrl: `/api/cuentas/${cobro.cuenta_id}/recibo/archivo?formato=pdf&cobroId=${cobroId}`,
-      xmlUrl: `/api/cuentas/${cobro.cuenta_id}/recibo/archivo?formato=xml&cobroId=${cobroId}`,
+      pdfUrl: `/api/cuentas/${cobro.cuenta_id}/recibo/archivo?formato=pdf&cobroId=${cobroId}&token=${token}`,
+      xmlUrl: `/api/cuentas/${cobro.cuenta_id}/recibo/archivo?formato=xml&cobroId=${cobroId}&token=${token}`,
       merkleRoot: merkle.root,
     });
   }
 
-  return { logs, cobros, facturas };
+  // Única fuente de verdad de Recuperado: cobros CoDi pagados (incluye el
+  // $1.00 piloto de German, cuya cuenta origen=piloto no está en la cartera
+  // visible pero cuyo cobro sí está en esta tabla).
+  const recuperadoCobrosCentavos = cobrosRawAll
+    .filter((c) => c.estatus === "pagado")
+    .reduce((acc, c) => acc + Number(c.monto_centavos ?? 0), 0);
+
+  return { logs, cobros, facturas, recuperadoCobrosCentavos };
 }
