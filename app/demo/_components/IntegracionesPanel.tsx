@@ -10,7 +10,6 @@
  * - La generación y rotación de secretos HMAC / API keys MCP está bloqueada (403) en demo pública.
  */
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { CopyIcon, ExternalLinkIcon, RefreshIcon, ShieldIcon } from "@/components/Icons";
 import type { Cuenta } from "./types";
 
@@ -180,11 +179,7 @@ export default function IntegracionesPanel({
           <div>
             <strong style={{ fontSize: 12.5 }}>Sesión de prueba · Tus claves no se guardan</strong>
             <div style={{ fontSize: 11.5, color: "var(--cc-muted)" }}>
-              Cada visitante prueba con su propio token solo en memoria para esta sesión. Para guardar conectores OAuth permanentes usa{" "}
-              <Link href="/login" style={{ color: "var(--cc-gold)", textDecoration: "underline" }}>
-                Iniciar sesión
-              </Link>
-              .
+              Cada visitante prueba con su propio token solo en memoria para esta sesión. Los conectores OAuth permanentes (HubSpot/Salesforce) se guardan cifrados por negocio del lado del servidor.
             </div>
           </div>
         </div>

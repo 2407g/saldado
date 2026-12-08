@@ -7,7 +7,7 @@
  * (Pey CoDi, Facturapi CFDI 4.0, Claude, Vapi, Twilio, Integraciones, Cron)
  * y la suscripción ÚNICA de Supabase Realtime ("cuentas-demo").
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 import { type PoliticaCobranza } from "@/lib/cobranza/policy";
@@ -26,6 +26,7 @@ import {
   type DetalleResponse,
   type FacturaVistaItem,
 } from "./_components/types";
+import CobrameInlineCard from "./_components/CobrameInlineCard";
 import CommandSidebar, { type NavId } from "./_components/CommandSidebar";
 import CommandTopbar, { type TopView } from "./_components/CommandTopbar";
 import SessionStatusBar from "./_components/SessionStatusBar";
@@ -54,7 +55,6 @@ export default function DemoClient({
   initialVistas,
   channels,
   configured,
-  pilotoSlot,
 }: {
   initialCuentas: Cuenta[];
   initialFacturasCount: number;
@@ -62,7 +62,6 @@ export default function DemoClient({
   initialVistas: DemoVistasSnapshot;
   channels: ChannelStatus;
   configured: boolean;
-  pilotoSlot?: ReactNode;
 }) {
   const [cuentas, setCuentas] = useState<Cuenta[]>(initialCuentas);
   const [facturasCount, setFacturasCount] = useState<number>(initialFacturasCount);
@@ -1151,7 +1150,14 @@ export default function DemoClient({
       <CfdiVerifyModal target={verifyTarget} onClose={() => setVerifyTarget(null)} />
 
       <PilotoModal open={showPilotoModal} onClose={() => setShowPilotoModal(false)}>
-        {pilotoSlot}
+        <CobrameInlineCard
+          key={resetSignal}
+          cuentas={cuentas}
+          logs={logs}
+          onCuentaCreada={(nueva) =>
+            setCuentas((prev) => (prev.some((c) => c.id === nueva.id) ? prev : [nueva, ...prev]))
+          }
+        />
       </PilotoModal>
     </div>
   );

@@ -109,8 +109,6 @@ export default function Home() {
         <div className="nav-links">
           <a className="nav-link" href="#proceso">Arquitectura</a>
           <a className="nav-link" href="#economia">Economía CoDi</a>
-          <Link className="nav-link" href="/precios">Precios</Link>
-          <Link className="nav-link" href="/login">Iniciar sesión</Link>
           <Link className="btn" href="/demo" style={{ padding: "10px 18px" }}>
             Abrir tablero en vivo
             <ArrowRightIcon size={14} />

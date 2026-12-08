@@ -6,7 +6,6 @@ import { DEMO_NEGOCIO_ID, getPoliticaNegocio } from "@/lib/cobranza/politica-sto
 import { cargarVistasDemo, type DemoVistasSnapshot } from "@/lib/demo-vistas";
 import { maskPhone } from "@/lib/privacy";
 import DemoClient, { type ChannelStatus, type Cuenta } from "./DemoClient";
-import PilotoCard from "./PilotoCard";
 
 export const dynamic = "force-dynamic";
 
@@ -66,7 +65,6 @@ export default async function DemoPage() {
       initialVistas={initialVistas}
       channels={channels}
       configured={configured}
-      pilotoSlot={<PilotoCard />}
     />
   );
 }
