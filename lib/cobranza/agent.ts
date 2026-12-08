@@ -7,7 +7,12 @@
  * Si la llave falta o la llamada falla, cae de inmediato a `parseDeterminista`.
  */
 import { serverEnv } from "@/lib/env";
-import { POLITICA_DEFAULT, type IntencionDeudor } from "./policy";
+import {
+  etiquetaFrecuencia,
+  POLITICA_DEFAULT,
+  type IntencionDeudor,
+  type PoliticaCobranza,
+} from "./policy";
 
 export interface InterpretacionContexto {
   clienteNombre: string;
@@ -56,18 +61,43 @@ function extraerCantidad(norm: string): number | undefined {
   return undefined;
 }
 
+function extraerDiasReagendar(norm: string): number {
+  const diasMatch = norm.match(/\ben\s+(\d{1,2})\s+dias?\b/);
+  if (diasMatch) return Math.min(90, Math.max(1, Number(diasMatch[1])));
+  const semMatch = norm.match(/\ben\s+(\d{1,2})\s+semanas?\b/);
+  if (semMatch) return Math.min(90, Math.max(7, Number(semMatch[1]) * 7));
+  if (/\bmanana\b/.test(norm)) return 1;
+  if (/una\s+semana|proxima\s+semana|semana\s+que\s+viene/.test(norm)) return 7;
+  if (/dos\s+semanas|quincena/.test(norm)) return 15;
+  if (/un\s+mes|proximo\s+mes|mes\s+que\s+viene/.test(norm)) return 30;
+  return 7;
+}
+
 /**
  * Intérprete determinista en español (siempre disponible, cero dependencias).
  * Orden estricto:
- *   1. Parcialidades explícitas (plural "pagos", "parcialidad", "abonos", etc.)
- *   2. Descuento / pronto pago
- *   3. Pago total explícito ("total", "todo", "completo", "100%")
- *   4. Pronto pago ("pronto pago", "pago hoy", "liquido hoy")
- *   5. Confirmación de cobro directo ("manda", "envia", "qr", "enlace", "acepto")
+ *   1. Reagendamiento explícito ("hoy no tengo dinero, llámame en 15 días")
+ *   2. Parcialidades explícitas (plural "pagos", "parcialidad", "abonos", etc.)
+ *   3. Descuento / pronto pago
+ *   4. Pago total explícito ("total", "todo", "completo", "100%")
+ *   5. Pronto pago ("pronto pago", "pago hoy", "liquido hoy")
+ *   6. Confirmación de cobro directo ("manda", "envia", "qr", "enlace", "acepto")
  */
 export function parseDeterminista(mensaje: string): IntencionDeudor {
   const norm = normalizar(mensaje);
   if (!norm) return { tipo: "sin_intencion" };
+
+  if (
+    /(no tengo dinero|no tengo ahorita|no puedo pagar|llamame|hablame|marcame|reagend|proxima semana|proximo mes|\bmanana\b|en\s+\d{1,2}\s+dias?|en\s+un\s+mes|en\s+una\s+semana|para despues|luego te pago)/.test(
+      norm,
+    )
+  ) {
+    return {
+      tipo: "reagendar",
+      dias: extraerDiasReagendar(norm),
+      motivo: mensaje.trim().slice(0, 140),
+    };
+  }
 
   if (/(parcialidad|\bpagos\b|abonos?|plazos?|quincenas?|mitad|partes?|divid|diferir|mensualidad|\bmeses\b)/.test(norm)) {
     const cantidad = extraerCantidad(norm);
@@ -102,6 +132,9 @@ interface ClaudeToolInput {
   tipo?: string;
   cantidad?: number;
   porcentaje?: number;
+  diasReagendar?: number;
+  fechaReagendarIso?: string;
+  motivoReagendar?: string;
   metodoSugerido?: string;
   respuesta?: string;
 }
@@ -110,6 +143,7 @@ interface ClaudeToolInput {
 export async function interpretarMensaje(
   mensaje: string,
   ctx: InterpretacionContexto,
+  politica: PoliticaCobranza = POLITICA_DEFAULT,
 ): Promise<InterpretacionResultado> {
   const apiKey = serverEnv.anthropicKey;
   if (!apiKey) {
@@ -123,8 +157,11 @@ export async function interpretarMensaje(
       "Eres el Cerebro de Cobranza de Saldado para una PyME mexicana. Respondes en español mexicano cordial, directo y breve (máximo 2 oraciones).",
       "Reglas estrictas de política del negocio:",
       `- Pago total hoy: 100% ($${ctx.montoMxn.toFixed(2)} MXN).`,
-      `- Pronto pago hoy: máximo ${Math.round(POLITICA_DEFAULT.maxDescuentoProntoPago * 100)}% de descuento si liquida hoy en una sola exhibición.`,
-      `- Parcialidades: máximo ${POLITICA_DEFAULT.maxParcialidades} pagos y primer pago mínimo de ${Math.round(POLITICA_DEFAULT.minPrimerPago * 100)}% del adeudo.`,
+      `- Pronto pago hoy: máximo ${Math.round(politica.maxDescuentoProntoPago * 100)}% de descuento si liquida hoy en una sola exhibición.`,
+      politica.maxParcialidades > 1
+        ? `- Parcialidades: máximo ${politica.maxParcialidades} pagos ${etiquetaFrecuencia(politica.diasEntrePagos)} y primer pago mínimo de ${Math.round(politica.minPrimerPago * 100)}% del adeudo.`
+        : "- Parcialidades: deshabilitadas por política; requiere pago en una sola exhibición.",
+      "- Reagendamiento: si el cliente dice que hoy no tiene dinero o pide que le llamen/escriban en otra fecha o en X días (ej. 'llámame en 15 días'), elige tipo='reagendar' con diasReagendar (entero de días) o fechaReagendarIso.",
       "Evalúa el mensaje del cliente y llama OBLIGATORIAMENTE a `proponer_acuerdo_codi`.",
     ].join("\n");
 
@@ -147,18 +184,18 @@ export async function interpretarMensaje(
           {
             name: "proponer_acuerdo_codi",
             description:
-              "Clasifica la intención del cliente y propone el acuerdo de pago CoDi dentro de la política del negocio.",
+              "Clasifica la intención del cliente y propone el acuerdo de pago CoDi o reagendamiento dentro de la política del negocio.",
             input_schema: {
               type: "object",
               properties: {
                 tipo: {
                   type: "string",
-                  enum: ["pagar_total", "parcialidades", "pronto_pago", "pide_descuento", "sin_intencion"],
+                  enum: ["pagar_total", "parcialidades", "pronto_pago", "pide_descuento", "reagendar", "sin_intencion"],
                 },
                 cantidad: {
                   type: "integer",
                   minimum: 2,
-                  maximum: POLITICA_DEFAULT.maxParcialidades,
+                  maximum: Math.max(2, politica.maxParcialidades),
                   description: "Número de parcialidades si tipo === 'parcialidades'.",
                 },
                 porcentaje: {
@@ -166,6 +203,20 @@ export async function interpretarMensaje(
                   minimum: 0,
                   maximum: 0.5,
                   description: "Descuento solicitado entre 0 y 0.5 si tipo === 'pide_descuento'.",
+                },
+                diasReagendar: {
+                  type: "integer",
+                  minimum: 1,
+                  maximum: 90,
+                  description: "Días para volver a contactar si tipo === 'reagendar' (ej. 15 para 'en 15 días').",
+                },
+                fechaReagendarIso: {
+                  type: "string",
+                  description: "Fecha exacta YYYY-MM-DD si el cliente dio día específico.",
+                },
+                motivoReagendar: {
+                  type: "string",
+                  description: "Motivo breve del reagendamiento.",
                 },
                 metodoSugerido: {
                   type: "string",
@@ -222,6 +273,21 @@ export async function interpretarMensaje(
           ...(typeof parsed.porcentaje === "number" && parsed.porcentaje > 0 && parsed.porcentaje <= 0.5
             ? { porcentaje: parsed.porcentaje }
             : {}),
+        };
+        break;
+      case "reagendar":
+        intencion = {
+          tipo: "reagendar",
+          ...(typeof parsed.diasReagendar === "number" && parsed.diasReagendar >= 1
+            ? { dias: Math.round(parsed.diasReagendar) }
+            : {}),
+          ...(typeof parsed.fechaReagendarIso === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.fechaReagendarIso)
+            ? { fechaIso: parsed.fechaReagendarIso }
+            : {}),
+          motivo:
+            typeof parsed.motivoReagendar === "string" && parsed.motivoReagendar.trim()
+              ? parsed.motivoReagendar.trim().slice(0, 140)
+              : mensaje.trim().slice(0, 140),
         };
         break;
       default:

@@ -15,7 +15,9 @@ import { getNegocioConfig } from "@/lib/negocios";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { logAction } from "@/lib/audit";
 import { interpretarMensaje } from "@/lib/cobranza/agent";
-import { negociar, POLITICA_DEFAULT } from "@/lib/cobranza/policy";
+import { negociar } from "@/lib/cobranza/policy";
+import { getPoliticaNegocio } from "@/lib/cobranza/politica-store";
+import { crearSeguimiento } from "@/lib/cobranza/seguimientos";
 import { emitirCobroCodi, resolvePublicOrigin } from "@/lib/cobros";
 import { buildTwimlResponse } from "@/lib/messaging/twilio";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
@@ -106,13 +108,40 @@ export async function POST(req: NextRequest) {
   if (montoTotalCentavos <= 0) {
     return twiml("Esta cuenta ya fue saldada por completo. ¡Muchas gracias!");
   }
-  const { intencion, mensajeConversacional, motor } = await interpretarMensaje(rawBody, {
-    clienteNombre: cuenta.cliente_nombre,
-    concepto: cuenta.concepto,
-    montoMxn: montoTotalCentavos / 100,
-  });
+  const politica = await getPoliticaNegocio(sb, negocio.id);
+  const { intencion, mensajeConversacional, motor } = await interpretarMensaje(
+    rawBody,
+    {
+      clienteNombre: cuenta.cliente_nombre,
+      concepto: cuenta.concepto,
+      montoMxn: montoTotalCentavos / 100,
+    },
+    politica,
+  );
 
-  const crudo = negociar(montoTotalCentavos, intencion, POLITICA_DEFAULT);
+  if (intencion.tipo === "reagendar") {
+    const seg = await crearSeguimiento(sb, {
+      negocioId: negocio.id,
+      cuentaId: cuenta.id,
+      tipo: "callback",
+      canal: phone ? "voz" : "whatsapp",
+      dias: intencion.dias,
+      fechaIso: intencion.fechaIso,
+      motivo: intencion.motivo ?? rawBody.slice(0, 140),
+      telefono: phone?.e164 ?? cuenta.cliente_tel ?? null,
+    });
+    await logAction(sb, {
+      negocioId: negocio.id,
+      accion: "twilio.mensaje",
+      detalle: `sid=${messageSid || "sin_sid"} reagendar=${seg.fechaIso}`,
+      meta: { motor, intencion: intencion.tipo, cuentaId: cuenta.id, seguimientoId: seg.id },
+    });
+    return twiml(
+      `Entendido, dejamos agendado tu seguimiento automático para el ${seg.fechaTexto} (${seg.fechaIso}). Te contactaremos ese día. ¡Gracias!`,
+    );
+  }
+
+  const crudo = negociar(montoTotalCentavos, intencion, politica);
   const resultado = {
     ...crudo,
     montoCobroCentavos: Math.max(1, crudo.montoCobroCentavos),

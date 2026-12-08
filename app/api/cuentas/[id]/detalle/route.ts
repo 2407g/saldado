@@ -17,6 +17,9 @@ import {
   evaluarCalendarioConAbonos,
   type ParcialidadConEstado,
 } from "@/lib/cobranza/calendario";
+import { etiquetaFrecuencia } from "@/lib/cobranza/policy";
+import { getPoliticaNegocio } from "@/lib/cobranza/politica-store";
+import { listarSeguimientos } from "@/lib/cobranza/seguimientos";
 
 export const dynamic = "force-dynamic";
 
@@ -93,6 +96,11 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     }
   }
 
+  const [politica, seguimientos] = await Promise.all([
+    getPoliticaNegocio(sb, String(cuenta.negocio_id)),
+    listarSeguimientos(sb, { negocioId: String(cuenta.negocio_id), cuentaId: id }),
+  ]);
+
   let calendario: ParcialidadConEstado[] = [];
   if (plan && Number(plan.parcialidades) > 1) {
     const cal = construirCalendario({
@@ -100,6 +108,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       parcialidades: Number(plan.parcialidades),
       montoPrimeraCentavos: Number(plan.monto_parcial_centavos),
       fechaBase: plan.acordado_el ? new Date(String(plan.acordado_el)) : new Date(),
+      diasEntrePagos: politica.diasEntrePagos,
     });
     calendario = evaluarCalendarioConAbonos(cal, pagadoCentavos);
   }
@@ -160,5 +169,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     calendario,
     siguienteCuota,
     abonos,
+    politica,
+    frecuenciaTexto: etiquetaFrecuencia(politica.diasEntrePagos),
+    seguimientos,
   });
 }

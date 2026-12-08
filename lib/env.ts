@@ -56,4 +56,5 @@ export const serverEnv = {
   get twilioFromNumber() { return optional("TWILIO_PHONE_NUMBER") ?? optional("TWILIO_FROM_NUMBER"); },
   // Número WhatsApp de Twilio (Sandbox o productivo), ej. "whatsapp:+14155238886".
   get twilioWhatsappNumber() { return optional("TWILIO_WHATSAPP_NUMBER"); },
+  get cronSecret() { return optional("CRON_SECRET"); },
 };

@@ -27,7 +27,12 @@ export type AuditAction =
   | "vapi.tool_cobro"
   | "twilio.mensaje"
   | "piloto.iniciado"
-  | "mensaje.proactivo";
+  | "mensaje.proactivo"
+  | "politica.actualizada"
+  | "seguimiento.programado"
+  | "seguimiento.completado"
+  | "seguimiento.cancelado"
+  | "cron.ejecutado";
 
 export interface AuditEntry {
   negocioId: string | null;

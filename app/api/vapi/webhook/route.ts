@@ -16,7 +16,9 @@ import { getNegocioConfig } from "@/lib/negocios";
 import { serverEnv } from "@/lib/env";
 import { logAction } from "@/lib/audit";
 import { emitirCobroCodi, resolvePublicOrigin } from "@/lib/cobros";
-import { negociar, POLITICA_DEFAULT } from "@/lib/cobranza/policy";
+import { negociar } from "@/lib/cobranza/policy";
+import { getPoliticaNegocio } from "@/lib/cobranza/politica-store";
+import { crearSeguimiento } from "@/lib/cobranza/seguimientos";
 import {
   construirCalendario,
   evaluarCalendarioConAbonos,
@@ -142,7 +144,7 @@ export async function POST(req: NextRequest) {
         const [{ data: cuentaV }, { data: ultimoCobro }, { data: plan }] = await Promise.all([
           sb
             .from("cuentas_por_cobrar")
-            .select("id, estatus, monto_centavos, pagado_centavos")
+            .select("id, negocio_id, estatus, monto_centavos, pagado_centavos")
             .eq("id", cId)
             .maybeSingle(),
           sb
@@ -171,6 +173,9 @@ export async function POST(req: NextRequest) {
           (Boolean(ultimoCobro) && String(ultimoCobro?.estatus) === "pagado");
 
         if (pagado) {
+          const politicaV = cuentaV?.negocio_id
+            ? await getPoliticaNegocio(sb, String(cuentaV.negocio_id))
+            : undefined;
           const montoPagado = pesosEnPalabras(Number(ultimoCobro?.monto_centavos ?? pagadoAcum));
           let cierrePlan = "No queda saldo pendiente: la cuenta está saldada al cien por ciento.";
           if (saldoRestante > 0) {
@@ -181,6 +186,7 @@ export async function POST(req: NextRequest) {
                 parcialidades: Number(plan.parcialidades),
                 montoPrimeraCentavos: Number(plan.monto_parcial_centavos),
                 fechaBase: plan.acordado_el ? new Date(String(plan.acordado_el)) : new Date(),
+                diasEntrePagos: politicaV?.diasEntrePagos ?? 14,
               });
               cierrePlan = `Le queda un saldo pendiente de ${saldoTxt}. ${describirCalendario(cal, pagadoAcum, true)}`;
             } else {
@@ -201,6 +207,61 @@ export async function POST(req: NextRequest) {
       } catch (err) {
         console.error("[vapi/webhook] verificar_estado_pago error:", err instanceof Error ? err.message : err);
         results.push({ toolCallId, result: "No pude verificar el estado del pago ahora mismo; intenta de nuevo en unos segundos." });
+      }
+      continue;
+    }
+
+    // --- Herramienta: agendar_seguimiento (cuando el deudor pide llamar en otra fecha) ---
+    if (fnName === "agendar_seguimiento") {
+      try {
+        const args = parseToolArgs(tc.function?.arguments ?? item.function?.arguments);
+        const cId = typeof args.cuentaId === "string" ? args.cuentaId.trim() : callMeta?.cuentaId;
+        if (!cId || !UuidSchema.safeParse(cId).success) {
+          results.push({ toolCallId, result: "Error: falta un cuentaId UUID válido para agendar el seguimiento." });
+          continue;
+        }
+        const { data: cuentaS } = await sb
+          .from("cuentas_por_cobrar")
+          .select("id, negocio_id, cliente_tel")
+          .eq("id", cId)
+          .maybeSingle();
+
+        if (!cuentaS) {
+          results.push({ toolCallId, result: "No se encontró la cuenta por cobrar." });
+          continue;
+        }
+
+        const dias = typeof args.dias === "number" ? Math.round(args.dias) : undefined;
+        const fechaIso = typeof args.fechaIso === "string" ? args.fechaIso.trim() : undefined;
+        const canal = args.canal === "whatsapp" ? "whatsapp" : "voz";
+        const motivo = typeof args.motivo === "string" ? args.motivo : "Cliente pidió reagendar llamada";
+        const phone =
+          normalizeMexicanPhone(callMeta?.payerPhone ?? "") ??
+          normalizeMexicanPhone(message.call?.customer?.number ?? "") ??
+          normalizeMexicanPhone(String(cuentaS.cliente_tel ?? ""));
+
+        const seg = await crearSeguimiento(sb, {
+          negocioId: String(cuentaS.negocio_id),
+          cuentaId: cId,
+          tipo: "callback",
+          canal,
+          dias,
+          fechaIso,
+          motivo,
+          telefono: phone?.e164 ?? (cuentaS.cliente_tel as string | null) ?? null,
+        });
+
+        results.push({
+          toolCallId,
+          result:
+            `Seguimiento agendado con éxito para el ${seg.fechaTexto} (${seg.fechaIso}) vía ` +
+            `${seg.canal === "voz" ? "llamada telefónica automática" : "WhatsApp"}. ` +
+            `Confírmale al cliente con calidez: "perfecto, dejamos agendada su llamada automática para el ${seg.fechaTexto}", ` +
+            `despídete en una oración completa y usa endCall.`,
+        });
+      } catch (err) {
+        console.error("[vapi/webhook] agendar_seguimiento error:", err instanceof Error ? err.message : err);
+        results.push({ toolCallId, result: "No pude guardar el reagendamiento en este instante." });
       }
       continue;
     }
@@ -258,7 +319,8 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      // Validar monto contra el SALDO PENDIENTE usando la política oficial de lib/cobranza/policy.ts
+      const politica = await getPoliticaNegocio(sb, negocio.id);
+      // Validar monto contra el SALDO PENDIENTE usando la política vigente del negocio
       const totalOriginalCentavos = Number(cuenta.monto_centavos);
       const pagadoPrevioCentavos = Number(cuenta.pagado_centavos ?? 0);
       const totalCentavos = Math.max(0, totalOriginalCentavos - pagadoPrevioCentavos);
@@ -270,12 +332,15 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      const prontoPago = negociar(totalCentavos, { tipo: "pronto_pago" }, POLITICA_DEFAULT);
-      const maxParcial = negociar(
-        totalCentavos,
-        { tipo: "parcialidades", cantidad: POLITICA_DEFAULT.maxParcialidades },
-        POLITICA_DEFAULT,
-      );
+      const prontoPago = negociar(totalCentavos, { tipo: "pronto_pago" }, politica);
+      const maxParcial =
+        politica.maxParcialidades > 1
+          ? negociar(
+              totalCentavos,
+              { tipo: "parcialidades", cantidad: politica.maxParcialidades },
+              politica,
+            )
+          : prontoPago;
       const minProntoPago = Math.max(1, prontoPago.montoCobroCentavos);
       const minParcialidad = Math.max(1, maxParcial.montoCobroCentavos);
       const minPermitido = Math.min(minProntoPago, minParcialidad);
@@ -291,11 +356,11 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      const esParcialidad = solicitadoCentavos < minProntoPago;
+      const esParcialidad = politica.maxParcialidades > 1 && solicitadoCentavos < minProntoPago;
       let parcialidades = 1;
       if (esParcialidad) {
         parcialidades = Math.min(
-          POLITICA_DEFAULT.maxParcialidades,
+          politica.maxParcialidades,
           Math.max(2, Math.ceil(totalCentavos / solicitadoCentavos)),
         );
         await sb.from("planes_pago").insert({
@@ -354,6 +419,7 @@ export async function POST(req: NextRequest) {
           totalCentavos,
           parcialidades,
           montoPrimeraCentavos: solicitadoCentavos,
+          diasEntrePagos: politica.diasEntrePagos,
         });
         planMsg = " " + describirCalendario(cal, 0, false);
       }

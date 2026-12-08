@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import Link from "next/link";
 import QRCode from "qrcode";
 import { supabaseBrowser } from "@/lib/supabase-browser";
+import { etiquetaFrecuencia, type PoliticaCobranza } from "@/lib/cobranza/policy";
 import {
   CalendarIcon,
   CheckIcon,
@@ -78,6 +79,17 @@ interface AbonoDetalle {
   };
 }
 
+interface SeguimientoItem {
+  id: string;
+  tipo: "callback" | "cuota";
+  canal: "voz" | "whatsapp";
+  fechaIso: string;
+  fechaTexto: string;
+  motivo: string | null;
+  estatus: "pendiente" | "ejecutado" | "cancelado" | "error";
+  resultado: string | null;
+}
+
 interface DetalleResponse {
   ok: boolean;
   saldoCentavos: number;
@@ -90,6 +102,47 @@ interface DetalleResponse {
   calendario: CuotaDetalle[];
   siguienteCuota: CuotaDetalle | null;
   abonos: AbonoDetalle[];
+  frecuenciaTexto?: string;
+  seguimientos?: SeguimientoItem[];
+}
+
+interface CronReport {
+  ok: boolean;
+  dryRun: boolean;
+  fechaHoy: string;
+  resumen: {
+    callbacksVencidos: number;
+    callbacksProximos: number;
+    cuotasVencidasHoy: number;
+    cuotasFuturas: number;
+    accionesEjecutadas: number;
+  };
+  acciones: Array<{
+    tipo: string;
+    clienteNombre: string;
+    canal: string;
+    detalle: string;
+    estatus: string;
+  }>;
+  proximosCallbacks: Array<{
+    id: string;
+    clienteNombre: string;
+    canal: string;
+    fechaIso: string;
+    fechaTexto: string;
+    motivo: string | null;
+    vencido: boolean;
+  }>;
+  proximasCuotas: Array<{
+    cuentaId: string;
+    clienteNombre: string;
+    cuotaNumero: number;
+    totalCuotas: number;
+    montoCentavos: number;
+    venceEl: string;
+    fechaTexto: string;
+    vencida: boolean;
+  }>;
 }
 
 interface ChatItem {
@@ -125,12 +178,14 @@ const REGIMENES_SAT = [
 export default function DemoClient({
   initialCuentas,
   initialFacturasCount,
+  initialPolitica,
   channels,
   configured,
   pilotoSlot,
 }: {
   initialCuentas: Cuenta[];
   initialFacturasCount: number;
+  initialPolitica: PoliticaCobranza;
   channels: ChannelStatus;
   configured: boolean;
   pilotoSlot?: ReactNode;
@@ -138,6 +193,34 @@ export default function DemoClient({
   const [cuentas, setCuentas] = useState<Cuenta[]>(initialCuentas);
   const [facturasCount, setFacturasCount] = useState<number>(initialFacturasCount);
   const [activeId, setActiveId] = useState<string | null>(initialCuentas[0]?.id ?? null);
+
+  // Política configurable + motor autónomo
+  const [showPoliticaPanel, setShowPoliticaPanel] = useState(false);
+  const [politica, setPolitica] = useState<PoliticaCobranza>(initialPolitica);
+  const [politicaForm, setPoliticaForm] = useState({
+    maxParcialidades: String(initialPolitica.maxParcialidades),
+    minPrimerPagoPct: String(Math.round(initialPolitica.minPrimerPago * 100)),
+    maxDescuentoPct: String(Math.round(initialPolitica.maxDescuentoProntoPago * 100)),
+    diasEntrePagos: String(initialPolitica.diasEntrePagos),
+    autoEscalarVoz: initialPolitica.autoEscalarVoz,
+  });
+  const [politicaStatus, setPoliticaStatus] = useState<{ loading: boolean; ok?: string; err?: string }>({
+    loading: false,
+  });
+  const [cronState, setCronState] = useState<{ loading: boolean; report?: CronReport; err?: string }>({
+    loading: false,
+  });
+
+  // Agendar llamada / seguimiento en expediente
+  const [showAgendarForm, setShowAgendarForm] = useState(false);
+  const [agendarForm, setAgendarForm] = useState({
+    dias: "15",
+    canal: "voz" as "voz" | "whatsapp",
+    motivo: "Cliente pidió llamar en 15 días",
+  });
+  const [agendarStatus, setAgendarStatus] = useState<{ loading: boolean; ok?: string; err?: string }>({
+    loading: false,
+  });
 
   // Expediente completo de la cuenta seleccionada (saldo + calendario + abonos/CFDIs)
   const [detalle, setDetalle] = useState<DetalleResponse | null>(null);
@@ -524,6 +607,91 @@ export default function DemoClient({
     }
   }
 
+  async function guardarPolitica() {
+    setPoliticaStatus({ loading: true });
+    try {
+      const res = await fetch("/api/politica", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          maxParcialidades: Math.min(12, Math.max(1, Math.round(Number(politicaForm.maxParcialidades) || 6))),
+          minPrimerPago: Math.min(1, Math.max(0.1, (Number(politicaForm.minPrimerPagoPct) || 30) / 100)),
+          maxDescuentoProntoPago: Math.min(0.25, Math.max(0, (Number(politicaForm.maxDescuentoPct) || 0) / 100)),
+          diasEntrePagos: Math.min(60, Math.max(1, Math.round(Number(politicaForm.diasEntrePagos) || 14))),
+          autoEscalarVoz: politicaForm.autoEscalarVoz,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.detail ?? data?.error ?? "No se pudo guardar la política");
+      const next = data.politica as PoliticaCobranza;
+      setPolitica(next);
+      setPoliticaForm({
+        maxParcialidades: String(next.maxParcialidades),
+        minPrimerPagoPct: String(Math.round(next.minPrimerPago * 100)),
+        maxDescuentoPct: String(Math.round(next.maxDescuentoProntoPago * 100)),
+        diasEntrePagos: String(next.diasEntrePagos),
+        autoEscalarVoz: next.autoEscalarVoz,
+      });
+      setPoliticaStatus({ loading: false, ok: "Política guardada y aplicada en vivo a Voz IA, WhatsApp y calendario." });
+      if (activeId) void cargarDetalle(activeId);
+    } catch (e) {
+      setPoliticaStatus({ loading: false, err: e instanceof Error ? e.message : "Error guardando política" });
+    }
+  }
+
+  async function correrCron(dryRun: boolean, seguimientoId?: string) {
+    setCronState({ loading: true });
+    try {
+      const res = await fetch("/api/cron/cobros-programados", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dryRun, ...(seguimientoId ? { seguimientoId } : {}) }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.detail ?? data?.error ?? "Error ejecutando ciclo autónomo");
+      setCronState({ loading: false, report: data as CronReport });
+      if (!dryRun && activeId) void cargarDetalle(activeId);
+    } catch (e) {
+      setCronState({ loading: false, err: e instanceof Error ? e.message : "Error de cron" });
+    }
+  }
+
+  async function agendarSeguimiento() {
+    if (!activeCuenta) return;
+    setAgendarStatus({ loading: true });
+    try {
+      const res = await fetch("/api/seguimientos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cuentaId: activeCuenta.id,
+          dias: Math.min(90, Math.max(1, Math.round(Number(agendarForm.dias) || 15))),
+          canal: agendarForm.canal,
+          motivo: agendarForm.motivo.trim() || "Seguimiento agendado desde tablero",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.detail ?? data?.error ?? "No se pudo agendar");
+      setAgendarStatus({
+        loading: false,
+        ok: `Agendado para el ${data.seguimiento?.fechaTexto} (${data.seguimiento?.fechaIso}).`,
+      });
+      setShowAgendarForm(false);
+      void cargarDetalle(activeCuenta.id);
+    } catch (e) {
+      setAgendarStatus({ loading: false, err: e instanceof Error ? e.message : "Error agendando" });
+    }
+  }
+
+  async function cancelarSeguimiento(seguimientoId: string) {
+    await fetch("/api/seguimientos", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ seguimientoId, estatus: "cancelado" }),
+    });
+    if (activeCuenta) void cargarDetalle(activeCuenta.id);
+  }
+
   async function enviarRecordatorioWhatsApp(montoOverride?: number, nota?: string) {
     if (!activeCuenta) return;
     setWaState({ loading: true });
@@ -599,6 +767,8 @@ export default function DemoClient({
         setCuentas((prev) =>
           prev.map((c) => (c.id === activeCuenta.id ? { ...c, estatus: "en_cobro" } : c)),
         );
+        void cargarDetalle(activeCuenta.id);
+      } else if (data.seguimiento) {
         void cargarDetalle(activeCuenta.id);
       }
     } catch (e) {
@@ -731,6 +901,178 @@ export default function DemoClient({
 
       {/* ── Modo Piloto Automático ── */}
       {pilotoSlot}
+
+      {/* ── Política configurable + Motor autónomo ── */}
+      <section className="policy-strip">
+        <div className="policy-head">
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span className="eyebrow" style={{ letterSpacing: "0.12em" }}>Política &amp; Cron autónomo</span>
+            <span className="channel-pill">
+              Hasta {politica.maxParcialidades} pagos {etiquetaFrecuencia(politica.diasEntrePagos)} ·{" "}
+              {Math.round(politica.minPrimerPago * 100)}% inicial ·{" "}
+              {Math.round(politica.maxDescuentoProntoPago * 100)}% pronto pago · Cron 09:00 CDMX
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setShowPoliticaPanel((v) => !v)}
+          >
+            {showPoliticaPanel ? "Ocultar configuración" : "Configurar política / Cron"}
+          </button>
+        </div>
+
+        {showPoliticaPanel && (
+          <div className="policy-grid">
+            <div className="receipt-box" style={{ marginTop: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 8 }}>
+                Política de cobranza (aplica en vivo a Voz IA, WhatsApp y calendario)
+              </div>
+              <div className="form-grid">
+                <div>
+                  <label className="hint" style={{ fontSize: 11 }}>Máx. parcialidades (1–12)</label>
+                  <input
+                    className="input"
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={politicaForm.maxParcialidades}
+                    onChange={(e) => setPoliticaForm((p) => ({ ...p, maxParcialidades: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="hint" style={{ fontSize: 11 }}>1er pago mínimo (%)</label>
+                  <input
+                    className="input"
+                    type="number"
+                    min={10}
+                    max={100}
+                    value={politicaForm.minPrimerPagoPct}
+                    onChange={(e) => setPoliticaForm((p) => ({ ...p, minPrimerPagoPct: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="hint" style={{ fontSize: 11 }}>Descuento pronto pago (%)</label>
+                  <input
+                    className="input"
+                    type="number"
+                    min={0}
+                    max={25}
+                    value={politicaForm.maxDescuentoPct}
+                    onChange={(e) => setPoliticaForm((p) => ({ ...p, maxDescuentoPct: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="hint" style={{ fontSize: 11 }}>Frecuencia entre cuotas</label>
+                  <select
+                    className="select"
+                    value={politicaForm.diasEntrePagos}
+                    onChange={(e) => setPoliticaForm((p) => ({ ...p, diasEntrePagos: e.target.value }))}
+                  >
+                    <option value="7">Semanal (cada 7 días)</option>
+                    <option value="14">Quincenal (cada 14 días)</option>
+                    <option value="30">Mensual (cada 30 días)</option>
+                  </select>
+                </div>
+              </div>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginTop: 10, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={politicaForm.autoEscalarVoz}
+                  onChange={(e) => setPoliticaForm((p) => ({ ...p, autoEscalarVoz: e.target.checked }))}
+                />
+                Escalar automáticamente a llamada de Voz IA si una cuota vence sin liquidar
+              </label>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={politicaStatus.loading}
+                  onClick={guardarPolitica}
+                >
+                  {politicaStatus.loading ? "Guardando…" : "Guardar política"}
+                </button>
+                {politicaStatus.ok && (
+                  <span style={{ fontSize: 12, color: "var(--ok)" }}>{politicaStatus.ok}</span>
+                )}
+                {politicaStatus.err && (
+                  <span style={{ fontSize: 12, color: "var(--danger)" }}>{politicaStatus.err}</span>
+                )}
+              </div>
+            </div>
+
+            <div className="receipt-box" style={{ marginTop: 0 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                <span style={{ fontWeight: 700, fontSize: 13.5 }}>Motor autónomo (cuotas 2..N + reagendamientos)</span>
+                <span className="badge badge-vigente">Cron diario activo</span>
+              </div>
+              <p className="hint" style={{ fontSize: 12, marginTop: 0, marginBottom: 10 }}>
+                Vercel Cron revisa todos los días (09:00 CDMX) promesas vencidas y cuotas futuras 2..N para emitir CoDi, enviar WhatsApp o llamar por Vapi sin supervisión.
+              </p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={cronState.loading}
+                  onClick={() => correrCron(true)}
+                >
+                  {cronState.loading ? "Analizando…" : "Simular barrido ahora"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={cronState.loading}
+                  onClick={() => correrCron(false)}
+                >
+                  Ejecutar vencidos ahora
+                </button>
+              </div>
+              {cronState.err && (
+                <p className="hint" style={{ color: "var(--danger)", fontSize: 12, marginTop: 8, marginBottom: 0 }}>
+                  {cronState.err}
+                </p>
+              )}
+              {cronState.report && (
+                <div style={{ marginTop: 10, fontSize: 12 }}>
+                  <div className="kv">
+                    <span>Modo ({cronState.report.fechaHoy})</span>
+                    <strong>{cronState.report.dryRun ? "Simulación (sin cobros)" : "Ejecutado en vivo"}</strong>
+                  </div>
+                  <div className="kv">
+                    <span>Callbacks vencidos / próximos</span>
+                    <strong>{cronState.report.resumen.callbacksVencidos} / {cronState.report.resumen.callbacksProximos}</strong>
+                  </div>
+                  <div className="kv">
+                    <span>Cuotas vencidas hoy / futuras agendadas</span>
+                    <strong>{cronState.report.resumen.cuotasVencidasHoy} / {cronState.report.resumen.cuotasFuturas}</strong>
+                  </div>
+                  {cronState.report.acciones.length > 0 && (
+                    <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 4 }}>
+                      {cronState.report.acciones.slice(0, 4).map((a, i) => (
+                        <div key={i} style={{ color: "var(--muted)", fontSize: 11.5 }}>
+                          • <strong>{a.clienteNombre}</strong>: {a.detalle}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {cronState.report.proximasCuotas.length > 0 && (
+                    <div style={{ marginTop: 8, color: "var(--muted)", fontSize: 11.5 }}>
+                      Próxima cuota programada:{" "}
+                      <strong style={{ color: "var(--text)" }}>
+                        {cronState.report.proximasCuotas[0].clienteNombre}
+                      </strong>{" "}
+                      — Cuota {cronState.report.proximasCuotas[0].cuotaNumero}/
+                      {cronState.report.proximasCuotas[0].totalCuotas} (
+                      {mxn(cronState.report.proximasCuotas[0].montoCentavos)}) el{" "}
+                      {cronState.report.proximasCuotas[0].fechaTexto}.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* ── Workspace Split-Screen ── */}
       <div className="split">
@@ -947,15 +1289,25 @@ export default function DemoClient({
                       {activeCuenta.cliente_tel ? ` · ${activeCuenta.cliente_tel}` : ""}
                     </div>
                   </div>
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    type="button"
-                    onClick={() => cargarDetalle(activeCuenta.id)}
-                    title="Actualizar expediente"
-                  >
-                    <RefreshIcon size={13} />
-                    Actualizar
-                  </button>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      type="button"
+                      onClick={() => setShowAgendarForm((v) => !v)}
+                    >
+                      <CalendarIcon size={13} />
+                      {showAgendarForm ? "Cerrar cita" : "+ Agendar llamada"}
+                    </button>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      type="button"
+                      onClick={() => cargarDetalle(activeCuenta.id)}
+                      title="Actualizar expediente"
+                    >
+                      <RefreshIcon size={13} />
+                      Actualizar
+                    </button>
+                  </div>
                 </div>
 
                 {/* Resumen Total / Abonado / Saldo pendiente */}
@@ -982,12 +1334,128 @@ export default function DemoClient({
                   <p className="hint">Cargando plan de pagos y comprobantes…</p>
                 )}
 
+                {/* Seguimientos programados (callbacks reagendados) */}
+                {(showAgendarForm || (detalle?.seguimientos && detalle.seguimientos.length > 0) || agendarStatus.ok) && (
+                  <div className="receipt-box" style={{ marginTop: 0, marginBottom: 12 }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+                      <span style={{ fontWeight: 700, fontSize: 13 }}>
+                        Seguimientos y llamadas programadas
+                      </span>
+                      {agendarStatus.ok && (
+                        <span style={{ fontSize: 11.5, color: "var(--ok)" }}>{agendarStatus.ok}</span>
+                      )}
+                    </div>
+
+                    {showAgendarForm && (
+                      <div className="form-grid" style={{ marginBottom: 10 }}>
+                        <div>
+                          <label className="hint" style={{ fontSize: 11 }}>En cuántos días (1–90)</label>
+                          <input
+                            className="input"
+                            type="number"
+                            min={1}
+                            max={90}
+                            value={agendarForm.dias}
+                            onChange={(e) => setAgendarForm((p) => ({ ...p, dias: e.target.value }))}
+                          />
+                        </div>
+                        <div>
+                          <label className="hint" style={{ fontSize: 11 }}>Canal</label>
+                          <select
+                            className="select"
+                            value={agendarForm.canal}
+                            onChange={(e) =>
+                              setAgendarForm((p) => ({ ...p, canal: e.target.value as "voz" | "whatsapp" }))
+                            }
+                          >
+                            <option value="voz">Llamada Voz IA (Vapi)</option>
+                            <option value="whatsapp">WhatsApp / SMS + CoDi</option>
+                          </select>
+                        </div>
+                        <input
+                          className="input"
+                          style={{ gridColumn: "1 / -1" }}
+                          placeholder="Motivo (ej. Cliente pide llamar en 15 días)"
+                          value={agendarForm.motivo}
+                          onChange={(e) => setAgendarForm((p) => ({ ...p, motivo: e.target.value }))}
+                        />
+                        <div style={{ gridColumn: "1 / -1", display: "flex", gap: 8, alignItems: "center" }}>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={agendarStatus.loading}
+                            onClick={agendarSeguimiento}
+                          >
+                            {agendarStatus.loading ? "Agendando…" : "Guardar seguimiento"}
+                          </button>
+                          {agendarStatus.err && (
+                            <span style={{ fontSize: 11.5, color: "var(--danger)" }}>{agendarStatus.err}</span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {detalle?.seguimientos && detalle.seguimientos.length > 0 && (
+                      <div className="installment-list" style={{ marginTop: 4 }}>
+                        {detalle.seguimientos.slice(0, 5).map((s) => (
+                          <div key={s.id} className="installment-row">
+                            <div>
+                              <div style={{ fontWeight: 600 }}>
+                                {s.fechaTexto} ({s.fechaIso}) · {s.canal === "voz" ? "Voz IA" : "WhatsApp"}
+                              </div>
+                              <div style={{ fontSize: 11.5, color: "var(--muted)" }}>
+                                {s.motivo ?? "Seguimiento programado"}
+                                {s.resultado ? ` · ${s.resultado}` : ""}
+                              </div>
+                            </div>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                              <span
+                                className={`badge ${
+                                  s.estatus === "ejecutado"
+                                    ? "badge-pagada"
+                                    : s.estatus === "pendiente"
+                                      ? "badge-vigente"
+                                      : "badge-cancelada"
+                                }`}
+                              >
+                                {s.estatus}
+                              </span>
+                              {s.estatus === "pendiente" && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm"
+                                    disabled={cronState.loading}
+                                    onClick={() => correrCron(false, s.id)}
+                                  >
+                                    Ejecutar ahora
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => cancelarSeguimiento(s.id)}
+                                  >
+                                    Cancelar
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Calendario de parcialidades acordado por la IA */}
                 {detalle && detalle.calendario.length > 0 && (
                   <div className="receipt-box" style={{ marginTop: 0, marginBottom: 12 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 13.5 }}>
                       <CalendarIcon size={16} />
-                      <span>Plan de pagos acordado ({detalle.plan?.parcialidades} cuotas quincenales)</span>
+                      <span>
+                        Plan de pagos acordado ({detalle.plan?.parcialidades} cuotas{" "}
+                        {detalle.frecuenciaTexto ?? "quincenales"})
+                      </span>
                     </div>
                     <div className="installment-list">
                       {detalle.calendario.map((cuota) => (
@@ -998,6 +1466,9 @@ export default function DemoClient({
                           <div>
                             <div style={{ fontWeight: 600 }}>
                               Cuota {cuota.numero} · {cuota.esHoy ? "Hoy" : cuota.fechaTexto}
+                              {!cuota.pagada && !cuota.esHoy && (
+                                <span className="pill" style={{ marginLeft: 8 }}>Autocobro en fecha</span>
+                              )}
                             </div>
                             <div style={{ fontSize: 11.5, color: "var(--muted)" }}>
                               {cuota.pagada
@@ -1285,6 +1756,7 @@ export default function DemoClient({
                             "¿Puedo pagarlo en 2 pagos?",
                             "Si pago hoy ¿hay descuento?",
                             "Pago el total ahora",
+                            "Hoy no tengo dinero, llámame en 15 días",
                           ].map((preset) => (
                             <button
                               key={preset}

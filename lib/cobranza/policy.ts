@@ -17,9 +17,10 @@ export type IntencionDeudor =
   | { tipo: "parcialidades"; cantidad?: number }
   | { tipo: "pronto_pago" } // pagar hoy a cambio de un pequeño descuento
   | { tipo: "pide_descuento"; porcentaje?: number }
+  | { tipo: "reagendar"; dias?: number; fechaIso?: string; motivo?: string }
   | { tipo: "sin_intencion" };
 
-/** Política de cobranza del negocio (valores por defecto conservadores). */
+/** Política de cobranza del negocio (configurable por tenant). */
 export interface PoliticaCobranza {
   /** Máximo de parcialidades que el negocio tolera. */
   maxParcialidades: number;
@@ -27,13 +28,47 @@ export interface PoliticaCobranza {
   minPrimerPago: number;
   /** Descuento máximo por pronto pago (0..1). 0 = no se permite. */
   maxDescuentoProntoPago: number;
+  /** Días naturales entre cuotas del plan (7 semanal, 14 quincenal, 30 mensual). */
+  diasEntrePagos: number;
+  /** Si una cuota vence sin pagarse, el cron puede escalar automáticamente a llamada Vapi. */
+  autoEscalarVoz: boolean;
 }
 
 export const POLITICA_DEFAULT: PoliticaCobranza = {
   maxParcialidades: 6,
   minPrimerPago: 0.3,
   maxDescuentoProntoPago: 0.05,
+  diasEntrePagos: 14,
+  autoEscalarVoz: true,
 };
+
+function clampNum(val: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof val === "number" ? val : Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+export function normalizarPolitica(raw: unknown): PoliticaCobranza {
+  if (!raw || typeof raw !== "object") return { ...POLITICA_DEFAULT };
+  const obj = raw as Record<string, unknown>;
+  return {
+    maxParcialidades: Math.round(clampNum(obj.maxParcialidades, 1, 12, POLITICA_DEFAULT.maxParcialidades)),
+    minPrimerPago: Number(clampNum(obj.minPrimerPago, 0.1, 1, POLITICA_DEFAULT.minPrimerPago).toFixed(2)),
+    maxDescuentoProntoPago: Number(
+      clampNum(obj.maxDescuentoProntoPago, 0, 0.25, POLITICA_DEFAULT.maxDescuentoProntoPago).toFixed(2),
+    ),
+    diasEntrePagos: Math.round(clampNum(obj.diasEntrePagos, 1, 60, POLITICA_DEFAULT.diasEntrePagos)),
+    autoEscalarVoz:
+      typeof obj.autoEscalarVoz === "boolean" ? obj.autoEscalarVoz : POLITICA_DEFAULT.autoEscalarVoz,
+  };
+}
+
+export function etiquetaFrecuencia(dias: number): string {
+  if (dias === 7) return "semanales";
+  if (dias === 14) return "quincenales";
+  if (dias === 30) return "mensuales";
+  return `cada ${dias} días`;
+}
 
 export interface ResultadoNegociacion {
   /** true si la propuesta cae dentro de política y se cierra un acuerdo. */
@@ -47,7 +82,7 @@ export interface ResultadoNegociacion {
   /** Texto breve, apto para mostrar/decir, explicando el acuerdo o la contra. */
   resumen: string;
   /** Etiqueta de auditoría. */
-  politica: "total" | "parcialidades" | "pronto_pago" | "contraoferta";
+  politica: "total" | "parcialidades" | "pronto_pago" | "contraoferta" | "reagendar";
 }
 
 /** Redondeo a centavos (entero) repartiendo el residuo en el primer pago. */
@@ -105,6 +140,16 @@ export function negociar(
     }
 
     case "parcialidades": {
+      if (politica.maxParcialidades <= 1) {
+        return {
+          aceptada: false,
+          montoCobroCentavos: total,
+          parcialidades: 1,
+          descuento: 0,
+          resumen: `Por política actual esta cuenta requiere pago en una sola exhibición por ${mxn(total)}. ¿Generamos tu cobro CoDi hoy?`,
+          politica: "contraoferta",
+        };
+      }
       // Cuántas parcialidades se piden; si no dice, proponemos la mitad del máx.
       const pedidas = intencion.cantidad ?? Math.ceil(politica.maxParcialidades / 2);
       const n = Math.min(Math.max(2, Math.floor(pedidas)), politica.maxParcialidades);
@@ -119,9 +164,20 @@ export function negociar(
         parcialidades: n,
         descuento: 0,
         resumen: dentroDePolitica
-          ? `De acuerdo: lo dividimos en ${n} pagos. El primero, ${mxn(montoAhora)}, lo liquidas hoy con el cobro CoDi; el resto lo agendamos.`
-          : `El máximo que manejo son ${politica.maxParcialidades} pagos. Lo armo en ${n}: hoy cubres ${mxn(montoAhora)} y agendamos el resto.`,
+          ? `De acuerdo: lo dividimos en ${n} pagos ${etiquetaFrecuencia(politica.diasEntrePagos)}. El primero, ${mxn(montoAhora)}, lo liquidas hoy con el cobro CoDi; el resto lo agendamos.`
+          : `El máximo que manejo son ${politica.maxParcialidades} pagos ${etiquetaFrecuencia(politica.diasEntrePagos)}. Lo armo en ${n}: hoy cubres ${mxn(montoAhora)} y agendamos el resto.`,
         politica: dentroDePolitica ? "parcialidades" : "contraoferta",
+      };
+    }
+
+    case "reagendar": {
+      return {
+        aceptada: false,
+        montoCobroCentavos: 0,
+        parcialidades: 1,
+        descuento: 0,
+        resumen: "Entendido, dejamos agendado el seguimiento automático para la fecha acordada.",
+        politica: "reagendar",
       };
     }
 

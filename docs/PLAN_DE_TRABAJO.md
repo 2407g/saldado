@@ -44,11 +44,11 @@ El mínimo que **califica y ya es ganador**:
 
 ---
 
-## Próxima iteración — Backlog de automatización total (por hacer)
+## Automatización total y política configurable (completado)
 
-- [ ] **Panel configurable de Política de Cobranza en `/demo`**: permitir editar desde el tablero el máximo de parcialidades, porcentaje mínimo de primer pago, descuento máximo por pronto pago y frecuencia entre cuotas (semanal/quincenal/mensual), guardado en Supabase (`GET`/`PUT /api/politica`) y consumido en vivo por Vapi, Twilio, Claude y el calendario.
-- [ ] **Reagendamiento automático de llamadas / promesas futuras ("llámame en 15 días")**: cuando el deudor indique en llamada o WhatsApp que hoy no puede pagar pero propone otra fecha, agregar tool `agendar_seguimiento` (Vapi + Claude) y tabla `seguimientos_programados` en Supabase para que un cron dispare automáticamente la llamada o recordatorio en la fecha pactada.
-- [ ] **Ejecución autónoma de cuotas pendientes futuras (cuotas 2..N) sin supervisión humana**: cron diario (`POST/GET /api/cron/cobros-programados` con Vercel Cron + `CRON_SECRET`) que detecte cuotas vencidas del calendario acordado, genere automáticamente el cobro CoDi exacto de la cuota pendiente, lo envíe por WhatsApp/SMS y escale a llamada de voz Vapi si no se liquida.
+- [x] **Panel configurable de Política de Cobranza en `/demo`**: editable desde el tablero (máximo de parcialidades 1–12, primer pago mínimo 10–100%, descuento máximo pronto pago 0–25%, frecuencia semanal/quincenal/mensual y autoescalamiento a voz), persistido vía [`politica-store.ts`](../lib/cobranza/politica-store.ts) y `GET`/`PUT /api/politica`, consumido en vivo por Vapi, Twilio, Claude y el calendario.
+- [x] **Reagendamiento automático de llamadas / promesas futuras ("llámame en 15 días")**: tool `agendar_seguimiento` en Vapi + detección en Claude y fallback determinista + [`seguimientos.ts`](../lib/cobranza/seguimientos.ts) + `GET`/`POST`/`PATCH /api/seguimientos` + migración [`004_politica_y_seguimientos.sql`](../infra/migrations/004_politica_y_seguimientos.sql).
+- [x] **Ejecución autónoma de cuotas pendientes futuras (cuotas 2..N) sin supervisión humana**: motor [`scheduler.ts`](../lib/cobranza/scheduler.ts) + `GET`/`POST /api/cron/cobros-programados` + [`vercel.json`](../vercel.json) (`0 15 * * *` = 09:00 CDMX diario) para emitir el cobro CoDi exacto, enviar WhatsApp/SMS y escalar a Vapi automáticamente.
 
 ---
 

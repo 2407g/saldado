@@ -12,7 +12,9 @@ import { getNegocioConfig } from "@/lib/negocios";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { logAction } from "@/lib/audit";
 import { interpretarMensaje } from "@/lib/cobranza/agent";
-import { negociar, POLITICA_DEFAULT } from "@/lib/cobranza/policy";
+import { negociar } from "@/lib/cobranza/policy";
+import { getPoliticaNegocio } from "@/lib/cobranza/politica-store";
+import { crearSeguimiento } from "@/lib/cobranza/seguimientos";
 import { emitirCobroCodi, ReceptorSchema, resolvePublicOrigin } from "@/lib/cobros";
 
 const BodySchema = z.object({
@@ -77,23 +79,57 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "negocio_no_encontrado" }, { status: 404 });
   }
 
+  const politica = await getPoliticaNegocio(sb, negocio.id);
   const montoTotalCentavos = saldoCentavos;
-  const { intencion, mensajeConversacional, metodoSugerido, motor } = await interpretarMensaje(mensaje, {
-    clienteNombre: String(cuenta.cliente_nombre),
-    concepto: String(cuenta.concepto),
-    montoMxn: montoTotalCentavos / 100,
-  });
+  const { intencion, mensajeConversacional, metodoSugerido, motor } = await interpretarMensaje(
+    mensaje,
+    {
+      clienteNombre: String(cuenta.cliente_nombre),
+      concepto: String(cuenta.concepto),
+      montoMxn: montoTotalCentavos / 100,
+    },
+    politica,
+  );
 
   const metodoFinal =
     metodoExplicit ??
     (metodoSugerido === "pn" && !payerPhone ? "enlace" : metodoSugerido) ??
     "qr";
 
-  const crudo = negociar(montoTotalCentavos, intencion, POLITICA_DEFAULT);
+  const crudo = negociar(montoTotalCentavos, intencion, politica);
   const resultado = {
     ...crudo,
-    montoCobroCentavos: Math.max(1, crudo.montoCobroCentavos),
+    montoCobroCentavos: intencion.tipo === "reagendar" ? 0 : Math.max(1, crudo.montoCobroCentavos),
   };
+
+  if (intencion.tipo === "reagendar") {
+    const seg = await crearSeguimiento(sb, {
+      negocioId: negocio.id,
+      cuentaId,
+      tipo: "callback",
+      canal: "voz",
+      dias: intencion.dias,
+      fechaIso: intencion.fechaIso,
+      motivo: intencion.motivo ?? mensaje.slice(0, 140),
+      telefono: (cuenta.cliente_tel as string | null) ?? payerPhone ?? null,
+    });
+    const resumenReagendar = `Perfecto, dejamos agendada la llamada automática para el ${seg.fechaTexto} (${seg.fechaIso}). Sin cargos hoy.`;
+    await logAction(sb, {
+      negocioId: negocio.id,
+      accion: "agente.negociacion",
+      detalle: `cuenta=${cuentaId} politica=reagendar fecha=${seg.fechaIso}`,
+      meta: { motor, intencion: intencion.tipo, seguimientoId: seg.id, fechaIso: seg.fechaIso },
+    });
+    return NextResponse.json({
+      ok: true,
+      motor,
+      intencion,
+      resultado: { ...resultado, resumen: resumenReagendar },
+      mensajeAgente: resumenReagendar,
+      seguimiento: seg,
+      cobro: null,
+    });
+  }
 
   await logAction(sb, {
     negocioId: negocio.id,
