@@ -37,10 +37,11 @@ export default function IntegracionesPanel({
   const [alegraToken, setAlegraToken] = useState("");
   const [bindKey, setBindKey] = useState("");
 
-  // Secretos generados una sola vez en sesión
-  const [webhookSecretInfo, setWebhookSecretInfo] = useState<{ url: string; secret: string } | null>(null);
-  const [mcpInfo, setMcpInfo] = useState<{ url: string; apiKey: string; configJson: string } | null>(null);
+  // Confirmaciones enmascaradas (nunca texto plano en demo pública)
+  const [webhookSecretInfo, setWebhookSecretInfo] = useState<{ url: string; masked: string } | null>(null);
+  const [mcpInfo, setMcpInfo] = useState<{ url: string; masked: string; configJson: string } | null>(null);
   const [copiedMcp, setCopiedMcp] = useState(false);
+  const [refreshedAt, setRefreshedAt] = useState(false);
 
   const cargar = useCallback(async () => {
     try {
@@ -97,17 +98,21 @@ export default function IntegracionesPanel({
       const data = await res.json();
       if (!res.ok) throw new Error(data?.detail ?? data?.error ?? "No se pudo conectar");
 
-      if (body.provider === "webhook" && data.secret) {
-        setWebhookSecretInfo({ url: data.webhookUrl, secret: data.secret });
+      if (body.provider === "webhook" && data.secretMasked) {
+        setWebhookSecretInfo({ url: data.webhookUrl, masked: data.secretMasked });
       }
-      if (body.provider === "mcp" && data.apiKey) {
+      if (body.provider === "mcp" && data.apiKeyMasked) {
         setMcpInfo({
           url: data.mcpUrl,
-          apiKey: data.apiKey,
+          masked: data.apiKeyMasked,
           configJson: JSON.stringify(data.claudeDesktopConfig, null, 2),
         });
       }
-      setStatusMsg({ ok: `Conector ${String(body.provider).toUpperCase()} guardado cifrado.` });
+      setStatusMsg({
+        ok:
+          data.nota ??
+          `Conector ${String(body.provider).toUpperCase()} guardado cifrado con AES-256-GCM.`,
+      });
       await cargar();
     } catch (e) {
       setStatusMsg({ err: e instanceof Error ? e.message : "Error conectando" });
@@ -163,9 +168,17 @@ export default function IntegracionesPanel({
             Conectores CRM, ERP México, Webhook &amp; Servidor MCP
           </div>
         </div>
-        <button className="btn btn-secondary btn-sm" type="button" onClick={cargar}>
+        <button
+          className="btn btn-secondary btn-sm"
+          type="button"
+          onClick={() => {
+            void cargar();
+            setRefreshedAt(true);
+            setTimeout(() => setRefreshedAt(false), 2200);
+          }}
+        >
           <RefreshIcon size={12} />
-          Refrescar
+          {refreshedAt ? "Actualizado ✓" : "Refrescar"}
         </button>
       </div>
 
@@ -189,17 +202,20 @@ export default function IntegracionesPanel({
               {isConnected("hubspot") ? "Conectado" : "Disponible"}
             </span>
           </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={!oauthReady.hubspot || loading}
-              title={oauthReady.hubspot ? "Abrir OAuth HubSpot" : "Falta HUBSPOT_CLIENT_ID/SECRET en Vercel; usa token manual"}
-              onClick={() => abrirOAuth("hubspot")}
-            >
-              <ExternalLinkIcon size={12} />
-              OAuth HubSpot
-            </button>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8, alignItems: "center" }}>
+            {oauthReady.hubspot ? (
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={loading}
+                onClick={() => abrirOAuth("hubspot")}
+              >
+                <ExternalLinkIcon size={12} />
+                OAuth HubSpot
+              </button>
+            ) : (
+              <span className="pill">Token Private App manual</span>
+            )}
             {isConnected("hubspot") && (
               <>
                 <button type="button" className="btn btn-ok btn-sm" disabled={loading} onClick={() => importarProveedor("hubspot")}>
@@ -241,17 +257,20 @@ export default function IntegracionesPanel({
               {isConnected("salesforce") ? "Conectado" : "Disponible"}
             </span>
           </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={!oauthReady.salesforce || loading}
-              title={oauthReady.salesforce ? "Abrir OAuth Salesforce" : "Falta SALESFORCE_CLIENT_ID/SECRET en Vercel; usa token manual"}
-              onClick={() => abrirOAuth("salesforce")}
-            >
-              <ExternalLinkIcon size={12} />
-              OAuth Salesforce
-            </button>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8, alignItems: "center" }}>
+            {oauthReady.salesforce ? (
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={loading}
+                onClick={() => abrirOAuth("salesforce")}
+              >
+                <ExternalLinkIcon size={12} />
+                OAuth Salesforce
+              </button>
+            ) : (
+              <span className="pill">Token Salesforce manual</span>
+            )}
             {isConnected("salesforce") && (
               <>
                 <button type="button" className="btn btn-ok btn-sm" disabled={loading} onClick={() => importarProveedor("salesforce")}>
@@ -395,7 +414,10 @@ export default function IntegracionesPanel({
           {webhookSecretInfo && (
             <div style={{ marginTop: 8, fontSize: 11.5 }}>
               <div className="kv"><span>URL</span><code>{webhookSecretInfo.url}</code></div>
-              <div className="kv"><span>Secreto HMAC</span><code>{webhookSecretInfo.secret}</code></div>
+              <div className="kv"><span>Secreto HMAC (enmascarado)</span><code>{webhookSecretInfo.masked}</code></div>
+              <div style={{ fontSize: 10.5, color: "var(--cc-muted)", marginTop: 4 }}>
+                Rotado y cifrado en servidor (AES-256-GCM). Oculto en demo pública.
+              </div>
             </div>
           )}
         </div>
@@ -424,7 +446,7 @@ export default function IntegracionesPanel({
           {mcpInfo && (
             <div style={{ marginTop: 8, fontSize: 11.5 }}>
               <div className="kv"><span>Endpoint remoto</span><code>{mcpInfo.url}</code></div>
-              <div className="kv"><span>Bearer API Key</span><code>{mcpInfo.apiKey}</code></div>
+              <div className="kv"><span>Bearer API Key (enmascarada)</span><code>{mcpInfo.masked}</code></div>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -436,7 +458,7 @@ export default function IntegracionesPanel({
                 }}
               >
                 <CopyIcon size={12} />
-                {copiedMcp ? "Config Claude Desktop copiado ✓" : "Copiar claude_desktop_config.json"}
+                {copiedMcp ? "Plantilla MCP copiada ✓" : "Copiar plantilla claude_desktop_config.json"}
               </button>
             </div>
           )}

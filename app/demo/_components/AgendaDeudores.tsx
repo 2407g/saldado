@@ -330,9 +330,21 @@ export default function AgendaDeudores({
                     <span className={`badge badge-${esParcial ? "parcial" : c.estatus}`} style={{ fontSize: 9.5 }}>
                       {esParcial ? "parcial" : c.estatus.replace(/_/g, " ")}
                     </span>
-                    <div className="monto" style={{ fontSize: 15, marginTop: 4 }}>
-                      {mxn(esParcial ? saldo : c.monto_centavos)}
+                    <div
+                      className="monto"
+                      style={{
+                        fontSize: 15,
+                        marginTop: 4,
+                        color: c.estatus === "pagada" ? "var(--cc-ok)" : undefined,
+                      }}
+                    >
+                      {c.estatus === "pagada" ? mxn(0) : mxn(esParcial ? saldo : c.monto_centavos)}
                     </div>
+                    {c.estatus === "pagada" && (
+                      <div style={{ fontSize: 10, color: "var(--cc-muted)" }}>
+                        Liquidado · {mxn(c.monto_centavos)}
+                      </div>
+                    )}
                   </div>
                 </div>
 

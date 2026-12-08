@@ -89,10 +89,10 @@ export default function KpiIntelligenceStrip({
       <div className="cc-panel cc-kpi-box">
         <div className="cc-kpi-label">Ahorro en comisiones (CoDi 0%)</div>
         <div className="cc-kpi-num" style={{ color: "var(--cc-gold)" }}>
-          {mxn(kpis.ahorroProyectadoCentavos + kpis.ahorroRealCentavos)}
+          {mxn(kpis.ahorroRealCentavos)}
         </div>
-        <div className="cc-kpi-sub">
-          vs tarjeta 4.176% ({mxn(kpis.ahorroRealCentavos)} ya ahorrado)
+        <div className="cc-kpi-sub" title={`+${mxn(kpis.ahorroProyectadoCentavos)} proyectado por cobrar`}>
+          4.176% sobre {mxn(kpis.recuperadoCentavos)} (+{mxn(kpis.ahorroProyectadoCentavos)} proy.)
         </div>
       </div>
 

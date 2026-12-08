@@ -9,6 +9,7 @@
  *   3. Si a los 35s no ha pagado, escala solo a una llamada de voz (Vapi).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 import { sanitizePhoneText } from "@/lib/privacy";
 
@@ -196,7 +197,16 @@ export default function PilotoCard() {
           </div>
           <label className="piloto-consent">
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-            <span>Es mi número y autorizo recibir un WhatsApp/llamada con el cobro de prueba de $1.00 MXN.</span>
+            <span>
+              Es mi número y autorizo recibir un WhatsApp/llamada con el cobro de prueba de $1.00 MXN.{" "}
+              <Link
+                href="/privacidad"
+                target="_blank"
+                style={{ color: "var(--cc-gold)", textDecoration: "underline" }}
+              >
+                Aviso de Privacidad
+              </Link>
+            </span>
           </label>
           <button
             className="btn"

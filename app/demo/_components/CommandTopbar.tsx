@@ -24,6 +24,7 @@ export default function CommandTopbar({
   onSelectView,
   onOpenPiloto,
   channels,
+  twilioDegraded = false,
 }: {
   theme: "dark" | "light";
   onToggleTheme: () => void;
@@ -31,17 +32,22 @@ export default function CommandTopbar({
   onSelectView: (v: TopView) => void;
   onOpenPiloto: () => void;
   channels: ChannelStatus;
+  twilioDegraded?: boolean;
 }) {
   const [showPopover, setShowPopover] = useState(false);
 
   const items = [
-    { key: "codi", label: "CoDi Producción (pey)", on: channels.codiLive },
-    { key: "cfdi", label: "CFDI 4.0 (Facturapi + SAT)", on: channels.cfdiFacturapi },
-    { key: "claude", label: "Cerebro IA (Claude)", on: channels.claudeIa },
-    { key: "vapi", label: "Voz IA (Vapi)", on: channels.vozVapi },
-    { key: "twilio", label: "WhatsApp / SMS (Twilio)", on: channels.mensajeriaTwilio },
-  ];
-  const activeCount = items.filter((i) => i.on).length;
+    { key: "codi", label: "CoDi Producción (pey)", status: channels.codiLive ? "ok" : "standby" },
+    { key: "cfdi", label: "CFDI 4.0 (Facturapi + SAT)", status: channels.cfdiFacturapi ? "ok" : "standby" },
+    { key: "claude", label: "Cerebro IA (Claude)", status: channels.claudeIa ? "ok" : "standby" },
+    { key: "vapi", label: "Voz IA (Vapi)", status: channels.vozVapi ? "ok" : "standby" },
+    {
+      key: "twilio",
+      label: "WhatsApp / SMS (Twilio)",
+      status: !channels.mensajeriaTwilio ? "standby" : twilioDegraded ? "limit" : "ok",
+    },
+  ] as const;
+  const activeCount = items.filter((i) => i.status === "ok").length;
 
   return (
     <header className="cc-topbar">
@@ -141,18 +147,22 @@ export default function CommandTopbar({
                     }}
                   >
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                      <span className={`dot ${item.on ? "dot-on" : "dot-standby"}`} />
+                      <span className={`dot ${item.status === "ok" ? "dot-on" : "dot-standby"}`} />
                       {item.label}
                     </span>
                     <span
                       style={{
                         fontFamily: "var(--font-mono)",
                         fontSize: 10,
-                        color: item.on ? "var(--cc-ok)" : "var(--warn)",
+                        color: item.status === "ok" ? "var(--cc-ok)" : "var(--warn)",
                         fontWeight: 700,
                       }}
                     >
-                      {item.on ? "ACTIVO" : "STANDBY"}
+                      {item.status === "ok"
+                        ? "ACTIVO"
+                        : item.status === "limit"
+                          ? "LÍMITE DIARIO"
+                          : "STANDBY"}
                     </span>
                   </div>
                 ))}

@@ -456,10 +456,16 @@ export default function CentralCobroPanel({
         </div>
       )}
 
-      {/* Acordeón colapsado al pie: Simulador de chat en pantalla */}
+      {/* Acordeón colapsado al pie: Simulador de chat en pantalla (persistente por cuenta) */}
       {saldoCuentaActiva > 0 && (
-        <details className="sim-accordion" style={{ marginTop: 0 }}>
-          <summary>Simulador de chat en pantalla (sin teléfono)</summary>
+        <details
+          className="sim-accordion"
+          style={{ marginTop: 0 }}
+          open={chatHistory.length > 0 || chatLoading ? true : undefined}
+        >
+          <summary>
+            Simulador de chat en pantalla {chatHistory.length > 0 ? `(${chatHistory.length})` : "(sin teléfono)"}
+          </summary>
           <div className="chat-box" style={{ border: 0, borderRadius: 0 }}>
             <p className="hint" style={{ marginTop: 0, fontSize: 11.5 }}>
               Simulador web de WhatsApp (negocia sobre {mxn(saldoCuentaActiva)}).
@@ -483,7 +489,7 @@ export default function CentralCobroPanel({
               ))}
             </div>
 
-            {chatHistory.length > 0 && (
+            {(chatHistory.length > 0 || chatLoading) && (
               <div className="chat-log">
                 {chatHistory.map((m, idx) => (
                   <div key={idx} className={`msg ${m.role === "user" ? "msg-user" : "msg-bot"}`}>
@@ -495,6 +501,11 @@ export default function CentralCobroPanel({
                     <div>{m.text}</div>
                   </div>
                 ))}
+                {chatLoading && (
+                  <div className="msg msg-bot" style={{ color: "var(--cc-muted)", fontStyle: "italic" }}>
+                    Agente IA consultando política y redactando…
+                  </div>
+                )}
               </div>
             )}
 

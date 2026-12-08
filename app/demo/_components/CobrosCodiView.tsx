@@ -21,6 +21,13 @@ export default function CobrosCodiView({
 }) {
   const [filter, setFilter] = useState<"todos" | "pagado" | "pendiente">("todos");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [refreshedAt, setRefreshedAt] = useState(false);
+
+  function handleRefresh() {
+    onRefresh();
+    setRefreshedAt(true);
+    setTimeout(() => setRefreshedAt(false), 2200);
+  }
 
   const stats = useMemo(() => {
     const pagados = cobros.filter((c) => c.estatus === "pagado");
@@ -81,9 +88,9 @@ export default function CobrosCodiView({
               </button>
             ))}
 
-            <button type="button" className="btn btn-secondary btn-sm" disabled={loading} onClick={onRefresh}>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={loading} onClick={handleRefresh}>
               <RefreshIcon size={12} />
-              {loading ? "Cargando…" : "Actualizar"}
+              {loading ? "Cargando…" : refreshedAt ? "Actualizado ✓" : "Actualizar"}
             </button>
           </div>
         </div>
@@ -137,23 +144,27 @@ export default function CobrosCodiView({
                     </td>
                     <td>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        <Link className="btn btn-secondary btn-sm" href={`/pagar/${c.id}`}>
-                          <ExternalLinkIcon size={12} />
-                          Pagar
-                        </Link>
-                        {c.payment_url && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={async () => {
-                              await navigator.clipboard.writeText(c.payment_url ?? "");
-                              setCopiedId(c.id);
-                              setTimeout(() => setCopiedId(null), 1800);
-                            }}
-                          >
-                            <CopyIcon size={12} />
-                            {copiedId === c.id ? "Copiado ✓" : "Copiar"}
-                          </button>
+                        {c.estatus !== "pagado" && (
+                          <>
+                            <Link className="btn btn-secondary btn-sm" href={`/pagar/${c.id}`}>
+                              <ExternalLinkIcon size={12} />
+                              Pagar
+                            </Link>
+                            {c.payment_url && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={async () => {
+                                  await navigator.clipboard.writeText(c.payment_url ?? "");
+                                  setCopiedId(c.id);
+                                  setTimeout(() => setCopiedId(null), 1800);
+                                }}
+                              >
+                                <CopyIcon size={12} />
+                                {copiedId === c.id ? "Copiado ✓" : "Copiar"}
+                              </button>
+                            )}
+                          </>
                         )}
                         <button
                           type="button"

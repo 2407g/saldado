@@ -101,7 +101,7 @@ export async function cargarVistasDemo(
       pey_charge_id: string | null;
     }
   >();
-  const cobros: CobroVistaItem[] = (cobrosRaw ?? []).map((row) => {
+  const cobrosRawAll: CobroVistaItem[] = (cobrosRaw ?? []).map((row) => {
     const cid = String(row.cuenta_id);
     const cta = cuentasMap.get(cid);
     cobrosMap.set(String(row.id), {
@@ -124,6 +124,16 @@ export async function cargarVistasDemo(
       creado_el: String(row.creado_el ?? ""),
       pagado_el: (row.pagado_el as string | null) ?? null,
     };
+  });
+
+  // Regla única de verdad: conservar todos los pagados y, para pendientes,
+  // únicamente el intento más reciente por cuenta (evita cargos duplicados acumulados).
+  const seenPendingAccount = new Set<string>();
+  const cobros = cobrosRawAll.filter((c) => {
+    if (c.estatus === "pagado") return true;
+    if (seenPendingAccount.has(c.cuenta_id)) return false;
+    seenPendingAccount.add(c.cuenta_id);
+    return true;
   });
 
   const logs: AuditLogItem[] = (logsRaw ?? []).map((row) => ({

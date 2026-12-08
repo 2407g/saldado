@@ -4,7 +4,7 @@
  * Vista "CFDI 4.0": tabla fiscal en vivo de comprobantes timbrados en Facturapi + SAT,
  * con UUID SAT, Merkle Root SHA-256 y descarga directa PDF / XML.
  */
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { RefreshIcon } from "@/components/Icons";
 import { mxn, type FacturaVistaItem } from "./types";
 
@@ -19,6 +19,13 @@ export default function CfdiView({
   onRefresh: () => void;
   onSelectCuenta: (cuentaId: string) => void;
 }) {
+  const [refreshedAt, setRefreshedAt] = useState(false);
+
+  function handleRefresh() {
+    onRefresh();
+    setRefreshedAt(true);
+    setTimeout(() => setRefreshedAt(false), 2200);
+  }
   const totalFacturado = useMemo(
     () => facturas.reduce((acc, f) => acc + Number(f.monto_centavos), 0),
     [facturas],
@@ -50,9 +57,9 @@ export default function CfdiView({
             <h2 style={{ margin: "2px 0 0", fontSize: 17 }}>Comprobantes Fiscales Emitidos (PDF &amp; XML)</h2>
           </div>
 
-          <button type="button" className="btn btn-secondary btn-sm" disabled={loading} onClick={onRefresh}>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={loading} onClick={handleRefresh}>
             <RefreshIcon size={12} />
-            {loading ? "Cargando…" : "Actualizar"}
+            {loading ? "Cargando…" : refreshedAt ? "Actualizado ✓" : "Actualizar"}
           </button>
         </div>
 

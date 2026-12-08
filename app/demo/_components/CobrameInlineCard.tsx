@@ -11,6 +11,7 @@
  *   4. Si pasan los 35s sin respuesta ni pago, dispara la llamada real de Voz IA (Vapi).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { PhoneIcon, ZapIcon } from "@/components/Icons";
 import type { AuditLogItem, Cuenta } from "./types";
 
@@ -199,7 +200,16 @@ export default function CobrameInlineCard({
                 checked={consent}
                 onChange={(e) => setConsent(e.target.checked)}
               />
-              <span>Autorizo WhatsApp/SMS y llamada en 35s si no contesto ($1.00 MXN real).</span>
+              <span>
+                Autorizo WhatsApp/SMS y llamada en 35s ($1.00 MXN).{" "}
+                <Link
+                  href="/privacidad"
+                  target="_blank"
+                  style={{ color: "var(--cc-gold)", textDecoration: "underline" }}
+                >
+                  Aviso de Privacidad
+                </Link>
+              </span>
             </label>
             {error && (
               <span style={{ fontSize: 10.5, color: "var(--cc-danger)", fontWeight: 600 }}>{error}</span>

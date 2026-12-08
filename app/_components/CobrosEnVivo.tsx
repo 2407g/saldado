@@ -92,9 +92,6 @@ export default function CobrosEnVivo() {
 
   if (cobros.length === 0) return null;
 
-  // Duplicamos la lista EXACTAMENTE x2 → el marquee a -50% hace loop perfecto.
-  const track = [...cobros, ...cobros];
-
   return (
     <section className="section" id="cobros-reales" style={{ paddingBottom: "clamp(32px, 5vw, 56px)" }}>
       <div className="section-head">
@@ -109,12 +106,17 @@ export default function CobrosEnVivo() {
         </p>
       </div>
 
-      <div className="marquee" aria-label="Carrusel de cobros CoDi en vivo">
-        <div className="marquee-track">
-          {track.map((c, i) => (
-            <CobroCard key={`${c.id}-${i}`} c={c} />
-          ))}
-        </div>
+      <div
+        aria-label="Lista de cobros CoDi en vivo"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fill, minmax(228px, 1fr))",
+          gap: 16,
+        }}
+      >
+        {cobros.map((c) => (
+          <CobroCard key={c.id} c={c} />
+        ))}
       </div>
     </section>
   );

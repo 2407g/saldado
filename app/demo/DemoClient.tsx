@@ -37,7 +37,7 @@ import ExpedientePanel from "./_components/ExpedientePanel";
 import CentralCobroPanel from "./_components/CentralCobroPanel";
 import PilotoModal from "./_components/PilotoModal";
 import PipelineView from "./_components/PipelineView";
-import VozLogsView from "./_components/VozLogsView";
+import VozLogsView, { isFailedMessageLog } from "./_components/VozLogsView";
 import CobrosCodiView from "./_components/CobrosCodiView";
 import CfdiView from "./_components/CfdiView";
 
@@ -170,10 +170,46 @@ export default function DemoClient({
     loading: false,
   });
 
-  // Simulador Chat IA (web)
+  // Simulador Chat IA (web) — persistido por cuenta en sessionStorage
   const [chatInput, setChatInput] = useState("");
-  const [chatHistory, setChatHistory] = useState<ChatItem[]>([]);
+  const [chatByCuenta, setChatByCuenta] = useState<Record<string, ChatItem[]>>({});
   const [chatLoading, setChatLoading] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem("saldado_chat_v1");
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, ChatItem[]>;
+        if (parsed && typeof parsed === "object") setChatByCuenta(parsed);
+      }
+    } catch {
+      /* sessionStorage bloqueado */
+    }
+  }, []);
+
+  const appendChat = useCallback((cuentaId: string, item: ChatItem) => {
+    setChatByCuenta((prev) => {
+      const next = { ...prev, [cuentaId]: [...(prev[cuentaId] ?? []), item] };
+      try {
+        window.sessionStorage.setItem("saldado_chat_v1", JSON.stringify(next));
+      } catch {
+        /* cuota excedida o bloqueado */
+      }
+      return next;
+    });
+  }, []);
+
+  const chatHistory = useMemo(
+    () => (activeId ? chatByCuenta[activeId] ?? [] : []),
+    [chatByCuenta, activeId],
+  );
+
+  const twilioDegraded = useMemo(() => {
+    const lastProactivo = logs.find(
+      (l) => l.accion === "mensaje.proactivo" || l.accion === "twilio.mensaje",
+    );
+    return Boolean(lastProactivo && isFailedMessageLog(lastProactivo));
+  }, [logs]);
 
   // Voz IA (Vapi)
   const [vapiPhone, setVapiPhone] = useState("");
@@ -268,11 +304,10 @@ export default function DemoClient({
     }
   }, []);
 
-  // Al cambiar la cuenta seleccionada, reinicia formulario temporal y carga su expediente.
+  // Al cambiar la cuenta seleccionada, reinicia formulario temporal (conservando su historial de chat).
   useEffect(() => {
     setError(null);
     setCobroActivo(null);
-    setChatHistory([]);
     setMontoElegidoCentavos(null);
     setWaState({ loading: false });
     setVapiResult({ phase: "idle" });
@@ -714,9 +749,10 @@ export default function DemoClient({
     const msg = (textoOverride ?? chatInput).trim();
     if (!msg) return;
 
+    const targetCuentaId = activeCuenta.id;
     setChatLoading(true);
     setError(null);
-    setChatHistory((prev) => [...prev, { role: "user", text: msg }]);
+    appendChat(targetCuentaId, { role: "user", text: msg });
     if (!textoOverride) setChatInput("");
 
     try {
@@ -730,7 +766,7 @@ export default function DemoClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          cuentaId: activeCuenta.id,
+          cuentaId: targetCuentaId,
           mensaje: msg,
           metodo,
           ...(metodo === "pn" ? { payerPhone: cleanPhone } : {}),
@@ -741,29 +777,26 @@ export default function DemoClient({
       const data = await res.json();
       if (!res.ok) throw new Error(data?.detail ?? data?.error ?? "Error en Cerebro de Cobranza");
 
-      setChatHistory((prev) => [
-        ...prev,
-        {
-          role: "bot",
-          text: data.mensajeAgente ?? data.resultado?.resumen ?? "Propuesta procesada.",
-          badge: `${data.resultado?.politica ?? "ia"} · ${data.motor}`,
-        },
-      ]);
+      appendChat(targetCuentaId, {
+        role: "bot",
+        text: data.mensajeAgente ?? data.resultado?.resumen ?? "Propuesta procesada.",
+        badge: `${data.resultado?.politica ?? "ia"} · ${data.motor}`,
+      });
 
       if (data.cobro) {
         await renderCobroVisual({ ...data.cobro, smsEnviado: Boolean(data.smsEnviado) }, data.cobro.montoCentavos);
         setCuentas((prev) =>
-          prev.map((c) => (c.id === activeCuenta.id ? { ...c, estatus: "en_cobro" } : c)),
+          prev.map((c) => (c.id === targetCuentaId ? { ...c, estatus: "en_cobro" } : c)),
         );
-        void cargarDetalle(activeCuenta.id);
+        void cargarDetalle(targetCuentaId);
       } else if (data.seguimiento) {
-        void cargarDetalle(activeCuenta.id);
+        void cargarDetalle(targetCuentaId);
       }
     } catch (e) {
-      setChatHistory((prev) => [
-        ...prev,
-        { role: "bot", text: `Error: ${e instanceof Error ? e.message : "no se pudo negociar"}` },
-      ]);
+      appendChat(targetCuentaId, {
+        role: "bot",
+        text: `Error: ${e instanceof Error ? e.message : "no se pudo negociar"}`,
+      });
     } finally {
       setChatLoading(false);
     }
@@ -831,6 +864,10 @@ export default function DemoClient({
   function handleSelectNav(nav: NavId) {
     setActiveNav(nav);
     setActiveView(nav);
+    if (nav === "cobranza") {
+      setStatusFilter("todos");
+      setSearchQuery("");
+    }
   }
 
   function abrirCuentaDesdeVista(cuentaId: string) {
@@ -851,6 +888,7 @@ export default function DemoClient({
           onSelectView={handleSelectView}
           onOpenPiloto={() => setShowPilotoModal(true)}
           channels={channels}
+          twilioDegraded={twilioDegraded}
         />
 
         <main

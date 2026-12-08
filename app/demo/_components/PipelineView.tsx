@@ -55,6 +55,9 @@ export default function PipelineView({
       0,
     );
 
+  const totalAbonadoParciales = parciales.reduce((acc, c) => acc + Number(c.pagado_centavos ?? 0), 0);
+  const totalSaldadoCol = sumSaldo(pagadas, true);
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div className="cc-section-card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
@@ -63,7 +66,7 @@ export default function PipelineView({
           <h2 style={{ margin: "2px 0 0", fontSize: 18 }}>Embudo de recuperación ({cuentas.length} cuentas)</h2>
         </div>
         <span className="hint" style={{ fontSize: 12, margin: 0 }}>
-          Haz clic en cualquier cuenta para abrir su expediente y generar cobro CoDi.
+          Recuperado total: <strong style={{ color: "var(--cc-ok)" }}>{mxn(totalSaldadoCol + totalAbonadoParciales)}</strong> ({mxn(totalSaldadoCol)} saldadas + {mxn(totalAbonadoParciales)} en abonos) · Clic en una tarjeta para operar.
         </span>
       </div>
 
@@ -80,6 +83,11 @@ export default function PipelineView({
                 </div>
                 <div className="tabular" style={{ fontSize: 13, fontWeight: 700, color: isPaidCol ? "var(--cc-ok)" : "var(--cc-gold)", marginTop: 4 }}>
                   {mxn(totalCentavos)} MXN
+                  {col.id === "parciales" && totalAbonadoParciales > 0 && (
+                    <span style={{ fontSize: 11, fontWeight: 500, color: "var(--cc-ok)", marginLeft: 6 }}>
+                      ({mxn(totalAbonadoParciales)} abonado)
+                    </span>
+                  )}
                 </div>
               </div>
 

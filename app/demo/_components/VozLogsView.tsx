@@ -2,13 +2,18 @@
 
 /**
  * Vista "Voz IA Logs": bitácora en tiempo real sobre `logs_auditoria` con filtros por canal,
- * conteos reales y detalles sanitizados sin teléfonos expuestos.
+ * conteo exacto de envíos vs fallidos (límite Twilio), detalles sanitizados y feedback visual.
  */
 import { useMemo, useState } from "react";
 import { RefreshIcon } from "@/components/Icons";
 import type { AuditLogItem } from "./types";
 
 type LogFilter = "todos" | "voz" | "mensajeria" | "ia" | "codi_cfdi" | "sistema";
+
+export function isFailedMessageLog(item: Pick<AuditLogItem, "accion" | "detalle">): boolean {
+  if (item.accion !== "mensaje.proactivo") return false;
+  return /(canal=ninguno|exceeded|limit|fallo|error)/i.test(item.detalle ?? "");
+}
 
 const ETIQUETAS: Record<string, { canal: string; cat: Exclude<LogFilter, "todos">; desc: string }> = {
   "vapi.llamada": { canal: "VOZ VAPI", cat: "voz", desc: "Llamada Voz IA iniciada" },
@@ -29,11 +34,24 @@ const ETIQUETAS: Record<string, { canal: string; cat: Exclude<LogFilter, "todos"
   "mcp.tool_call": { canal: "MCP", cat: "sistema", desc: "Herramienta invocada por agente MCP" },
   "politica.actualizada": { canal: "POLÍTICA", cat: "sistema", desc: "Política de cobranza actualizada" },
   "seguimiento.programado": { canal: "CITA", cat: "sistema", desc: "Seguimiento reagendado" },
+  "seguimiento.completado": { canal: "CITA", cat: "sistema", desc: "Seguimiento ejecutado" },
+  "seguimiento.cancelado": { canal: "CITA", cat: "sistema", desc: "Seguimiento cancelado" },
   "cartera.sincronizada": { canal: "CARTERA", cat: "sistema", desc: "Sincronización de cartera" },
+  "cartera.vinculo": { canal: "CARTERA", cat: "sistema", desc: "Vínculo de cartera CRM/ERP" },
+  "cartera.webhook": { canal: "CARTERA", cat: "sistema", desc: "Cartera recibida por webhook" },
+  "integracion.conectada": { canal: "CONECTOR", cat: "sistema", desc: "Integración conectada y cifrada" },
+  "integracion.desconectada": { canal: "CONECTOR", cat: "sistema", desc: "Integración desconectada" },
+  "integracion.push_estatus": { canal: "CONECTOR", cat: "sistema", desc: "Estatus sincronizado a CRM/ERP" },
+  "cuenta.creada": { canal: "AGENDA", cat: "sistema", desc: "Cuenta registrada en agenda" },
+  "cuenta.demo_creada": { canal: "AGENDA", cat: "sistema", desc: "Cuenta demo $1.00 creada" },
 };
 
-function describe(accion: string) {
-  return ETIQUETAS[accion] ?? { canal: "EVENTO", cat: "sistema" as const, desc: accion };
+function describe(item: AuditLogItem) {
+  if (isFailedMessageLog(item)) {
+    return { canal: "WA / SMS", cat: "mensajeria" as const, desc: "Envío WA / SMS fallido", failed: true };
+  }
+  const base = ETIQUETAS[item.accion] ?? { canal: "EVENTO", cat: "sistema" as const, desc: item.accion };
+  return { ...base, failed: false };
 }
 
 export default function VozLogsView({
@@ -46,25 +64,38 @@ export default function VozLogsView({
   onRefresh: () => void;
 }) {
   const [filter, setFilter] = useState<LogFilter>("todos");
+  const [refreshedAt, setRefreshedAt] = useState(false);
 
   const stats = useMemo(() => {
     let llamadas = 0;
     let cobrosVoz = 0;
-    let mensajes = 0;
+    let mensajesOk = 0;
+    let mensajesFallidos = 0;
     let cfdis = 0;
     for (const l of logs) {
       if (l.accion === "vapi.llamada" || l.accion === "vapi.reporte") llamadas += 1;
       if (l.accion === "vapi.tool_cobro") cobrosVoz += 1;
-      if (l.accion === "twilio.mensaje" || l.accion === "mensaje.proactivo") mensajes += 1;
+      if (l.accion === "twilio.mensaje") {
+        mensajesOk += 1;
+      } else if (l.accion === "mensaje.proactivo") {
+        if (isFailedMessageLog(l)) mensajesFallidos += 1;
+        else mensajesOk += 1;
+      }
       if (l.accion === "cfdi.timbrado") cfdis += 1;
     }
-    return { llamadas, cobrosVoz, mensajes, cfdis };
+    return { llamadas, cobrosVoz, mensajesOk, mensajesFallidos, cfdis };
   }, [logs]);
 
   const filtered = useMemo(() => {
     if (filter === "todos") return logs;
-    return logs.filter((l) => describe(l.accion).cat === filter);
+    return logs.filter((l) => describe(l).cat === filter);
   }, [logs, filter]);
+
+  function handleRefresh() {
+    onRefresh();
+    setRefreshedAt(true);
+    setTimeout(() => setRefreshedAt(false), 2200);
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -78,8 +109,13 @@ export default function VozLogsView({
           <div className="cc-kpi-num" style={{ color: "var(--cc-gold)" }}>{stats.cobrosVoz}</div>
         </div>
         <div className="cc-panel cc-kpi-box">
-          <div className="cc-kpi-label">Mensajes WA / SMS</div>
-          <div className="cc-kpi-num">{stats.mensajes}</div>
+          <div className="cc-kpi-label">WA / SMS enviados</div>
+          <div className="cc-kpi-num">{stats.mensajesOk}</div>
+          {stats.mensajesFallidos > 0 && (
+            <div className="cc-kpi-sub" style={{ color: "var(--cc-danger)" }}>
+              {stats.mensajesFallidos} fallido{stats.mensajesFallidos === 1 ? "" : "s"} (límite Twilio)
+            </div>
+          )}
         </div>
         <div className="cc-panel cc-kpi-box">
           <div className="cc-kpi-label">CFDIs Timbrados</div>
@@ -115,9 +151,9 @@ export default function VozLogsView({
               </button>
             ))}
 
-            <button type="button" className="btn btn-secondary btn-sm" disabled={loading} onClick={onRefresh}>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={loading} onClick={handleRefresh}>
               <RefreshIcon size={12} />
-              {loading ? "Cargando…" : "Actualizar"}
+              {loading ? "Cargando…" : refreshedAt ? "Actualizado ✓" : "Actualizar"}
             </button>
           </div>
         </div>
@@ -141,7 +177,7 @@ export default function VozLogsView({
                 </tr>
               ) : (
                 filtered.map((item) => {
-                  const info = describe(item.accion);
+                  const info = describe(item);
                   return (
                     <tr key={item.id}>
                       <td className="tabular" style={{ whiteSpace: "nowrap", fontFamily: "var(--font-mono)", fontSize: 11.5 }}>
@@ -156,9 +192,18 @@ export default function VozLogsView({
                           : "—"}
                       </td>
                       <td>
-                        <span className="pill">{info.canal}</span>
+                        <span className="pill" style={{ whiteSpace: "nowrap" }}>{info.canal}</span>
                       </td>
-                      <td style={{ fontWeight: 600 }}>{info.desc}</td>
+                      <td style={{ fontWeight: 600 }}>
+                        {info.failed ? (
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--cc-danger)" }}>
+                            {info.desc}
+                            <span className="badge badge-vencida" style={{ fontSize: 9 }}>Fallido</span>
+                          </span>
+                        ) : (
+                          info.desc
+                        )}
+                      </td>
                       <td style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--cc-muted)" }}>
                         {item.detalle ?? "—"}
                       </td>

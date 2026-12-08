@@ -14,16 +14,30 @@ export function maskPhone(raw?: string | null): string | null {
 }
 
 /**
- * Reemplaza teléfonos mexicanos o internacionales dentro de textos libres (ej. logs_auditoria.detalle)
- * por la versión enmascarada `••• ••• XXXX`.
+ * Reemplaza teléfonos y SIDs de Twilio dentro de textos libres (ej. logs_auditoria.detalle)
+ * para nunca exponer PII ni identificadores de cuenta en la demo pública.
  */
 export function sanitizePhoneText(text?: string | null): string | null {
   if (!text) return null;
-  return text.replace(/(?:\+?\d[\d\s-]{8,15}\d)/g, (match) => {
-    const digits = match.replace(/\D/g, "");
-    if (digits.length < 10) return match;
-    return `••• ••• ${digits.slice(-4)}`;
-  });
+  return text
+    .replace(/\b(?:AC|SM|MM|CA|MG|VA)[a-f0-9]{10,}\b/gi, "[SID-OCULTO]")
+    .replace(/\bsid=[A-Za-z0-9_-]{6,}/gi, "sid=[oculto]")
+    .replace(/(?:\+?\d[\d\s-]{8,15}\d)/g, (match) => {
+      const digits = match.replace(/\D/g, "");
+      if (digits.length < 10) return match;
+      return `••• ••• ${digits.slice(-4)}`;
+    });
+}
+
+/**
+ * Enmascara secretos o API keys para confirmaciones de demo pública (`sld_mcp_••••••••a1b2`).
+ */
+export function maskSecret(raw: string, prefixLen = 8, suffixLen = 4): string {
+  const clean = raw.trim();
+  if (clean.length <= prefixLen + suffixLen) {
+    return "••••••••";
+  }
+  return `${clean.slice(0, prefixLen)}••••••••${clean.slice(-suffixLen)}`;
 }
 
 /**

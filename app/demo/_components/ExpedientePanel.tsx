@@ -5,7 +5,7 @@
  * 1. Tarjeta superior "Flujo de Cobranza: Etapa Actual" (stepper horizontal 5 pasos).
  * 2. Tarjeta "Expediente de Cobranza" (resumen, citas, plan de pagos, monto activo, comprobantes).
  */
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { CalendarIcon, CheckIcon, RefreshIcon } from "@/components/Icons";
 import {
   mxn,
@@ -79,6 +79,8 @@ export default function ExpedientePanel({
   vapiPhase: "idle" | "dialing" | "in_call" | "cobro_enviado" | "dry_run" | "error";
   chatHistory: ChatItem[];
 }) {
+  const [refreshedAt, setRefreshedAt] = useState(false);
+
   if (!activeCuenta) {
     return (
       <div className="cc-section-card">
@@ -180,11 +182,16 @@ export default function ExpedientePanel({
             <button
               className="btn btn-secondary btn-sm"
               type="button"
-              onClick={() => cargarDetalle(activeCuenta.id)}
+              disabled={detalleLoading}
+              onClick={() => {
+                cargarDetalle(activeCuenta.id);
+                setRefreshedAt(true);
+                setTimeout(() => setRefreshedAt(false), 2200);
+              }}
               title="Actualizar expediente"
             >
               <RefreshIcon size={13} />
-              Actualizar
+              {detalleLoading ? "Cargando…" : refreshedAt ? "Actualizado ✓" : "Actualizar"}
             </button>
           </div>
         </div>

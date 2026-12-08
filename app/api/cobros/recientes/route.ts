@@ -49,7 +49,7 @@ export async function GET() {
     );
     const cobrosConCfdi = new Set((facturas ?? []).map((f) => String(f.cobro_id)));
 
-    const dto: CobroRecienteDTO[] = lista.map((c) => {
+    const dtoAll: CobroRecienteDTO[] = lista.map((c) => {
       const info = nombrePorCuenta.get(String(c.cuenta_id));
       return {
         id: String(c.id),
@@ -63,6 +63,17 @@ export async function GET() {
         creadoEl: String(c.creado_el),
         tieneCfdi: cobrosConCfdi.has(String(c.id)),
       };
+    });
+
+    // Deduplicar pendientes: conservar todos los pagados + máx. 1 pendiente más reciente por cuenta.
+    const seenPendingCuenta = new Set<string>();
+    const cuentaByCobroId = new Map(lista.map((c) => [String(c.id), String(c.cuenta_id)]));
+    const dto = dtoAll.filter((c) => {
+      if (c.pagado) return true;
+      const cid = cuentaByCobroId.get(c.id) ?? c.id;
+      if (seenPendingCuenta.has(cid)) return false;
+      seenPendingCuenta.add(cid);
+      return true;
     });
 
     // Pagados primero (lucen "verde" con CFDI); dentro de cada grupo, los más recientes.

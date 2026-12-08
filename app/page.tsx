@@ -283,9 +283,14 @@ export default function Home() {
 
       <footer className="landing-footer">
         <div>SALDADO · COBRANZA AUTÓNOMA · HACKATÓN MÉXICO 2026</div>
-        <div>
-          Cobro CoDi directo a la cuenta del propio negocio vía pey. Sin agregación de terceros, sin
-          cripto. CFDI 4.0 vía Facturapi.
+        <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
+          <span>
+            Cobro CoDi directo a la cuenta del propio negocio vía pey. Sin agregación de terceros, sin
+            cripto. CFDI 4.0 vía Facturapi.
+          </span>
+          <Link href="/privacidad" style={{ color: "var(--gold)", textDecoration: "underline" }}>
+            Aviso de Privacidad
+          </Link>
         </div>
       </footer>
     </main>

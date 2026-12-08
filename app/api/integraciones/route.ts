@@ -13,6 +13,7 @@ import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { resolvePublicOrigin } from "@/lib/cobros";
 import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
 import { INTEGRACIONES_CATALOGO, type ProviderId } from "@/lib/integraciones/catalogo";
+import { maskSecret } from "@/lib/privacy";
 import {
   desconectarConexion,
   guardarConexion,
@@ -165,8 +166,8 @@ export async function POST(req: NextRequest) {
       provider: "webhook",
       connected: true,
       webhookUrl: `${origin}/api/cartera/webhook`,
-      secret,
-      nota: "Guarda este secreto HMAC ahora; no volverá a mostrarse en texto plano.",
+      secretMasked: maskSecret(secret, 6, 4),
+      nota: "Secreto HMAC rotado y cifrado con AES-256-GCM. No se expone en texto plano en la demo pública.",
     });
   }
 
@@ -184,10 +185,10 @@ export async function POST(req: NextRequest) {
     mcpServers: {
       saldado: {
         command: "npx",
-        args: ["tsx", "C:/Users/pc/Desktop/hacketon/saldado/packages/saldado-mcp/src/index.ts"],
+        args: ["-y", "tsx", "packages/saldado-mcp/src/index.ts"],
         env: {
           SALDADO_API_URL: origin,
-          SALDADO_MCP_API_KEY: apiKey,
+          SALDADO_MCP_API_KEY: "<TU_API_KEY_MCP>",
         },
       },
     },
@@ -198,9 +199,9 @@ export async function POST(req: NextRequest) {
     provider: "mcp",
     connected: true,
     mcpUrl: `${origin}/api/mcp`,
-    apiKey,
+    apiKeyMasked: maskSecret(apiKey, 10, 4),
     claudeDesktopConfig,
-    nota: "Guarda esta API key MCP ahora; no volverá a mostrarse en texto plano.",
+    nota: "API key MCP rotada y cifrada con AES-256-GCM. No se expone en texto plano en la demo pública.",
   });
 }
 
