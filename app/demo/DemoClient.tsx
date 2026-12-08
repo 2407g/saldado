@@ -1,12 +1,11 @@
 "use client";
 
 /**
- * Tablero operativo de Saldado (/demo) — ORQUESTADOR.
+ * Tablero operativo de Saldado (/demo) — ORQUESTADOR MINIMALISTA EN 2 COLUMNAS.
  *
- * Mantiene todo el estado global de la pantalla, los handlers de API y la
- * suscripción ÚNICA de Supabase Realtime ("cuentas-demo"). La presentación se
- * divide en subcomponentes de `_components/` que reciben datos y callbacks por
- * props (sin abrir canales WebSocket adicionales).
+ * Mantiene el estado global de la sesión, las llamadas reales a las APIs
+ * (Pey CoDi, Facturapi CFDI 4.0, Claude, Vapi, Twilio, Integraciones, Cron)
+ * y la suscripción ÚNICA de Supabase Realtime ("cuentas-demo").
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import QRCode from "qrcode";
@@ -29,13 +28,15 @@ import {
 } from "./_components/types";
 import CommandSidebar, { type NavId } from "./_components/CommandSidebar";
 import CommandTopbar, { type TopView } from "./_components/CommandTopbar";
-import KpiIntelligenceStrip from "./_components/KpiIntelligenceStrip";
+import SessionStatusBar from "./_components/SessionStatusBar";
+import KpiSummaryRow from "./_components/KpiSummaryRow";
 import PoliticaCronStrip from "./_components/PoliticaCronStrip";
 import IntegracionesPanel from "./_components/IntegracionesPanel";
 import AgendaDeudores, { type AgendaFilter } from "./_components/AgendaDeudores";
-import ExpedientePanel from "./_components/ExpedientePanel";
-import CentralCobroPanel from "./_components/CentralCobroPanel";
+import FlujoCobroPanel from "./_components/FlujoCobroPanel";
 import PilotoModal from "./_components/PilotoModal";
+import QrCodiModal from "./_components/QrCodiModal";
+import CfdiVerifyModal, { type VerifyModalTarget } from "./_components/CfdiVerifyModal";
 import PipelineView from "./_components/PipelineView";
 import VozLogsView, { isFailedMessageLog } from "./_components/VozLogsView";
 import CobrosCodiView from "./_components/CobrosCodiView";
@@ -44,6 +45,7 @@ import CfdiView from "./_components/CfdiView";
 export type { Cuenta, ChannelStatus } from "./_components/types";
 
 const THEME_STORAGE_KEY = "saldado_theme";
+const CHAT_STORAGE_KEY = "saldado_chat_v1";
 
 export default function DemoClient({
   initialCuentas,
@@ -70,20 +72,37 @@ export default function DemoClient({
   const [facturasVista, setFacturasVista] = useState<FacturaVistaItem[]>(initialVistas.facturas);
   const [vistasLoading, setVistasLoading] = useState(false);
 
-  // Command Center: tema Oscuro / Claro, navegación y modal de prueba rápida
+  // Navegación, tema y modales
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [activeView, setActiveView] = useState<TopView>("cobranza");
   const [activeNav, setActiveNav] = useState<NavId>("cobranza");
   const [showPilotoModal, setShowPilotoModal] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [verifyTarget, setVerifyTarget] = useState<VerifyModalTarget | null>(null);
+  const [resetSignal, setResetSignal] = useState(0);
+
+  // Filtros de Deudores + descuentos de pronto pago aplicados por cuenta
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<AgendaFilter>("todos");
+  const [descuentoPctByCuenta, setDescuentoPctByCuenta] = useState<Record<string, number>>(() => {
+    const initial: Record<string, number> = {};
+    // Si una cuenta tiene un cobro pendiente exactamente al 95% (ej. Refaccionaria Norte $1.90 sobre $2.00),
+    // sincroniza el descuento del 5% en Agenda, Expediente, KPIs y CoDi.
+    for (const cta of initialCuentas) {
+      if (cta.estatus === "pagada") continue;
+      const saldoRaw = Math.max(0, Number(cta.monto_centavos) - Number(cta.pagado_centavos ?? 0));
+      const pending = initialVistas.cobros.find((cb) => cb.cuenta_id === cta.id && cb.estatus !== "pagado");
+      if (pending && saldoRaw > 0 && pending.monto_centavos === Math.round(saldoRaw * 0.95)) {
+        initial[cta.id] = 0.05;
+      }
+    }
+    return initial;
+  });
 
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-      if (saved === "light" || saved === "dark") {
-        setTheme(saved);
-      }
+      if (saved === "light" || saved === "dark") setTheme(saved);
     } catch {
       /* almacenamiento bloqueado */
     }
@@ -101,7 +120,7 @@ export default function DemoClient({
     });
   }, []);
 
-  // Política configurable + motor autónomo (abierto por defecto en su pestaña)
+  // Política configurable + cron autónomo
   const [showPoliticaPanel, setShowPoliticaPanel] = useState(true);
   const [politica, setPolitica] = useState<PoliticaCobranza>(initialPolitica);
   const [politicaForm, setPoliticaForm] = useState({
@@ -118,7 +137,7 @@ export default function DemoClient({
     loading: false,
   });
 
-  // Agendar llamada / seguimiento en expediente
+  // Agendar seguimiento
   const [showAgendarForm, setShowAgendarForm] = useState(false);
   const [agendarForm, setAgendarForm] = useState({
     dias: "15",
@@ -129,31 +148,25 @@ export default function DemoClient({
     loading: false,
   });
 
-  // Expediente completo de la cuenta seleccionada (saldo + calendario + abonos/CFDIs)
+  // Expediente de la cuenta seleccionada
   const [detalle, setDetalle] = useState<DetalleResponse | null>(null);
   const [detalleLoading, setDetalleLoading] = useState(false);
-  const [verificadoMap, setVerificadoMap] = useState<Record<string, boolean>>({});
 
-  // Panel derecho: monto elegido (cuota o saldo total). El panel ya no usa pestañas;
-  // setRightTab se conserva como no-op histórico para llamadas existentes.
-  const [, setRightTab] = useState<"cobro" | "voz" | "ia">("cobro");
-  const [metodo, setMetodo] = useState<"qr" | "pn" | "enlace">("qr");
+  // Cobro CoDi y formularios
   const [montoElegidoCentavos, setMontoElegidoCentavos] = useState<number | null>(null);
   const [payerPhone, setPayerPhone] = useState("");
   const [usarRfc, setUsarRfc] = useState(false);
   const [rfc, setRfc] = useState({ tax_id: "", legal_name: "", tax_system: "612", zip: "" });
-
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loadingCobro, setLoadingCobro] = useState(false);
+  const [cobroError, setCobroError] = useState<string | null>(null);
   const [cobroActivo, setCobroActivo] = useState<CobroActivo | null>(null);
-  const [copiedLink, setCopiedLink] = useState(false);
 
-  // Recordatorio WhatsApp/SMS en 1 clic
+  // WhatsApp / SMS
   const [waState, setWaState] = useState<{ loading: boolean; ok?: string; err?: string }>({
     loading: false,
   });
 
-  // Agenda: alta manual de deudores + Sheet + Demo rápida
+  // Alta manual / Sheet
   const [showAgendaForm, setShowAgendaForm] = useState(false);
   const [agendaForm, setAgendaForm] = useState({
     clienteNombre: "",
@@ -162,7 +175,6 @@ export default function DemoClient({
     montoPesos: "1.00",
   });
   const [agendaStatus, setAgendaStatus] = useState<{ loading: boolean; err?: string }>({ loading: false });
-
   const [creatingDemo, setCreatingDemo] = useState(false);
   const [showSheetBox, setShowSheetBox] = useState(false);
   const [sheetUrl, setSheetUrl] = useState("");
@@ -170,20 +182,20 @@ export default function DemoClient({
     loading: false,
   });
 
-  // Simulador Chat IA (web) — persistido por cuenta en sessionStorage
+  // Simulador Chat IA persistente por cuenta en sessionStorage
   const [chatInput, setChatInput] = useState("");
   const [chatByCuenta, setChatByCuenta] = useState<Record<string, ChatItem[]>>({});
   const [chatLoading, setChatLoading] = useState(false);
 
   useEffect(() => {
     try {
-      const raw = window.sessionStorage.getItem("saldado_chat_v1");
+      const raw = window.sessionStorage.getItem(CHAT_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Record<string, ChatItem[]>;
         if (parsed && typeof parsed === "object") setChatByCuenta(parsed);
       }
     } catch {
-      /* sessionStorage bloqueado */
+      /* bloqueado */
     }
   }, []);
 
@@ -191,9 +203,9 @@ export default function DemoClient({
     setChatByCuenta((prev) => {
       const next = { ...prev, [cuentaId]: [...(prev[cuentaId] ?? []), item] };
       try {
-        window.sessionStorage.setItem("saldado_chat_v1", JSON.stringify(next));
+        window.sessionStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(next));
       } catch {
-        /* cuota excedida o bloqueado */
+        /* bloqueado */
       }
       return next;
     });
@@ -204,16 +216,8 @@ export default function DemoClient({
     [chatByCuenta, activeId],
   );
 
-  const twilioDegraded = useMemo(() => {
-    const lastProactivo = logs.find(
-      (l) => l.accion === "mensaje.proactivo" || l.accion === "twilio.mensaje",
-    );
-    return Boolean(lastProactivo && isFailedMessageLog(lastProactivo));
-  }, [logs]);
-
   // Voz IA (Vapi)
   const [vapiPhone, setVapiPhone] = useState("");
-  const [showPhoneEdit, setShowPhoneEdit] = useState(false);
   const [vapiResult, setVapiResult] = useState<{
     phase: "idle" | "dialing" | "in_call" | "cobro_enviado" | "dry_run" | "error";
     callId?: string | null;
@@ -230,13 +234,23 @@ export default function DemoClient({
     };
   }>({ phase: "idle" });
 
+  const twilioDegraded = useMemo(() => {
+    const lastTwilio = logs.find(
+      (l) => l.accion === "mensaje.proactivo" || l.accion === "twilio.mensaje",
+    );
+    return Boolean(lastTwilio && isFailedMessageLog(lastTwilio));
+  }, [logs]);
+
   const activeCuenta = useMemo(
     () => cuentas.find((c) => c.id === activeId) ?? null,
     [cuentas, activeId],
   );
 
+  const activeProntoPagoPct = activeId ? descuentoPctByCuenta[activeId] ?? 0 : 0;
+
   const saldoCuentaActiva = useMemo(() => {
     if (!activeCuenta) return 0;
+    if (activeCuenta.estatus === "pagada") return 0;
     if (detalle && detalle.ok) return detalle.saldoCentavos;
     return Math.max(0, Number(activeCuenta.monto_centavos) - Number(activeCuenta.pagado_centavos ?? 0));
   }, [activeCuenta, detalle]);
@@ -249,28 +263,50 @@ export default function DemoClient({
     if (detalle?.siguienteCuota) {
       return Math.min(saldoCuentaActiva, detalle.siguienteCuota.pendienteCentavos);
     }
+    if (activeProntoPagoPct > 0) {
+      return Math.max(1, Math.round(saldoCuentaActiva * (1 - activeProntoPagoPct)));
+    }
     return saldoCuentaActiva;
-  }, [saldoCuentaActiva, montoElegidoCentavos, detalle]);
+  }, [saldoCuentaActiva, montoElegidoCentavos, detalle, activeProntoPagoPct]);
 
+  // 3 KPIs consistentes al centavo
   const kpis = useMemo(() => {
-    const porCobrarCentavos = cuentas
-      .filter((c) => c.estatus === "vencida" || c.estatus === "en_cobro")
-      .reduce((acc, c) => acc + Math.max(0, Number(c.monto_centavos) - Number(c.pagado_centavos ?? 0)), 0);
-    const pagadas = cuentas.filter((c) => c.estatus === "pagada");
-    const recuperadoCentavos = cuentas.reduce(
-      (acc, c) => acc + (c.estatus === "pagada" ? Number(c.monto_centavos) : Number(c.pagado_centavos ?? 0)),
-      0,
-    );
-    const ahorroRealCentavos = Math.round(recuperadoCentavos * TARJETA_FEE_RATE);
-    const ahorroProyectadoCentavos = Math.round(porCobrarCentavos * TARJETA_FEE_RATE);
+    let porCobrarCentavos = 0;
+    let cuentasConSaldoCount = 0;
+    let recuperadoCentavos = 0;
+    let pagadasCount = 0;
+    let parcialesCount = 0;
+
+    for (const c of cuentas) {
+      const abonado = Number(c.pagado_centavos ?? 0);
+      if (c.estatus === "pagada") {
+        pagadasCount += 1;
+        recuperadoCentavos += Number(c.monto_centavos);
+      } else {
+        if (abonado > 0) {
+          parcialesCount += 1;
+          recuperadoCentavos += abonado;
+        }
+        const rawSaldo = Math.max(0, Number(c.monto_centavos) - abonado);
+        const disc = descuentoPctByCuenta[c.id] ?? 0;
+        const saldoEfectivo = disc > 0 ? Math.max(1, Math.round(rawSaldo * (1 - disc))) : rawSaldo;
+        if (saldoEfectivo > 0) {
+          porCobrarCentavos += saldoEfectivo;
+          cuentasConSaldoCount += 1;
+        }
+      }
+    }
+
+    const ahorroCodiCentavos = Math.round(recuperadoCentavos * TARJETA_FEE_RATE);
     return {
       porCobrarCentavos,
+      cuentasConSaldoCount,
       recuperadoCentavos,
-      pagadasCount: pagadas.length,
-      ahorroRealCentavos,
-      ahorroProyectadoCentavos,
+      pagadasCount,
+      parcialesCount,
+      ahorroCodiCentavos,
     };
-  }, [cuentas]);
+  }, [cuentas, descuentoPctByCuenta]);
 
   const recargarVistas = useCallback(async () => {
     setVistasLoading(true);
@@ -304,14 +340,12 @@ export default function DemoClient({
     }
   }, []);
 
-  // Al cambiar la cuenta seleccionada, reinicia formulario temporal (conservando su historial de chat).
   useEffect(() => {
-    setError(null);
+    setCobroError(null);
     setCobroActivo(null);
     setMontoElegidoCentavos(null);
     setWaState({ loading: false });
     setVapiResult({ phase: "idle" });
-    setVerificadoMap({});
     if (!activeId) {
       setDetalle(null);
       return;
@@ -322,7 +356,7 @@ export default function DemoClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
 
-  // Supabase Realtime: actualiza cuentas, cobros, facturas y bitácora en un único canal.
+  // Canal ÚNICO de Supabase Realtime
   useEffect(() => {
     if (!configured) return;
     const sb = supabaseBrowser();
@@ -420,6 +454,7 @@ export default function DemoClient({
         { event: "UPDATE", schema: "public", table: "cobros" },
         () => {
           void recargarVistas();
+          if (activeId) void cargarDetalle(activeId);
         },
       )
       .on(
@@ -428,6 +463,7 @@ export default function DemoClient({
         () => {
           setFacturasCount((n) => n + 1);
           void recargarVistas();
+          if (activeId) void cargarDetalle(activeId);
         },
       )
       .on(
@@ -441,6 +477,7 @@ export default function DemoClient({
             meta?: Record<string, unknown> | null;
             creado_el: string;
           };
+          if (String(row.accion) === "integracion.desconectada") return;
           const cleanLog: AuditLogItem = {
             id: String(row.id),
             accion: String(row.accion),
@@ -457,10 +494,35 @@ export default function DemoClient({
     };
   }, [configured, activeId, cargarDetalle, recargarVistas]);
 
+  function reiniciarDemo() {
+    try {
+      window.sessionStorage.removeItem(CHAT_STORAGE_KEY);
+      window.sessionStorage.removeItem("saldado_session_creds_v1");
+    } catch {
+      /* bloqueado */
+    }
+    setChatByCuenta({});
+    setChatInput("");
+    setSearchQuery("");
+    setStatusFilter("todos");
+    setCobroActivo(null);
+    setCobroError(null);
+    setMontoElegidoCentavos(null);
+    setVapiPhone("");
+    setPayerPhone("");
+    setWaState({ loading: false });
+    setVapiResult({ phase: "idle" });
+    setShowQrModal(false);
+    setVerifyTarget(null);
+    setResetSignal((n) => n + 1);
+    void recargarVistas();
+    if (activeId) void cargarDetalle(activeId);
+  }
+
   function buildReceptorPayload() {
     if (!usarRfc) return undefined;
     if (!rfc.tax_id.trim() || !rfc.legal_name.trim() || !rfc.zip.trim()) {
-      throw new Error("Completa RFC, Razón Social y Código Postal (5 dígitos) o desactiva el switch.");
+      throw new Error("Completa RFC, Razón Social y Código Postal (5 dígitos) o desactiva + RFC.");
     }
     return {
       tax_id: rfc.tax_id.trim().toUpperCase(),
@@ -501,18 +563,18 @@ export default function DemoClient({
     });
   }
 
-  async function generarCobro(montoOverride?: number) {
+  async function generarCobroMetodo(metodoSel: "qr" | "pn" | "enlace", montoOverride?: number) {
     if (!activeCuenta) return;
     const montoFinal = montoOverride ?? montoACobrar;
     if (montoFinal <= 0) return;
 
-    setLoading(true);
-    setError(null);
+    setLoadingCobro(true);
+    setCobroError(null);
     setCobroActivo(null);
 
     try {
       const cleanPhone = payerPhone.replace(/\D/g, "");
-      if (metodo === "pn" && !/^\d{10}$/.test(cleanPhone)) {
+      if (metodoSel === "pn" && !/^\d{10}$/.test(cleanPhone)) {
         throw new Error("Para Push CoDi ingresa un teléfono de 10 dígitos.");
       }
       const receptor = buildReceptorPayload();
@@ -522,9 +584,9 @@ export default function DemoClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           cuentaId: activeCuenta.id,
-          metodo,
+          metodo: metodoSel,
           montoCentavos: montoFinal,
-          ...(metodo === "pn" ? { payerPhone: cleanPhone } : {}),
+          ...(metodoSel === "pn" ? { payerPhone: cleanPhone } : {}),
           ...(receptor ? { receptor } : {}),
         }),
       });
@@ -535,10 +597,13 @@ export default function DemoClient({
       setCuentas((prev) =>
         prev.map((c) => (c.id === activeCuenta.id ? { ...c, estatus: "en_cobro" } : c)),
       );
+      if (metodoSel === "qr") {
+        setShowQrModal(true);
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Error generando cobro");
+      setCobroError(e instanceof Error ? e.message : "Error generando cobro");
     } finally {
-      setLoading(false);
+      setLoadingCobro(false);
     }
   }
 
@@ -575,7 +640,7 @@ export default function DemoClient({
 
   async function crearCuentaDemo() {
     setCreatingDemo(true);
-    setError(null);
+    setCobroError(null);
     try {
       const res = await fetch("/api/cuentas/demo", { method: "POST" });
       const data = await res.json();
@@ -589,7 +654,7 @@ export default function DemoClient({
       setCuentas((prev) => (prev.some((c) => c.id === nueva.id) ? prev : [nueva, ...prev]));
       setActiveId(nueva.id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Error creando cuenta demo");
+      setCobroError(e instanceof Error ? e.message : "Error creando cuenta demo");
     } finally {
       setCreatingDemo(false);
     }
@@ -655,7 +720,7 @@ export default function DemoClient({
         diasEntrePagos: String(next.diasEntrePagos),
         autoEscalarVoz: next.autoEscalarVoz,
       });
-      setPoliticaStatus({ loading: false, ok: "Política guardada y aplicada en vivo a Voz IA, WhatsApp y calendario." });
+      setPoliticaStatus({ loading: false, ok: "Política guardada y aplicada en vivo." });
       if (activeId) void cargarDetalle(activeId);
     } catch (e) {
       setPoliticaStatus({ loading: false, err: e instanceof Error ? e.message : "Error guardando política" });
@@ -671,7 +736,7 @@ export default function DemoClient({
         body: JSON.stringify({ dryRun, ...(seguimientoId ? { seguimientoId } : {}) }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.detail ?? data?.error ?? "Error ejecutando ciclo autónomo");
+      if (!res.ok) throw new Error(data?.detail ?? data?.error ?? "Error ejecutando cron");
       setCronState({ loading: false, report: data as CronReport });
       if (!dryRun && activeId) void cargarDetalle(activeId);
     } catch (e) {
@@ -733,12 +798,13 @@ export default function DemoClient({
       setWaState({
         loading: false,
         ok: data.okEnvio
-          ? `Cobro CoDi y enlace enviados vía ${data.canal === "whatsapp" ? "WhatsApp" : "SMS"} (Ref. #${data.cobro?.numRef}).`
+          ? `Cobro CoDi enviado vía ${data.canal === "whatsapp" ? "WhatsApp" : "SMS"} (Ref. #${data.cobro?.numRef}).`
           : `Cobro generado (Ref. #${data.cobro?.numRef}). ${data.aviso ?? ""}`,
       });
       if (data.cobro) {
         await renderCobroVisual(data.cobro, data.cobro.montoCentavos);
       }
+      void recargarVistas();
     } catch (e) {
       setWaState({ loading: false, err: e instanceof Error ? e.message : "Error enviando mensaje" });
     }
@@ -751,25 +817,19 @@ export default function DemoClient({
 
     const targetCuentaId = activeCuenta.id;
     setChatLoading(true);
-    setError(null);
+    setCobroError(null);
     appendChat(targetCuentaId, { role: "user", text: msg });
     if (!textoOverride) setChatInput("");
 
     try {
-      const cleanPhone = payerPhone.replace(/\D/g, "");
-      if (metodo === "pn" && !/^\d{10}$/.test(cleanPhone)) {
-        throw new Error("Para Push CoDi ingresa primero un teléfono de 10 dígitos.");
-      }
       const receptor = buildReceptorPayload();
-
       const res = await fetch("/api/cobranza", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           cuentaId: targetCuentaId,
           mensaje: msg,
-          metodo,
-          ...(metodo === "pn" ? { payerPhone: cleanPhone } : {}),
+          metodo: "qr",
           ...(receptor ? { receptor } : {}),
           generarCobro: true,
         }),
@@ -782,6 +842,13 @@ export default function DemoClient({
         text: data.mensajeAgente ?? data.resultado?.resumen ?? "Propuesta procesada.",
         badge: `${data.resultado?.politica ?? "ia"} · ${data.motor}`,
       });
+
+      if (data.resultado?.politica === "pronto_pago") {
+        setDescuentoPctByCuenta((prev) => ({
+          ...prev,
+          [targetCuentaId]: politica.maxDescuentoProntoPago || 0.05,
+        }));
+      }
 
       if (data.cobro) {
         await renderCobroVisual({ ...data.cobro, smsEnviado: Boolean(data.smsEnviado) }, data.cobro.montoCentavos);
@@ -817,7 +884,6 @@ export default function DemoClient({
 
   async function lanzarVapi() {
     if (!activeCuenta) return;
-    setRightTab("voz");
     setVapiResult({ phase: "dialing" });
     try {
       const res = await fetch("/api/vapi/llamar", {
@@ -845,22 +911,6 @@ export default function DemoClient({
     }
   }
 
-  async function verificarMerkleAbono(abono: AbonoDetalle) {
-    if (!activeCuenta) return;
-    const res = await fetch(
-      `/api/cuentas/${activeCuenta.id}/recibo?cobroId=${abono.cobroId}&verify=${encodeURIComponent(abono.merkle.root)}`,
-    );
-    const data = await res.json();
-    if (res.ok && typeof data.verificado === "boolean") {
-      setVerificadoMap((prev) => ({ ...prev, [abono.cobroId]: data.verificado }));
-    }
-  }
-
-  function handleSelectView(nextView: TopView) {
-    setActiveView(nextView);
-    setActiveNav(nextView);
-  }
-
   function handleSelectNav(nav: NavId) {
     setActiveNav(nav);
     setActiveView(nav);
@@ -876,6 +926,21 @@ export default function DemoClient({
     setActiveNav("cobranza");
   }
 
+  function openVerifyFromAccount(abono?: AbonoDetalle) {
+    if (!activeCuenta) return;
+    setVerifyTarget({
+      cuentaId: activeCuenta.id,
+      cobroId: abono?.cobroId,
+      clienteNombre: activeCuenta.cliente_nombre,
+      concepto: activeCuenta.concepto,
+      montoCentavos: abono?.montoCentavos ?? Number(activeCuenta.monto_centavos),
+      numRef: abono?.numRef,
+      uuidCfdi: abono?.factura?.uuidCfdi,
+      pagadoEl: abono?.pagadoEl,
+      merkleRoot: abono?.merkle.root,
+    });
+  }
+
   return (
     <div className="demo-shell" data-theme={theme}>
       <CommandSidebar activeNav={activeNav} onSelectNav={handleSelectNav} />
@@ -885,35 +950,35 @@ export default function DemoClient({
           theme={theme}
           onToggleTheme={toggleTheme}
           activeView={activeView}
-          onSelectView={handleSelectView}
           onOpenPiloto={() => setShowPilotoModal(true)}
-          channels={channels}
-          twilioDegraded={twilioDegraded}
         />
 
-        <main
-          className={`cc-content ${activeView !== "cobranza" ? "cc-content-scroll" : ""}`}
-        >
+        <SessionStatusBar
+          channels={channels}
+          twilioDegraded={twilioDegraded}
+          onResetDemo={reiniciarDemo}
+        />
+
+        <main className={`cc-content ${activeView !== "cobranza" ? "cc-content-scroll" : ""}`}>
           {activeView === "cobranza" && (
             <>
-              <KpiIntelligenceStrip
-                kpis={kpis}
-                cuentas={cuentas}
-                logs={logs}
-                facturasCount={facturasCount}
-                onCuentaCreada={(nueva) => {
-                  setCuentas((prev) => (prev.some((c) => c.id === nueva.id) ? prev : [nueva, ...prev]));
-                  setActiveId(nueva.id);
-                }}
+              <KpiSummaryRow
+                porCobrarCentavos={kpis.porCobrarCentavos}
+                cuentasConSaldoCount={kpis.cuentasConSaldoCount}
+                recuperadoCentavos={kpis.recuperadoCentavos}
+                pagadasCount={kpis.pagadasCount}
+                parcialesCount={kpis.parcialesCount}
+                ahorroCodiCentavos={kpis.ahorroCodiCentavos}
               />
 
-              <div className="cc-workspace">
-                <section className="cc-col" aria-label="Agenda de deudores">
+              <div className="cc-workspace-2col">
+                <section className="cc-col" aria-label="Lista de deudores">
                   <AgendaDeudores
                     cuentas={cuentas}
                     activeId={activeId}
                     setActiveId={setActiveId}
                     configured={configured}
+                    descuentoPctByCuenta={descuentoPctByCuenta}
                     searchQuery={searchQuery}
                     setSearchQuery={setSearchQuery}
                     statusFilter={statusFilter}
@@ -935,13 +1000,24 @@ export default function DemoClient({
                   />
                 </section>
 
-                <section className="cc-col" aria-label="Flujo y expediente de cobranza">
-                  <ExpedientePanel
+                <section className="cc-col" aria-label="Flujo de cobro y simulador">
+                  <FlujoCobroPanel
                     activeCuenta={activeCuenta}
                     detalle={detalle}
                     detalleLoading={detalleLoading}
                     saldoCuentaActiva={saldoCuentaActiva}
                     montoACobrar={montoACobrar}
+                    prontoPagoPct={activeProntoPagoPct}
+                    onToggleProntoPago={() => {
+                      if (!activeId) return;
+                      const pct = politica.maxDescuentoProntoPago || 0.05;
+                      setDescuentoPctByCuenta((prev) => ({
+                        ...prev,
+                        [activeId]: (prev[activeId] ?? 0) > 0 ? 0 : pct,
+                      }));
+                      setMontoElegidoCentavos(null);
+                      setCobroActivo(null);
+                    }}
                     setMontoElegidoCentavos={setMontoElegidoCentavos}
                     setCobroActivo={setCobroActivo}
                     cargarDetalle={cargarDetalle}
@@ -954,38 +1030,21 @@ export default function DemoClient({
                     cancelarSeguimiento={cancelarSeguimiento}
                     cronState={cronState}
                     correrCron={correrCron}
-                    verificadoMap={verificadoMap}
-                    verificarMerkleAbono={verificarMerkleAbono}
+                    generarCobroMetodo={generarCobroMetodo}
+                    loadingCobro={loadingCobro}
+                    cobroError={cobroError}
                     cobroActivo={cobroActivo}
-                    vapiPhase={vapiResult.phase}
-                    chatHistory={chatHistory}
-                  />
-                </section>
-
-                <section className="cc-col" aria-label="Central de cobros CoDi y acciones">
-                  <CentralCobroPanel
-                    activeCuenta={activeCuenta}
-                    saldoCuentaActiva={saldoCuentaActiva}
-                    montoACobrar={montoACobrar}
-                    metodo={metodo}
-                    setMetodo={setMetodo}
+                    onOpenQrModal={() => setShowQrModal(true)}
+                    onOpenVerifyModal={openVerifyFromAccount}
                     payerPhone={payerPhone}
                     setPayerPhone={setPayerPhone}
                     usarRfc={usarRfc}
                     setUsarRfc={setUsarRfc}
                     rfc={rfc}
                     setRfc={setRfc}
-                    loading={loading}
-                    error={error}
-                    generarCobro={generarCobro}
-                    cobroActivo={cobroActivo}
-                    copiedLink={copiedLink}
-                    setCopiedLink={setCopiedLink}
                     vapiPhone={vapiPhone}
                     setVapiPhone={setVapiPhone}
                     vapiPhonePreview={vapiPhonePreview}
-                    showPhoneEdit={showPhoneEdit}
-                    setShowPhoneEdit={setShowPhoneEdit}
                     vapiResult={vapiResult}
                     lanzarVapi={lanzarVapi}
                     waState={waState}
@@ -1024,11 +1083,25 @@ export default function DemoClient({
               loading={vistasLoading}
               onRefresh={() => void recargarVistas()}
               onSelectCuenta={abrirCuentaDesdeVista}
+              onOpenVerify={(f) =>
+                setVerifyTarget({
+                  cuentaId: f.cuenta_id,
+                  cobroId: f.cobro_id,
+                  clienteNombre: f.cliente_nombre,
+                  concepto: f.concepto,
+                  montoCentavos: f.monto_centavos,
+                  uuidCfdi: f.uuid_cfdi,
+                  pagadoEl: f.timbrado_el,
+                  merkleRoot: f.merkleRoot,
+                })
+              }
             />
           )}
 
           {activeView === "integraciones" && (
             <IntegracionesPanel
+              resetSignal={resetSignal}
+              onResetSession={reiniciarDemo}
               onCuentasImportadas={(nuevas) => {
                 if (!nuevas.length) return;
                 const masked = nuevas.map((n) => ({
@@ -1062,6 +1135,20 @@ export default function DemoClient({
           )}
         </main>
       </div>
+
+      <QrCodiModal
+        open={showQrModal}
+        onClose={() => setShowQrModal(false)}
+        cobro={cobroActivo}
+        clienteNombre={activeCuenta?.cliente_nombre ?? "Cliente"}
+        pagadoEnVivo={Boolean(activeCuenta && activeCuenta.estatus === "pagada")}
+        onOpenVerify={() => {
+          setShowQrModal(false);
+          openVerifyFromAccount(detalle?.abonos?.[0]);
+        }}
+      />
+
+      <CfdiVerifyModal target={verifyTarget} onClose={() => setVerifyTarget(null)} />
 
       <PilotoModal open={showPilotoModal} onClose={() => setShowPilotoModal(false)}>
         {pilotoSlot}

@@ -66,13 +66,18 @@ export default function VozLogsView({
   const [filter, setFilter] = useState<LogFilter>("cobranza");
   const [refreshedAt, setRefreshedAt] = useState(false);
 
+  const visibleLogs = useMemo(
+    () => logs.filter((l) => l.accion !== "integracion.desconectada"),
+    [logs],
+  );
+
   const stats = useMemo(() => {
     let llamadas = 0;
     let cobrosVoz = 0;
     let mensajesOk = 0;
     let mensajesFallidos = 0;
     let cfdis = 0;
-    for (const l of logs) {
+    for (const l of visibleLogs) {
       if (l.accion === "vapi.llamada" || l.accion === "vapi.reporte") llamadas += 1;
       if (l.accion === "vapi.tool_cobro") cobrosVoz += 1;
       if (l.accion === "twilio.mensaje") {
@@ -84,13 +89,13 @@ export default function VozLogsView({
       if (l.accion === "cfdi.timbrado") cfdis += 1;
     }
     return { llamadas, cobrosVoz, mensajesOk, mensajesFallidos, cfdis };
-  }, [logs]);
+  }, [visibleLogs]);
 
   const filtered = useMemo(() => {
-    if (filter === "todos") return logs;
-    if (filter === "cobranza") return logs.filter((l) => describe(l).cat !== "sistema");
-    return logs.filter((l) => describe(l).cat === filter);
-  }, [logs, filter]);
+    if (filter === "todos") return visibleLogs;
+    if (filter === "cobranza") return visibleLogs.filter((l) => describe(l).cat !== "sistema");
+    return visibleLogs.filter((l) => describe(l).cat === filter);
+  }, [visibleLogs, filter]);
 
   function handleRefresh() {
     onRefresh();
@@ -140,7 +145,7 @@ export default function VozLogsView({
                 { id: "ia", label: "Cerebro IA" },
                 { id: "codi_cfdi", label: "CoDi & CFDI" },
                 { id: "sistema", label: "Conectores / Cron" },
-                { id: "todos", label: `Todos (${logs.length})` },
+                { id: "todos", label: `Todos (${visibleLogs.length})` },
               ] as const
             ).map((f) => (
               <button

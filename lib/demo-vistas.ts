@@ -136,13 +136,15 @@ export async function cargarVistasDemo(
     return true;
   });
 
-  const logs: AuditLogItem[] = (logsRaw ?? []).map((row) => ({
-    id: String(row.id),
-    accion: String(row.accion),
-    detalle: sanitizePhoneText((row.detalle as string | null) ?? null),
-    meta: sanitizeAuditMeta((row.meta as Record<string, unknown> | null) ?? {}),
-    creado_el: String(row.creado_el ?? ""),
-  }));
+  const logs: AuditLogItem[] = (logsRaw ?? [])
+    .filter((row) => String(row.accion) !== "integracion.desconectada")
+    .map((row) => ({
+      id: String(row.id),
+      accion: String(row.accion),
+      detalle: sanitizePhoneText((row.detalle as string | null) ?? null),
+      meta: sanitizeAuditMeta((row.meta as Record<string, unknown> | null) ?? {}),
+      creado_el: String(row.creado_el ?? ""),
+    }));
 
   const facturas: FacturaVistaItem[] = [];
   for (const f of facturasRaw ?? []) {

@@ -1,8 +1,10 @@
 "use client";
 
 /**
- * Barra lateral fija (76px) del Command Center de Saldado.
- * En modo oscuro usa crema-marrón cálido; en modo claro usa azul marino profundo.
+ * Barra lateral fija (76px):
+ * - Modo oscuro: crema-marrón cálido #2D241C con texto/íconos #F5EFE6 y dorado #D4AF37.
+ * - Modo claro: azul marino profundo #0F2342.
+ * Contiene exactamente las 7 vistas funcionales reales.
  */
 import Link from "next/link";
 import {
@@ -30,10 +32,10 @@ const NAV_ITEMS: Array<{
   label: string;
   renderIcon: () => React.ReactNode;
 }> = [
-  { id: "cobranza", label: "Dashboard", renderIcon: () => <LayoutGridIcon size={17} /> },
+  { id: "cobranza", label: "Cobranza", renderIcon: () => <LayoutGridIcon size={17} /> },
   { id: "pipeline", label: "Pipeline", renderIcon: () => <GitBranchIcon size={17} /> },
-  { id: "voz", label: "Voz IA Logs", renderIcon: () => <ActivityIcon size={17} /> },
-  { id: "codi", label: "Cobros CoDi", renderIcon: () => <CreditCardIcon size={17} /> },
+  { id: "voz", label: "Voz IA", renderIcon: () => <ActivityIcon size={17} /> },
+  { id: "codi", label: "CoDi", renderIcon: () => <CreditCardIcon size={17} /> },
   { id: "cfdi", label: "CFDI 4.0", renderIcon: () => <FileCheckIcon size={17} /> },
   { id: "integraciones", label: "Integraciones", renderIcon: () => <PlugIcon size={17} /> },
   { id: "politica", label: "Política", renderIcon: () => <SlidersIcon size={17} /> },

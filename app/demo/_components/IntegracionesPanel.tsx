@@ -27,15 +27,19 @@ interface ConexionPublica {
 
 export default function IntegracionesPanel({
   onCuentasImportadas,
+  resetSignal = 0,
+  onResetSession,
 }: {
   onCuentasImportadas: (nuevas: Cuenta[]) => void;
+  resetSignal?: number;
+  onResetSession?: () => void;
 }) {
   const [conexiones, setConexiones] = useState<ConexionPublica[]>([]);
   const [oauthReady, setOauthReady] = useState<{ hubspot?: boolean; salesforce?: boolean }>({});
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ ok?: string; err?: string }>({});
 
-  // Credenciales efímeras solo en memoria del navegador (se borran al recargar o reiniciar demo)
+  // Credenciales efímeras solo en memoria / sessionStorage (nunca BD pública)
   const [hsToken, setHsToken] = useState("");
   const [sfUrl, setSfUrl] = useState("");
   const [sfToken, setSfToken] = useState("");
@@ -44,6 +48,15 @@ export default function IntegracionesPanel({
   const [bindKey, setBindKey] = useState("");
   const [copiedMcp, setCopiedMcp] = useState(false);
   const [refreshedAt, setRefreshedAt] = useState(false);
+
+  useEffect(() => {
+    setHsToken("");
+    setSfUrl("");
+    setSfToken("");
+    setAlegraEmail("");
+    setAlegraToken("");
+    setBindKey("");
+  }, [resetSignal]);
 
   const cargar = useCallback(async () => {
     try {
@@ -95,6 +108,7 @@ export default function IntegracionesPanel({
     setAlegraEmail("");
     setAlegraToken("");
     setBindKey("");
+    onResetSession?.();
     setStatusMsg({ ok: "Sesión reiniciada. Todas las credenciales temporales fueron borradas de pantalla." });
     void cargar();
   }
@@ -214,14 +228,17 @@ export default function IntegracionesPanel({
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 12 }}>
         {/* HubSpot CRM */}
         <div className="receipt-box" style={{ marginTop: 0, padding: "12px 14px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <strong style={{ fontSize: 13 }}>HubSpot CRM</strong>
-            <span className={`badge ${hsToken.trim() ? "badge-en_cobro" : "badge-vigente"}`}>
-              {hsToken.trim() ? "Sesión local" : "Sin guardar en demo"}
+            <span className="badge badge-pagada" style={{ fontSize: 9.5 }}>
+              {hsToken.trim()
+                ? "Sesión local · token propio"
+                : "CONECTADO · token manual · cuenta de prueba vacía · 0 contactos"}
             </span>
           </div>
           <p className="hint" style={{ fontSize: 11.5, margin: "6px 0 8px" }}>
-            Importa Deals abiertos y contactos directo en esta sesión sin guardar tu token en la BD.
+            Estado demo: CONECTADO · token manual · cuenta de prueba vacía · 0 contactos. Pega un
+            token propio para probar importación en esta sesión sin guardar en BD.
           </p>
           {oauthReady.hubspot && (
             <div style={{ marginBottom: 8 }}>

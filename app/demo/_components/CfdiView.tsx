@@ -5,7 +5,7 @@
  * con UUID SAT, Merkle Root SHA-256 y descarga directa PDF / XML.
  */
 import { useMemo, useState } from "react";
-import { RefreshIcon } from "@/components/Icons";
+import { CheckIcon, RefreshIcon } from "@/components/Icons";
 import { mxn, type FacturaVistaItem } from "./types";
 
 export default function CfdiView({
@@ -13,11 +13,13 @@ export default function CfdiView({
   loading,
   onRefresh,
   onSelectCuenta,
+  onOpenVerify,
 }: {
   facturas: FacturaVistaItem[];
   loading: boolean;
   onRefresh: () => void;
   onSelectCuenta: (cuentaId: string) => void;
+  onOpenVerify: (factura: FacturaVistaItem) => void;
 }) {
   const [refreshedAt, setRefreshedAt] = useState(false);
 
@@ -110,11 +112,15 @@ export default function CfdiView({
                     </td>
                     <td>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        <a className="btn btn-sm" href={f.pdfUrl} target="_blank" rel="noreferrer">
-                          PDF
+                        <button type="button" className="btn btn-sm" onClick={() => onOpenVerify(f)}>
+                          <CheckIcon size={12} />
+                          Verificar en vivo
+                        </button>
+                        <a className="btn btn-secondary btn-sm" href={f.pdfUrl} target="_blank" rel="noreferrer">
+                          Ver PDF
                         </a>
                         <a className="btn btn-secondary btn-sm" href={f.xmlUrl} target="_blank" rel="noreferrer">
-                          XML
+                          Ver XML
                         </a>
                         <button
                           type="button"

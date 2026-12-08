@@ -55,16 +55,15 @@ export default function PilotoCard() {
   const [aviso, setAviso] = useState<string | null>(null);
   const [canal, setCanal] = useState<string | null>(null);
   const [cuentaId, setCuentaId] = useState<string | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState(35);
   const [feed, setFeed] = useState<FeedItem[]>([]);
 
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cuentaRef = useRef<string | null>(null);
   const faseRef = useRef<Fase>("idle");
   faseRef.current = fase;
 
   const limpiarTimer = () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = null;
+    /* temporizador gobernado por effect de 1s */
   };
 
   const escalarAVapi = useCallback(async () => {
@@ -80,6 +79,16 @@ export default function PilotoCard() {
       /* el feed refleja el intento vía logs */
     }
   }, [telefono]);
+
+  useEffect(() => {
+    if (fase !== "persiguiendo") return;
+    if (secondsLeft <= 0) {
+      void escalarAVapi();
+      return;
+    }
+    const id = setTimeout(() => setSecondsLeft((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(id);
+  }, [fase, secondsLeft, escalarAVapi]);
 
   useEffect(() => {
     const sb = supabaseBrowser();
@@ -149,12 +158,8 @@ export default function PilotoCard() {
       setCuentaId(data.cuenta?.id ?? null);
       setCanal(data.canal ?? null);
       if (data.aviso) setAviso(data.aviso);
+      setSecondsLeft(35);
       setFase("persiguiendo");
-
-      limpiarTimer();
-      timerRef.current = setTimeout(() => {
-        if (faseRef.current !== "pagado") void escalarAVapi();
-      }, ESCALA_MS);
     } catch (e) {
       setFase("error");
       setError(e instanceof Error ? e.message : "Error iniciando el piloto");
@@ -228,7 +233,7 @@ export default function PilotoCard() {
           <div className="piloto-status">
             {fase === "persiguiendo" && (
               <span className="badge badge-en_cobro">
-                Persiguiendo por {canal === "sms" ? "SMS" : "WhatsApp"}…
+                {canal === "sms" ? "SMS" : "WhatsApp"} enviado · Llamada Vapi en {secondsLeft}s
               </span>
             )}
             {fase === "respondiendo" && (
