@@ -1,9 +1,12 @@
 "use client";
 
-/** Panel izquierdo: alta manual de deudores, importación de Google Sheet, +Prueba $1.00 y lista de cuentas. */
-import type { Dispatch, SetStateAction } from "react";
-import { PlusIcon, UploadIcon, ZapIcon } from "@/components/Icons";
-import IntegracionesPanel from "./IntegracionesPanel";
+/**
+ * Columna 1 del Command Center (340px):
+ * Buscador por nombre/concepto, botones "+ Nuevo" e "Importar Sheet",
+ * píldoras de filtro ("Todos", "Vencidos", "Parciales", "Pagados") y lista de cuentas.
+ */
+import { useMemo, type Dispatch, type SetStateAction } from "react";
+import { PlusIcon, SearchIcon, UploadIcon } from "@/components/Icons";
 import { mxn, type Cuenta } from "./types";
 
 export interface AgendaFormState {
@@ -13,18 +16,21 @@ export interface AgendaFormState {
   montoPesos: string;
 }
 
+export type AgendaFilter = "todos" | "vencidos" | "parciales" | "pagados";
+
 export default function AgendaDeudores({
   cuentas,
   activeId,
   setActiveId,
   configured,
+  searchQuery,
+  setSearchQuery,
+  statusFilter,
+  setStatusFilter,
   showAgendaForm,
   setShowAgendaForm,
   showSheetBox,
   setShowSheetBox,
-  showIntegracionesBox,
-  setShowIntegracionesBox,
-  onCuentasImportadas,
   agendaForm,
   setAgendaForm,
   agendaStatus,
@@ -40,13 +46,14 @@ export default function AgendaDeudores({
   activeId: string | null;
   setActiveId: Dispatch<SetStateAction<string | null>>;
   configured: boolean;
+  searchQuery: string;
+  setSearchQuery: Dispatch<SetStateAction<string>>;
+  statusFilter: AgendaFilter;
+  setStatusFilter: Dispatch<SetStateAction<AgendaFilter>>;
   showAgendaForm: boolean;
   setShowAgendaForm: Dispatch<SetStateAction<boolean>>;
   showSheetBox: boolean;
   setShowSheetBox: Dispatch<SetStateAction<boolean>>;
-  showIntegracionesBox: boolean;
-  setShowIntegracionesBox: Dispatch<SetStateAction<boolean>>;
-  onCuentasImportadas: (nuevas: Cuenta[]) => void;
   agendaForm: AgendaFormState;
   setAgendaForm: Dispatch<SetStateAction<AgendaFormState>>;
   agendaStatus: { loading: boolean; err?: string };
@@ -58,68 +65,131 @@ export default function AgendaDeudores({
   creatingDemo: boolean;
   crearCuentaDemo: () => void;
 }) {
-  return (
-    <section className="pane pane-left">
-      <div className="brand">
-        <h1>Agenda de deudores</h1>
-        <span>clic en cualquier cuenta para operar</span>
-      </div>
-      <p className="subtitle">
-        Registra clientes morosos, importa desde Google Sheets o selecciona una cuenta para cobrar su saldo o cuota.
-      </p>
+  const counts = useMemo(() => {
+    let vencidos = 0;
+    let parciales = 0;
+    let pagados = 0;
+    for (const c of cuentas) {
+      const abonado = Number(c.pagado_centavos ?? 0);
+      const esParcial = c.estatus !== "pagada" && abonado > 0;
+      if (c.estatus === "pagada") pagados += 1;
+      else if (esParcial) parciales += 1;
+      else if (c.estatus === "vencida" || c.estatus === "en_cobro") vencidos += 1;
+    }
+    return {
+      todos: cuentas.length,
+      vencidos,
+      parciales,
+      pagados,
+      pendientes: vencidos + parciales,
+    };
+  }, [cuentas]);
 
-      <div className="toolbar">
+  const filtradas = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return cuentas.filter((c) => {
+      const abonado = Number(c.pagado_centavos ?? 0);
+      const esParcial = c.estatus !== "pagada" && abonado > 0;
+
+      if (statusFilter === "pagados" && c.estatus !== "pagada") return false;
+      if (statusFilter === "parciales" && !esParcial) return false;
+      if (
+        statusFilter === "vencidos" &&
+        (c.estatus === "pagada" || esParcial || (c.estatus !== "vencida" && c.estatus !== "en_cobro"))
+      ) {
+        return false;
+      }
+
+      if (!q) return true;
+      return (
+        c.cliente_nombre.toLowerCase().includes(q) ||
+        c.concepto.toLowerCase().includes(q) ||
+        (c.cliente_tel ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [cuentas, searchQuery, statusFilter]);
+
+  return (
+    <div className="cc-agenda-card">
+      <div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+          <h1 style={{ fontSize: 16, margin: 0 }}>Agenda de Deudores</h1>
+          <span style={{ fontSize: 11, color: "var(--cc-muted)" }}>
+            {counts.pendientes} cuentas pendientes
+          </span>
+        </div>
+      </div>
+
+      {/* Buscador + Botones + Nuevo e Importar Sheet */}
+      <div className="cc-search-row">
+        <div className="cc-search-wrap">
+          <SearchIcon size={13} className="cc-search-ico" />
+          <input
+            className="cc-search-input"
+            placeholder="Buscar deudor…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="Buscar deudor por nombre o concepto"
+          />
+        </div>
         <button
-          className="btn"
+          className="btn btn-sm"
           type="button"
           onClick={() => {
             setShowAgendaForm((v) => !v);
             setShowSheetBox(false);
-            setShowIntegracionesBox(false);
           }}
         >
-          <PlusIcon size={15} />
-          {showAgendaForm ? "Cerrar agenda" : "Nuevo deudor"}
+          <PlusIcon size={13} />
+          Nuevo
         </button>
         <button
-          className="btn btn-secondary"
+          className="btn btn-secondary btn-sm"
           type="button"
           onClick={() => {
             setShowSheetBox((v) => !v);
             setShowAgendaForm(false);
-            setShowIntegracionesBox(false);
           }}
         >
-          <UploadIcon size={14} />
+          <UploadIcon size={13} />
           Importar Sheet
-        </button>
-        <button
-          className="btn btn-secondary"
-          type="button"
-          onClick={() => {
-            setShowIntegracionesBox((v) => !v);
-            setShowAgendaForm(false);
-            setShowSheetBox(false);
-          }}
-        >
-          <ZapIcon size={14} />
-          {showIntegracionesBox ? "Cerrar conectores" : "Conectar CRM / ERP / MCP"}
-        </button>
-        <button
-          className="btn btn-secondary"
-          type="button"
-          disabled={creatingDemo}
-          onClick={crearCuentaDemo}
-        >
-          {creatingDemo ? "Creando…" : "+ Prueba $1.00"}
         </button>
       </div>
 
-      {/* Formulario rápido de Agenda */}
+      {/* Filtros tipo píldora */}
+      <div className="cc-filter-pills" role="group" aria-label="Filtrar por estado">
+        {(
+          [
+            { id: "todos", label: `Todos ${counts.todos}` },
+            { id: "vencidos", label: `Vencidos ${counts.vencidos}` },
+            { id: "parciales", label: `Parciales ${counts.parciales}` },
+            { id: "pagados", label: `Pagados ${counts.pagados}` },
+          ] as const
+        ).map((pill) => (
+          <button
+            key={pill.id}
+            type="button"
+            onClick={() => setStatusFilter(pill.id)}
+            className={`cc-filter-pill ${statusFilter === pill.id ? "cc-filter-pill-active" : ""}`}
+          >
+            {pill.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Formulario rápido "+ Nuevo" (incluye acceso rápido + Prueba $1.00) */}
       {showAgendaForm && (
-        <div className="card" style={{ background: "var(--panel-2)", borderColor: "rgba(212,175,55,0.4)" }}>
-          <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 8 }}>
-            Registrar deudor en agenda
+        <div className="receipt-box" style={{ marginTop: 0, padding: 11 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginBottom: 8 }}>
+            <strong style={{ fontSize: 12.5 }}>Registrar deudor en agenda</strong>
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              disabled={creatingDemo}
+              onClick={crearCuentaDemo}
+            >
+              {creatingDemo ? "Creando…" : "+ Demo $1.00"}
+            </button>
           </div>
           <div className="form-grid" style={{ marginTop: 0 }}>
             <input
@@ -151,9 +221,9 @@ export default function AgendaDeudores({
               onChange={(e) => setAgendaForm((p) => ({ ...p, montoPesos: e.target.value }))}
             />
           </div>
-          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+          <div style={{ display: "flex", gap: 8, marginTop: 8, alignItems: "center" }}>
             <button
-              className="btn"
+              className="btn btn-sm"
               type="button"
               disabled={agendaStatus.loading || !agendaForm.clienteNombre.trim() || !agendaForm.concepto.trim()}
               onClick={registrarDeudor}
@@ -161,9 +231,7 @@ export default function AgendaDeudores({
               {agendaStatus.loading ? "Guardando…" : "Guardar y cobrar"}
             </button>
             {agendaStatus.err && (
-              <span className="hint" style={{ color: "var(--danger)", alignSelf: "center" }}>
-                {agendaStatus.err}
-              </span>
+              <span style={{ fontSize: 11, color: "var(--cc-danger)" }}>{agendaStatus.err}</span>
             )}
           </div>
         </div>
@@ -171,11 +239,11 @@ export default function AgendaDeudores({
 
       {/* Importar Google Sheet */}
       {showSheetBox && (
-        <div className="card" style={{ background: "var(--panel-2)" }}>
-          <div className="concepto" style={{ marginBottom: 8 }}>
-            Importa cuentas reales desde un Google Sheet público (CSV) o prueba con el Sheet demo:
+        <div className="receipt-box" style={{ marginTop: 0, padding: 11 }}>
+          <div style={{ fontSize: 11.5, color: "var(--cc-muted)", marginBottom: 6 }}>
+            Importa cartera desde un Google Sheet público (CSV):
           </div>
-          <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+          <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
             <input
               className="input"
               placeholder="https://docs.google.com/spreadsheets/d/..."
@@ -183,7 +251,7 @@ export default function AgendaDeudores({
               onChange={(e) => setSheetUrl(e.target.value)}
             />
             <button
-              className="btn"
+              className="btn btn-sm"
               type="button"
               disabled={sheetStatus.loading || !sheetUrl.trim()}
               onClick={() => sincronizarCartera(false)}
@@ -199,72 +267,97 @@ export default function AgendaDeudores({
           >
             {sheetStatus.loading ? "Sincronizando…" : "Sincronizar Sheet Demo (3 cuentas)"}
           </button>
-          {sheetStatus.msg && <p className="hint" style={{ color: "var(--ok)", marginBottom: 0 }}>{sheetStatus.msg}</p>}
-          {sheetStatus.err && <p className="hint" style={{ color: "var(--danger)", marginBottom: 0 }}>{sheetStatus.err}</p>}
+          {sheetStatus.msg && (
+            <p className="hint" style={{ color: "var(--cc-ok)", fontSize: 11.5, marginBottom: 0, marginTop: 6 }}>
+              {sheetStatus.msg}
+            </p>
+          )}
+          {sheetStatus.err && (
+            <p className="hint" style={{ color: "var(--cc-danger)", fontSize: 11.5, marginBottom: 0, marginTop: 6 }}>
+              {sheetStatus.err}
+            </p>
+          )}
         </div>
       )}
 
-      {showIntegracionesBox && (
-        <IntegracionesPanel onCuentasImportadas={onCuentasImportadas} />
-      )}
-
       {!configured && (
-        <div className="card">
-          <p className="hint">
-            Supabase aún no está configurado. Carga las llaves en <code>.env.local</code>.
+        <div className="receipt-box" style={{ marginTop: 0 }}>
+          <p className="hint" style={{ margin: 0, fontSize: 12 }}>
+            Supabase aún no está configurado en el entorno.
           </p>
         </div>
       )}
 
-      {/* Lista limpia de cuentas: clic en toda la tarjeta para seleccionar */}
-      {cuentas.map((c) => {
-        const isActive = c.id === activeId;
-        const abonado = Number(c.pagado_centavos ?? 0);
-        const saldo = Math.max(0, Number(c.monto_centavos) - abonado);
-        const esParcial = c.estatus !== "pagada" && abonado > 0;
-        const pct = Math.min(100, Math.round((abonado / Math.max(1, Number(c.monto_centavos))) * 100));
-        return (
-          <div
-            className={`card ${isActive ? "card-active" : ""}`}
-            key={c.id}
-            onClick={() => setActiveId(c.id)}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") setActiveId(c.id);
-            }}
-            style={{ cursor: "pointer" }}
-          >
-            <div className="card-row">
-              <div>
-                <div className="cliente">
-                  {c.cliente_nombre}
-                  {c.origen && <span className="pill">{c.origen}</span>}
+      {/* Lista de cuentas */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {filtradas.length === 0 ? (
+          <p className="hint" style={{ fontSize: 12, margin: "8px 0" }}>
+            No hay cuentas que coincidan con el filtro o búsqueda.
+          </p>
+        ) : (
+          filtradas.map((c) => {
+            const isActive = c.id === activeId;
+            const abonado = Number(c.pagado_centavos ?? 0);
+            const saldo = Math.max(0, Number(c.monto_centavos) - abonado);
+            const esParcial = c.estatus !== "pagada" && abonado > 0;
+            const pct = Math.min(100, Math.round((abonado / Math.max(1, Number(c.monto_centavos))) * 100));
+            return (
+              <div
+                className={`card ${isActive ? "card-active" : ""}`}
+                key={c.id}
+                onClick={() => setActiveId(c.id)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") setActiveId(c.id);
+                }}
+                style={{ cursor: "pointer", marginBottom: 0, padding: "11px 13px" }}
+              >
+                <div className="card-row" style={{ alignItems: "flex-start" }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="cliente" style={{ fontSize: 13.5 }}>
+                      <span>{c.cliente_nombre}</span>
+                      {c.origen && c.origen !== "demo" && (
+                        <span className="pill" style={{ fontSize: 9 }}>{c.origen}</span>
+                      )}
+                    </div>
+                    <div className="concepto" style={{ fontSize: 11.5 }}>
+                      {c.concepto}
+                      {c.cliente_tel ? ` · ${c.cliente_tel}` : ""}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: "right", flexShrink: 0 }}>
+                    <span className={`badge badge-${esParcial ? "parcial" : c.estatus}`} style={{ fontSize: 9.5 }}>
+                      {esParcial ? "parcial" : c.estatus.replace(/_/g, " ")}
+                    </span>
+                    <div className="monto" style={{ fontSize: 15, marginTop: 4 }}>
+                      {mxn(esParcial ? saldo : c.monto_centavos)}
+                    </div>
+                  </div>
                 </div>
-                <div className="concepto">{c.concepto}</div>
-              </div>
-              <div style={{ textAlign: "right" }}>
-                <div className="monto">{mxn(esParcial ? saldo : c.monto_centavos)}</div>
-                <span className={`badge badge-${esParcial ? "parcial" : c.estatus}`}>
-                  {esParcial ? "parcial" : c.estatus.replace(/_/g, " ")}
-                </span>
-              </div>
-            </div>
 
-            {esParcial && (
-              <div style={{ marginTop: 8 }}>
-                <div className="progress-track">
-                  <div className="progress-fill" style={{ width: `${pct}%` }} />
-                </div>
-                <div className="hint" style={{ margin: "5px 0 0", fontSize: 11.5 }}>
-                  Abonado <strong style={{ color: "var(--ok)" }}>{mxn(abonado)}</strong> de {mxn(c.monto_centavos)} · saldo{" "}
-                  <strong style={{ color: "var(--warn)" }}>{mxn(saldo)}</strong>
-                </div>
+                {esParcial && (
+                  <div style={{ marginTop: 7 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <div className="progress-track" style={{ flex: 1, marginTop: 0 }}>
+                        <div className="progress-fill" style={{ width: `${pct}%`, background: "var(--cc-gold)" }} />
+                      </div>
+                      <span style={{ fontSize: 10.5, fontFamily: "var(--font-mono)", color: "var(--cc-muted)" }}>
+                        {pct}%
+                      </span>
+                    </div>
+                    <div className="hint" style={{ margin: "4px 0 0", fontSize: 10.5 }}>
+                      Abonado <strong style={{ color: "var(--cc-ok)" }}>{mxn(abonado)}</strong> de{" "}
+                      {mxn(c.monto_centavos)} · saldo{" "}
+                      <strong style={{ color: "var(--cc-gold)" }}>{mxn(saldo)}</strong>
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        );
-      })}
-    </section>
+            );
+          })
+        )}
+      </div>
+    </div>
   );
 }

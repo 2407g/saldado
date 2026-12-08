@@ -95,7 +95,13 @@ export async function POST(req: NextRequest) {
           { status: 502 },
         );
       }
-      rawCsv = await res.text();
+      const buf = await res.arrayBuffer();
+      try {
+        rawCsv = new TextDecoder("utf-8", { fatal: true }).decode(buf);
+      } catch {
+        rawCsv = new TextDecoder("windows-1252").decode(buf);
+      }
+      rawCsv = rawCsv.replace(/^\uFEFF/, "");
       fuente = "google_sheet";
     } else if (csvText) {
       rawCsv = csvText;

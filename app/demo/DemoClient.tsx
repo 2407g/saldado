@@ -22,12 +22,19 @@ import {
   type Cuenta,
   type DetalleResponse,
 } from "./_components/types";
-import DemoHeaderKpis from "./_components/DemoHeaderKpis";
+import CommandSidebar, { type NavId } from "./_components/CommandSidebar";
+import CommandTopbar, { type TopView } from "./_components/CommandTopbar";
+import KpiIntelligenceStrip from "./_components/KpiIntelligenceStrip";
 import PoliticaCronStrip from "./_components/PoliticaCronStrip";
-import AgendaDeudores from "./_components/AgendaDeudores";
-import AccionesCobroPanel from "./_components/AccionesCobroPanel";
+import IntegracionesPanel from "./_components/IntegracionesPanel";
+import AgendaDeudores, { type AgendaFilter } from "./_components/AgendaDeudores";
+import ExpedientePanel from "./_components/ExpedientePanel";
+import CentralCobroPanel from "./_components/CentralCobroPanel";
+import PilotoModal from "./_components/PilotoModal";
 
 export type { Cuenta, ChannelStatus } from "./_components/types";
+
+const THEME_STORAGE_KEY = "saldado_theme";
 
 export default function DemoClient({
   initialCuentas,
@@ -48,8 +55,39 @@ export default function DemoClient({
   const [facturasCount, setFacturasCount] = useState<number>(initialFacturasCount);
   const [activeId, setActiveId] = useState<string | null>(initialCuentas[0]?.id ?? null);
 
-  // Política configurable + motor autónomo
-  const [showPoliticaPanel, setShowPoliticaPanel] = useState(false);
+  // Command Center: tema Oscuro / Claro, navegación y modal de prueba rápida
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [activeView, setActiveView] = useState<TopView>("cobranza");
+  const [activeNav, setActiveNav] = useState<NavId>("dashboard");
+  const [showPilotoModal, setShowPilotoModal] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<AgendaFilter>("todos");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === "light" || saved === "dark") {
+        setTheme(saved);
+      }
+    } catch {
+      /* almacenamiento bloqueado */
+    }
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        /* almacenamiento bloqueado */
+      }
+      return next;
+    });
+  }, []);
+
+  // Política configurable + motor autónomo (abierto por defecto en su pestaña)
+  const [showPoliticaPanel, setShowPoliticaPanel] = useState(true);
   const [politica, setPolitica] = useState<PoliticaCobranza>(initialPolitica);
   const [politicaForm, setPoliticaForm] = useState({
     maxParcialidades: String(initialPolitica.maxParcialidades),
@@ -112,7 +150,6 @@ export default function DemoClient({
 
   const [creatingDemo, setCreatingDemo] = useState(false);
   const [showSheetBox, setShowSheetBox] = useState(false);
-  const [showIntegracionesBox, setShowIntegracionesBox] = useState(false);
   const [sheetUrl, setSheetUrl] = useState("");
   const [sheetStatus, setSheetStatus] = useState<{ loading: boolean; msg?: string; err?: string }>({
     loading: false,
@@ -692,119 +729,196 @@ export default function DemoClient({
     }
   }
 
+  function handleSelectView(nextView: TopView) {
+    setActiveView(nextView);
+    if (nextView === "integraciones") setActiveNav("integraciones");
+    else if (nextView === "politica") setActiveNav("politica");
+    else setActiveNav("dashboard");
+  }
+
+  function handleSelectNav(nav: NavId) {
+    setActiveNav(nav);
+    if (nav === "integraciones") {
+      setActiveView("integraciones");
+      return;
+    }
+    if (nav === "politica") {
+      setActiveView("politica");
+      return;
+    }
+    setActiveView("cobranza");
+    if (nav === "cfdi") {
+      setStatusFilter("pagados");
+    } else if (nav === "dashboard") {
+      setStatusFilter("todos");
+    } else if (nav === "pipeline") {
+      requestAnimationFrame(() => {
+        document.getElementById("cc-pipeline-stepper")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+    } else if (nav === "codi") {
+      requestAnimationFrame(() => {
+        document.getElementById("cc-central-codi")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+    }
+  }
+
   return (
-    <div>
-      <DemoHeaderKpis channels={channels} kpis={kpis} cuentas={cuentas} facturasCount={facturasCount} />
+    <div className="demo-shell" data-theme={theme}>
+      <CommandSidebar activeNav={activeNav} onSelectNav={handleSelectNav} />
 
-      {/* ── Modo Piloto Automático ── */}
-      {pilotoSlot}
-
-      <PoliticaCronStrip
-        politica={politica}
-        showPoliticaPanel={showPoliticaPanel}
-        setShowPoliticaPanel={setShowPoliticaPanel}
-        politicaForm={politicaForm}
-        setPoliticaForm={setPoliticaForm}
-        politicaStatus={politicaStatus}
-        guardarPolitica={guardarPolitica}
-        cronState={cronState}
-        correrCron={correrCron}
-      />
-
-      {/* ── Workspace Split-Screen ── */}
-      <div className="split">
-        <AgendaDeudores
-          cuentas={cuentas}
-          activeId={activeId}
-          setActiveId={setActiveId}
-          configured={configured}
-          showAgendaForm={showAgendaForm}
-          setShowAgendaForm={setShowAgendaForm}
-          showSheetBox={showSheetBox}
-          setShowSheetBox={setShowSheetBox}
-          showIntegracionesBox={showIntegracionesBox}
-          setShowIntegracionesBox={setShowIntegracionesBox}
-          onCuentasImportadas={(nuevas) => {
-            if (!nuevas.length) return;
-            setCuentas((prev) => {
-              const ids = new Set(prev.map((c) => c.id));
-              return [...nuevas.filter((n) => !ids.has(n.id)), ...prev];
-            });
-            setActiveId(nuevas[0].id);
-          }}
-          agendaForm={agendaForm}
-          setAgendaForm={setAgendaForm}
-          agendaStatus={agendaStatus}
-          registrarDeudor={registrarDeudor}
-          sheetUrl={sheetUrl}
-          setSheetUrl={setSheetUrl}
-          sheetStatus={sheetStatus}
-          sincronizarCartera={sincronizarCartera}
-          creatingDemo={creatingDemo}
-          crearCuentaDemo={crearCuentaDemo}
+      <div className="cc-main">
+        <CommandTopbar
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          activeView={activeView}
+          onSelectView={handleSelectView}
+          onOpenPiloto={() => setShowPilotoModal(true)}
+          channels={channels}
         />
 
-        {/* ── Derecha: Expediente de la cuenta seleccionada ── */}
-        <section className="pane pane-right">
-          <div className="pay-box">
-            {!activeCuenta && (
-              <p className="hint">Selecciona una cuenta de la agenda para ver su saldo, cuotas y acciones.</p>
-            )}
-
-            {activeCuenta && (
-              <AccionesCobroPanel
+        <main
+          className={`cc-content ${activeView !== "cobranza" ? "cc-content-scroll" : ""}`}
+        >
+          {activeView === "cobranza" && (
+            <>
+              <KpiIntelligenceStrip
+                kpis={kpis}
+                cuentas={cuentas}
+                facturasCount={facturasCount}
                 activeCuenta={activeCuenta}
                 detalle={detalle}
-                detalleLoading={detalleLoading}
-                saldoCuentaActiva={saldoCuentaActiva}
-                montoACobrar={montoACobrar}
-                setMontoElegidoCentavos={setMontoElegidoCentavos}
-                cargarDetalle={cargarDetalle}
-                showAgendarForm={showAgendarForm}
-                setShowAgendarForm={setShowAgendarForm}
-                agendarForm={agendarForm}
-                setAgendarForm={setAgendarForm}
-                agendarStatus={agendarStatus}
-                agendarSeguimiento={agendarSeguimiento}
-                cancelarSeguimiento={cancelarSeguimiento}
-                cronState={cronState}
-                correrCron={correrCron}
-                metodo={metodo}
-                setMetodo={setMetodo}
-                payerPhone={payerPhone}
-                setPayerPhone={setPayerPhone}
-                usarRfc={usarRfc}
-                setUsarRfc={setUsarRfc}
-                rfc={rfc}
-                setRfc={setRfc}
-                loading={loading}
-                error={error}
-                generarCobro={generarCobro}
-                cobroActivo={cobroActivo}
-                setCobroActivo={setCobroActivo}
-                copiedLink={copiedLink}
-                setCopiedLink={setCopiedLink}
-                vapiPhone={vapiPhone}
-                setVapiPhone={setVapiPhone}
-                vapiPhonePreview={vapiPhonePreview}
-                showPhoneEdit={showPhoneEdit}
-                setShowPhoneEdit={setShowPhoneEdit}
-                vapiResult={vapiResult}
-                lanzarVapi={lanzarVapi}
-                waState={waState}
-                enviarRecordatorioWhatsApp={enviarRecordatorioWhatsApp}
-                chatInput={chatInput}
-                setChatInput={setChatInput}
+                vapiPhase={vapiResult.phase}
                 chatHistory={chatHistory}
-                chatLoading={chatLoading}
-                enviarNegociacion={enviarNegociacion}
-                verificadoMap={verificadoMap}
-                verificarMerkleAbono={verificarMerkleAbono}
               />
-            )}
-          </div>
-        </section>
+
+              <div className="cc-workspace">
+                <section className="cc-col" aria-label="Agenda de deudores">
+                  <AgendaDeudores
+                    cuentas={cuentas}
+                    activeId={activeId}
+                    setActiveId={setActiveId}
+                    configured={configured}
+                    searchQuery={searchQuery}
+                    setSearchQuery={setSearchQuery}
+                    statusFilter={statusFilter}
+                    setStatusFilter={setStatusFilter}
+                    showAgendaForm={showAgendaForm}
+                    setShowAgendaForm={setShowAgendaForm}
+                    showSheetBox={showSheetBox}
+                    setShowSheetBox={setShowSheetBox}
+                    agendaForm={agendaForm}
+                    setAgendaForm={setAgendaForm}
+                    agendaStatus={agendaStatus}
+                    registrarDeudor={registrarDeudor}
+                    sheetUrl={sheetUrl}
+                    setSheetUrl={setSheetUrl}
+                    sheetStatus={sheetStatus}
+                    sincronizarCartera={sincronizarCartera}
+                    creatingDemo={creatingDemo}
+                    crearCuentaDemo={crearCuentaDemo}
+                  />
+                </section>
+
+                <section className="cc-col" aria-label="Flujo y expediente de cobranza">
+                  <ExpedientePanel
+                    activeCuenta={activeCuenta}
+                    detalle={detalle}
+                    detalleLoading={detalleLoading}
+                    saldoCuentaActiva={saldoCuentaActiva}
+                    montoACobrar={montoACobrar}
+                    setMontoElegidoCentavos={setMontoElegidoCentavos}
+                    setCobroActivo={setCobroActivo}
+                    cargarDetalle={cargarDetalle}
+                    showAgendarForm={showAgendarForm}
+                    setShowAgendarForm={setShowAgendarForm}
+                    agendarForm={agendarForm}
+                    setAgendarForm={setAgendarForm}
+                    agendarStatus={agendarStatus}
+                    agendarSeguimiento={agendarSeguimiento}
+                    cancelarSeguimiento={cancelarSeguimiento}
+                    cronState={cronState}
+                    correrCron={correrCron}
+                    verificadoMap={verificadoMap}
+                    verificarMerkleAbono={verificarMerkleAbono}
+                    cobroActivo={cobroActivo}
+                    vapiPhase={vapiResult.phase}
+                    chatHistory={chatHistory}
+                  />
+                </section>
+
+                <section className="cc-col" aria-label="Central de cobros CoDi y acciones">
+                  <CentralCobroPanel
+                    activeCuenta={activeCuenta}
+                    saldoCuentaActiva={saldoCuentaActiva}
+                    montoACobrar={montoACobrar}
+                    metodo={metodo}
+                    setMetodo={setMetodo}
+                    payerPhone={payerPhone}
+                    setPayerPhone={setPayerPhone}
+                    usarRfc={usarRfc}
+                    setUsarRfc={setUsarRfc}
+                    rfc={rfc}
+                    setRfc={setRfc}
+                    loading={loading}
+                    error={error}
+                    generarCobro={generarCobro}
+                    cobroActivo={cobroActivo}
+                    copiedLink={copiedLink}
+                    setCopiedLink={setCopiedLink}
+                    vapiPhone={vapiPhone}
+                    setVapiPhone={setVapiPhone}
+                    vapiPhonePreview={vapiPhonePreview}
+                    showPhoneEdit={showPhoneEdit}
+                    setShowPhoneEdit={setShowPhoneEdit}
+                    vapiResult={vapiResult}
+                    lanzarVapi={lanzarVapi}
+                    waState={waState}
+                    enviarRecordatorioWhatsApp={enviarRecordatorioWhatsApp}
+                    chatInput={chatInput}
+                    setChatInput={setChatInput}
+                    chatHistory={chatHistory}
+                    chatLoading={chatLoading}
+                    enviarNegociacion={enviarNegociacion}
+                  />
+                </section>
+              </div>
+            </>
+          )}
+
+          {activeView === "integraciones" && (
+            <IntegracionesPanel
+              onCuentasImportadas={(nuevas) => {
+                if (!nuevas.length) return;
+                setCuentas((prev) => {
+                  const ids = new Set(prev.map((c) => c.id));
+                  return [...nuevas.filter((n) => !ids.has(n.id)), ...prev];
+                });
+                setActiveId(nuevas[0].id);
+                setActiveView("cobranza");
+                setActiveNav("dashboard");
+              }}
+            />
+          )}
+
+          {activeView === "politica" && (
+            <PoliticaCronStrip
+              politica={politica}
+              showPoliticaPanel={showPoliticaPanel}
+              setShowPoliticaPanel={setShowPoliticaPanel}
+              politicaForm={politicaForm}
+              setPoliticaForm={setPoliticaForm}
+              politicaStatus={politicaStatus}
+              guardarPolitica={guardarPolitica}
+              cronState={cronState}
+              correrCron={correrCron}
+            />
+          )}
+        </main>
       </div>
+
+      <PilotoModal open={showPilotoModal} onClose={() => setShowPilotoModal(false)}>
+        {pilotoSlot}
+      </PilotoModal>
     </div>
   );
 }

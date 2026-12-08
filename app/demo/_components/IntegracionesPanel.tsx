@@ -155,10 +155,13 @@ export default function IntegracionesPanel({
   }
 
   return (
-    <div className="card" style={{ background: "var(--panel-2)", borderColor: "rgba(212,175,55,0.35)" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
-        <div style={{ fontWeight: 700, fontSize: 13.5 }}>
-          Conectores CRM, ERP México, Webhook &amp; Servidor MCP
+    <div className="cc-section-card" style={{ borderColor: "var(--cc-border)" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+        <div>
+          <div className="eyebrow" style={{ fontSize: 10 }}>Ecosistema &amp; Conectores</div>
+          <div style={{ fontWeight: 700, fontSize: 16, marginTop: 2 }}>
+            Conectores CRM, ERP México, Webhook &amp; Servidor MCP
+          </div>
         </div>
         <button className="btn btn-secondary btn-sm" type="button" onClick={cargar}>
           <RefreshIcon size={12} />
@@ -167,17 +170,17 @@ export default function IntegracionesPanel({
       </div>
 
       {statusMsg.ok && (
-        <p className="hint" style={{ color: "var(--ok)", fontSize: 12, margin: "0 0 8px" }}>
+        <p className="hint" style={{ color: "var(--cc-ok)", fontSize: 12, margin: "0 0 10px" }}>
           {statusMsg.ok}
         </p>
       )}
       {statusMsg.err && (
-        <p className="hint" style={{ color: "var(--danger)", fontSize: 12, margin: "0 0 8px" }}>
+        <p className="hint" style={{ color: "var(--cc-danger)", fontSize: 12, margin: "0 0 10px" }}>
           {statusMsg.err}
         </p>
       )}
 
-      <div style={{ display: "grid", gap: 10 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 12 }}>
         {/* HubSpot CRM */}
         <div className="receipt-box" style={{ marginTop: 0, padding: "11px 13px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
