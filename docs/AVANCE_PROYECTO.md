@@ -92,7 +92,16 @@
 
 ---
 
-## 5. Pendientes administrativos para el cierre del hackatón
+## 5. Actualización reciente — Parcialidades reales, voz confirmada e identidad Saldado
+
+- **Acumulación real de abonos parciales:** el webhook de pey acumula `pagado_centavos` por cuenta, mantiene `estatus: "en_cobro"` hasta liquidar el 100%, timbra CFDI 4.0 por cada abono y actualiza el calendario quincenal (`cuota pagada` vs `pendiente`) verificado con abono real de `$0.30 MXN` sobre `$1.00 MXN` (`2ea6442e-26a6-45f3-934f-6c77314e28f4`, CFDI `77E65ACD-4F2B-4764-A928-EE09C6C1305B`).
+- **Voz IA mexicana + validación en llamada:** [`lib/vapi/money-words.ts`](../lib/vapi/money-words.ts) y [`app/api/vapi/webhook/route.ts`](../app/api/vapi/webhook/route.ts) convierten montos a palabras en español mexicano e incorporan `verificar_estado_pago` para confirmar el pago en vivo y anunciar saldo restante + próximas fechas antes de despedirse.
+- **Identidad visual propia y landing limpia:** logotipo geométrico Saldado (`SaldadoLogo` + `app/icon.svg`), nueva composición visual en el Hero conceptual de voz IA hacia liquidación instantánea y encabezado limpio sin el badge previo.
+- **Backlog documentado (por construir):** los 3 requerimientos de automatización total (panel configurable de política de cobranza, reagendamiento automático de llamadas a fecha futura como *"llámame en 15 días"* y ejecución autónoma vía cron de cuotas 2..N) quedaron registrados en [`PLAN_DE_TRABAJO.md`](PLAN_DE_TRABAJO.md#pr%C3%B3xima-iteraci%C3%B3n--backlog-de-automatizaci%C3%B3n-total-por-hacer).
+
+---
+
+## 6. Pendientes administrativos para el cierre del hackatón
 
 1. **Registro en `pey.build` (antes del 10 dic 23:59 CDMX):** crear proyecto + vincular equipo usando los textos de [`ENTREGA_HACKATON.md`](../ENTREGA_HACKATON.md).
 2. **Video demo ≤3 min y envío final (antes del 12 dic 23:59 CDMX):** grabar siguiendo el guion de [`ENTREGA_HACKATON.md`](../ENTREGA_HACKATON.md) (pago real de `$1.00 MXN` con `+ Crear cuenta demo ($1.00)`).

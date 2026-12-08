@@ -22,6 +22,7 @@ import {
   PhoneIcon,
   PlusIcon,
   RefreshIcon,
+  SaldadoLogo,
   UploadIcon,
 } from "@/components/Icons";
 
@@ -670,7 +671,7 @@ export default function DemoClient({
       <div className="channel-bar">
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
           <Link href="/" className="nav-brand" style={{ fontSize: 16 }}>
-            <span className="nav-dot" aria-hidden />
+            <SaldadoLogo size={24} />
             <span>Saldado</span>
           </Link>
           <span style={{ color: "var(--border)", fontSize: 14 }}>|</span>

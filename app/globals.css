@@ -106,7 +106,7 @@ h1, h2, h3, .font-display { font-family: var(--font-display-stack); letter-spaci
 }
 .hero-scrim-left {
   position: absolute; inset: 0;
-  background: linear-gradient(96deg, rgba(13, 14, 16, 0.95) 0%, rgba(13, 14, 16, 0.82) 44%, rgba(13, 14, 16, 0.35) 100%);
+  background: linear-gradient(96deg, rgba(13, 14, 16, 0.92) 0%, rgba(13, 14, 16, 0.58) 46%, rgba(13, 14, 16, 0.18) 100%);
 }
 .hero-scrim-bottom {
   position: absolute; inset: 0;
@@ -135,7 +135,7 @@ h1, h2, h3, .font-display { font-family: var(--font-display-stack); letter-spaci
 }
 .hero-title-left {
   font-size: clamp(38px, 5.4vw, 66px);
-  font-weight: 700; line-height: 1.03; margin: 20px 0 0; max-width: 14ch;
+  font-weight: 700; line-height: 1.03; margin: 0; max-width: 14ch;
 }
 .hero-sub-left {
   margin: 20px 0 0; max-width: 52ch;

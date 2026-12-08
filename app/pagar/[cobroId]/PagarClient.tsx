@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
+import { SaldadoLogo } from "@/components/Icons";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 
 interface PagarProps {
@@ -129,7 +130,10 @@ export default function PagarClient({ cobro }: PagarProps) {
     <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 20 }}>
       <div className="card" style={{ width: "100%", maxWidth: 440, padding: 24 }}>
         <div className="brand" style={{ justifyContent: "space-between" }}>
-          <h1>Saldado</h1>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <SaldadoLogo size={24} />
+            <h1>Saldado</h1>
+          </div>
           <span className={`badge badge-${estatus === "pagada" ? "pagada" : "en_cobro"}`}>
             {estatus}
           </span>

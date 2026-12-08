@@ -34,13 +34,21 @@ El mínimo que **califica y ya es ganador**:
 
 ## P2 — Remate (solo si P0+P1 sólidos)
 
-- [x] **Voz IA** (`app/api/vapi/llamar/route.ts`): disparador controlado desde `/demo` con rate-limit estricto y modo seguro `dry_run` auditado (listo para live si se agregan credenciales `VAPI_*`).
+- [x] **Voz IA en vivo** (`app/api/vapi/llamar/route.ts`, `app/api/vapi/webhook/route.ts`): llamada en español mexicano con rate-limit estricto (`3 req / 5 min`), tool calling en tiempo real (`generar_cobro_codi` + `verificar_estado_pago`), montos en palabras y confirmación de abono + próximas fechas antes de colgar.
 - [x] **Recibo verificable** (`lib/audit/merkle.ts`): hash Merkle SHA-256 en TypeScript puro visible y verificable en el recibo `PAGADO ✓` (sin blockchain).
 - [ ] **Grafo de Flow Studio** iluminándose al caer el webhook (remate visual opcional, no requerido para entrega).
 
 ## Visión (NO se codea, solo en el pitch)
 
 - MCP-native (scaffold ya existe en `aurbit-acg/packages/aurbit-mcp-server`) — se menciona/enseña si un juez pregunta.
+
+---
+
+## Próxima iteración — Backlog de automatización total (por hacer)
+
+- [ ] **Panel configurable de Política de Cobranza en `/demo`**: permitir editar desde el tablero el máximo de parcialidades, porcentaje mínimo de primer pago, descuento máximo por pronto pago y frecuencia entre cuotas (semanal/quincenal/mensual), guardado en Supabase (`GET`/`PUT /api/politica`) y consumido en vivo por Vapi, Twilio, Claude y el calendario.
+- [ ] **Reagendamiento automático de llamadas / promesas futuras ("llámame en 15 días")**: cuando el deudor indique en llamada o WhatsApp que hoy no puede pagar pero propone otra fecha, agregar tool `agendar_seguimiento` (Vapi + Claude) y tabla `seguimientos_programados` en Supabase para que un cron dispare automáticamente la llamada o recordatorio en la fecha pactada.
+- [ ] **Ejecución autónoma de cuotas pendientes futuras (cuotas 2..N) sin supervisión humana**: cron diario (`POST/GET /api/cron/cobros-programados` con Vercel Cron + `CRON_SECRET`) que detecte cuotas vencidas del calendario acordado, genere automáticamente el cobro CoDi exacto de la cuota pendiente, lo envíe por WhatsApp/SMS y escale a llamada de voz Vapi si no se liquida.
 
 ---
 

@@ -5,6 +5,7 @@ import {
   CalendarIcon,
   FileCheckIcon,
   PhoneIcon,
+  SaldadoLogo,
   ShieldIcon,
   WalletIcon,
   ZapIcon,
@@ -101,7 +102,7 @@ export default function Home() {
       {/* NAV FLOTANTE */}
       <nav className="nav-floating">
         <Link href="/" className="nav-brand">
-          <span className="nav-dot" aria-hidden />
+          <SaldadoLogo size={28} />
           <span>Saldado</span>
         </Link>
         <div className="nav-links">
@@ -118,8 +119,8 @@ export default function Home() {
       <header className="hero-full">
         <div className="hero-bg" aria-hidden>
           <picture>
-            <source srcSet="/hero-saldado.jpg" type="image/jpeg" />
-            <img src="/hero-saldado.png" alt="" />
+            <source srcSet="/hero-saldado.jpg?v=2" type="image/jpeg" />
+            <img src="/hero-saldado.png?v=2" alt="" />
           </picture>
           <div className="hero-scrim-left" />
           <div className="hero-scrim-bottom" />
@@ -127,10 +128,6 @@ export default function Home() {
 
         <div className="hero-grid">
           <div>
-            <span className="hero-badge">
-              <span className="dot dot-on" />
-              Cobranza autónoma · CoDi directo vía pey
-            </span>
             <h1 className="hero-title-left">
               Cobra solo. Tu flujo, <span className="grad-text">liquidado</span>
               <span className="gold">.</span>
