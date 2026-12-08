@@ -510,6 +510,121 @@ h1, h2, h3, .font-display { font-family: var(--font-display-stack); letter-spaci
 .cobro-live-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; font-family: var(--font-mono); font-size: 10.5px; color: var(--faint); }
 .cobro-live-cfdi { color: var(--ok); font-weight: 700; }
 
+/* Carrusel horizontal curado tipo Instagram + modal Banxico + "Tu prueba en vivo" */
+.ig-carousel-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ig-carousel-track {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  padding: 6px 2px 12px;
+  width: 100%;
+  scrollbar-width: thin;
+}
+.ig-carousel-track::-webkit-scrollbar { height: 6px; }
+.ig-carousel-track::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+.ig-card-interactive {
+  scroll-snap-align: start;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font-family: inherit;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.ig-card-interactive:hover {
+  transform: translateY(-3px);
+  border-color: var(--gold);
+  box-shadow: var(--glow-gold);
+}
+.ig-card-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--gold);
+}
+.ig-carousel-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 20px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.ig-carousel-btn:hover { border-color: var(--gold); color: var(--gold); }
+@media (max-width: 640px) { .ig-carousel-btn { display: none; } }
+
+.live-judge-box {
+  margin-top: 22px;
+  background: radial-gradient(90% 140% at 0% 0%, rgba(212, 175, 55, 0.08), transparent 60%), var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 22px 24px;
+  box-shadow: var(--shadow-card);
+}
+.live-judge-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.proof-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(9, 10, 12, 0.78);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+.proof-modal-card {
+  position: relative;
+  width: 100%;
+  max-width: 620px;
+  max-height: 90vh;
+  overflow-y: auto;
+  border-radius: 18px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 24px;
+  box-shadow: var(--shadow-card);
+}
+.proof-modal-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.proof-modal-close:hover { border-color: var(--gold); }
+
 /* ══════════════════════════════════════════════════════════════════════════
    COMMAND CENTER /demo — SISTEMA DUAL OSCURO + CLARO (App Shell 100vh)
    ══════════════════════════════════════════════════════════════════════════ */

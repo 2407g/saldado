@@ -1,9 +1,11 @@
 /**
- * GET /api/cobros/recientes — feed público (solo lectura) de los últimos cobros
- * CoDi reales generados, para el carrusel "en vivo" de la landing. Sin datos
- * sensibles: nombre del cliente, concepto, monto, método, referencia y estatus.
+ * GET /api/cobros/recientes — feed público (solo lectura) de cobros CoDi reales
+ * y liquidados (`estatus = "pagado"`), curado para el carrusel de pruebas reales
+ * de la landing. Incluye evidencia verificable (Banxico CEP, pey, UUID CFDI 4.0,
+ * Merkle SHA-256 y enlaces PDF/XML) sin exponer teléfonos ni llaves.
  */
 import { NextResponse } from "next/server";
+import { computeReceiptMerkle } from "@/lib/audit/merkle";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +14,7 @@ const DEMO_NEGOCIO_ID = "00000000-0000-0000-0000-0000000000a1";
 
 export interface CobroRecienteDTO {
   id: string;
+  cuentaId: string;
   clienteNombre: string;
   concepto: string;
   metodo: string;
@@ -20,7 +23,17 @@ export interface CobroRecienteDTO {
   estatus: string;
   pagado: boolean;
   creadoEl: string;
+  pagadoEl: string | null;
+  peyTransactionId: string | null;
+  peyChargeId: string | null;
   tieneCfdi: boolean;
+  uuidCfdi: string | null;
+  receptorRfc: string | null;
+  pdfUrl: string | null;
+  xmlUrl: string | null;
+  reciboUrl: string;
+  merkleRoot: string;
+  banxicoCepUrl: string;
 }
 
 export async function GET() {
@@ -28,10 +41,14 @@ export async function GET() {
     const sb = supabaseAdmin();
     const { data: cobros } = await sb
       .from("cobros")
-      .select("id, cuenta_id, metodo, monto_centavos, num_ref, estatus, creado_el")
+      .select(
+        "id, cuenta_id, pey_charge_id, pey_transaction_id, metodo, monto_centavos, num_ref, estatus, creado_el, pagado_el",
+      )
       .eq("negocio_id", DEMO_NEGOCIO_ID)
+      .eq("estatus", "pagado")
+      .order("pagado_el", { ascending: false, nullsFirst: false })
       .order("creado_el", { ascending: false })
-      .limit(18);
+      .limit(12);
 
     const lista = cobros ?? [];
     if (lista.length === 0) return NextResponse.json({ ok: true, cobros: [] });
@@ -41,45 +58,71 @@ export async function GET() {
 
     const [{ data: cuentas }, { data: facturas }] = await Promise.all([
       sb.from("cuentas_por_cobrar").select("id, cliente_nombre, concepto").in("id", cuentaIds),
-      sb.from("facturas").select("cobro_id").in("cobro_id", cobroIds),
+      sb
+        .from("facturas")
+        .select("cobro_id, uuid_cfdi, receptor_rfc, timbrado_el")
+        .in("cobro_id", cobroIds)
+        .order("timbrado_el", { ascending: false }),
     ]);
 
     const nombrePorCuenta = new Map(
-      (cuentas ?? []).map((c) => [String(c.id), { nombre: String(c.cliente_nombre), concepto: String(c.concepto) }]),
+      (cuentas ?? []).map((c) => [
+        String(c.id),
+        { nombre: String(c.cliente_nombre), concepto: String(c.concepto) },
+      ]),
     );
-    const cobrosConCfdi = new Set((facturas ?? []).map((f) => String(f.cobro_id)));
 
-    const dtoAll: CobroRecienteDTO[] = lista.map((c) => {
-      const info = nombrePorCuenta.get(String(c.cuenta_id));
+    const facturaPorCobro = new Map<
+      string,
+      { uuidCfdi: string | null; receptorRfc: string | null }
+    >();
+    for (const f of facturas ?? []) {
+      const cid = String(f.cobro_id);
+      if (!facturaPorCobro.has(cid)) {
+        facturaPorCobro.set(cid, {
+          uuidCfdi: (f.uuid_cfdi as string | null) ?? null,
+          receptorRfc: (f.receptor_rfc as string | null) ?? "XAXX010101000",
+        });
+      }
+    }
+
+    const dto: CobroRecienteDTO[] = lista.map((c) => {
+      const cobroId = String(c.id);
+      const cuentaId = String(c.cuenta_id);
+      const info = nombrePorCuenta.get(cuentaId);
+      const fac = facturaPorCobro.get(cobroId);
+      const peyTransactionId = (c.pey_transaction_id as string | null) ?? null;
+      const peyChargeId = (c.pey_charge_id as string | null) ?? null;
+      const merkle = computeReceiptMerkle({
+        cuentaId,
+        montoCentavos: Number(c.monto_centavos),
+        peyTransactionId: String(peyTransactionId ?? peyChargeId ?? cobroId),
+        uuidCfdi: fac?.uuidCfdi ?? null,
+      });
+
       return {
-        id: String(c.id),
+        id: cobroId,
+        cuentaId,
         clienteNombre: info?.nombre ?? "Cliente",
         concepto: info?.concepto ?? "Servicio",
         metodo: String(c.metodo),
         montoCentavos: Number(c.monto_centavos),
         numRef: String(c.num_ref),
         estatus: String(c.estatus),
-        pagado: String(c.estatus) === "pagado",
+        pagado: true,
         creadoEl: String(c.creado_el),
-        tieneCfdi: cobrosConCfdi.has(String(c.id)),
+        pagadoEl: (c.pagado_el as string | null) ?? null,
+        peyTransactionId,
+        peyChargeId,
+        tieneCfdi: Boolean(fac),
+        uuidCfdi: fac?.uuidCfdi ?? null,
+        receptorRfc: fac?.receptorRfc ?? null,
+        pdfUrl: fac ? `/api/cuentas/${cuentaId}/recibo/archivo?formato=pdf&cobroId=${cobroId}` : null,
+        xmlUrl: fac ? `/api/cuentas/${cuentaId}/recibo/archivo?formato=xml&cobroId=${cobroId}` : null,
+        reciboUrl: `/api/cuentas/${cuentaId}/recibo?cobroId=${cobroId}`,
+        merkleRoot: merkle.root,
+        banxicoCepUrl: "https://www.banxico.org.mx/cep/",
       };
-    });
-
-    // Deduplicar pendientes: conservar todos los pagados + máx. 1 pendiente más reciente por cuenta.
-    const seenPendingCuenta = new Set<string>();
-    const cuentaByCobroId = new Map(lista.map((c) => [String(c.id), String(c.cuenta_id)]));
-    const dto = dtoAll.filter((c) => {
-      if (c.pagado) return true;
-      const cid = cuentaByCobroId.get(c.id) ?? c.id;
-      if (seenPendingCuenta.has(cid)) return false;
-      seenPendingCuenta.add(cid);
-      return true;
-    });
-
-    // Pagados primero (lucen "verde" con CFDI); dentro de cada grupo, los más recientes.
-    dto.sort((a, b) => {
-      if (a.pagado !== b.pagado) return a.pagado ? -1 : 1;
-      return b.creadoEl.localeCompare(a.creadoEl);
     });
 
     return NextResponse.json({ ok: true, cobros: dto });
