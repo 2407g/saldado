@@ -21,7 +21,7 @@ El flujo de efectivo es el dolor #1 de toda PyME mexicana: se persiguen facturas
 - **Supabase** (Postgres + RLS + Realtime) — estado en vivo, planes de pago, auditoría y migraciones `001`–`004`.
 - **API de pey** (`api.pey.mx`) — CoDi directo al negocio (QR / Push / Enlace) + Standard Webhooks + `GET /transaction/{id}`.
 - **Facturapi** — timbrado automático CFDI 4.0 por cada abono o liquidación (`XAXX010101000` o RFC receptor).
-- **Anthropic Claude + Vapi + Twilio** — negociación con tool calling estricto, voz es-MX con confirmación verbal de pagos y mensajería bidireccional WhatsApp/SMS.
+- **Anthropic Claude + Vapi + Twilio** — negociación con tool calling estricto, voz es-MX con confirmación verbal de pagos, mensajería bidireccional WhatsApp/SMS y prellenado OCR asistido de tickets (`POST /api/ocr/ticket`, reciclado de `finanzas-tech/aurbit-ads`, con confirmación humana obligatoria).
 - **Vercel Cron** (`vercel.json`) — barrido diario autónomo de callbacks reagendados y cuotas futuras `2..N`.
 
 ## Documentación

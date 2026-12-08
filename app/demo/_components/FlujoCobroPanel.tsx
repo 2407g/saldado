@@ -193,22 +193,19 @@ export default function FlujoCobroPanel({
   }
 
   const canContact = Boolean(vapiPhonePreview || activeCuenta.has_phone);
-  const maskedPhone = vapiPhonePreview
-    ? `••• ••• ${vapiPhonePreview.local10.slice(-4)}`
-    : activeCuenta.cliente_tel ?? null;
 
   return (
     <div className="cc-section-card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       {/* Encabezado limpio estilo mockup */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 19 }}>Flujo de cobro — {activeCuenta.cliente_nombre}</h2>
-          <div className="concepto" style={{ marginTop: 3 }}>
+          <h2 style={{ margin: 0, fontSize: 23, letterSpacing: "-0.02em" }}>Flujo de cobro — {activeCuenta.cliente_nombre}</h2>
+          <div className="concepto" style={{ marginTop: 4, fontSize: 13 }}>
             <strong className="tabular" style={{ color: isPagada ? "var(--cc-ok)" : "var(--cc-gold)" }}>
               {isPagada ? mxn(0) : mxn(montoACobrar)}
             </strong>{" "}
             · {activeCuenta.concepto}
-            {maskedPhone ? ` · Tel ${maskedPhone}` : ""}
+            {` · ID: #SAL-${activeCuenta.id.replace(/-/g, "").slice(0, 4).toUpperCase()}`}
             {prontoPagoPct > 0 && !isPagada ? ` · ${Math.round(prontoPagoPct * 100)}% pronto pago` : ""}
           </div>
         </div>
@@ -723,9 +720,7 @@ export default function FlujoCobroPanel({
 
         <div className="chat-log" style={{ maxHeight: 210, marginBottom: 0 }}>
           <div className="cc-msg-assistant">
-            <div style={{ fontSize: 10.5, fontWeight: 700, opacity: 0.85, marginBottom: 3 }}>
-              Saldado · Asistente
-            </div>
+            <div className="cc-msg-author">Saldado · Asistente</div>
             <div>
               {isPagada
                 ? `Hola ${activeCuenta.cliente_nombre}, confirmamos tu pago de ${mxn(activeCuenta.monto_centavos)}. Tu CFDI 4.0 y recibo Merkle están listos.`

@@ -28,7 +28,7 @@ export default function KpiSummaryRow({
     <section className="cc-kpi-3" aria-label="Indicadores financieros en vivo">
       <div className="cc-kpi3-card">
         <div className="cc-kpi3-head">
-          <WalletIcon size={15} style={{ color: "var(--cc-gold)" }} />
+          <WalletIcon size={20} style={{ color: "var(--cc-text)" }} />
           <span>Saldo por cobrar</span>
         </div>
         <div className="cc-kpi3-val">{mxn(porCobrarCentavos)}</div>
@@ -39,7 +39,7 @@ export default function KpiSummaryRow({
 
       <div className="cc-kpi3-card">
         <div className="cc-kpi3-head">
-          <ActivityIcon size={15} style={{ color: "var(--cc-ok)" }} />
+          <ActivityIcon size={20} style={{ color: "var(--cc-ok)" }} />
           <span>Recuperado</span>
         </div>
         <div className="cc-kpi3-val" style={{ color: "var(--cc-ok)" }}>
@@ -52,13 +52,13 @@ export default function KpiSummaryRow({
 
       <div className="cc-kpi3-card">
         <div className="cc-kpi3-head">
-          <ZapIcon size={15} style={{ color: "var(--cc-gold)" }} />
+          <ZapIcon size={20} style={{ color: "var(--cc-gold)" }} />
           <span>Ahorro CoDi</span>
         </div>
         <div className="cc-kpi3-val" style={{ color: "var(--cc-gold)" }}>
           {mxn(ahorroCodiCentavos)}
         </div>
-        <div className="cc-kpi3-sub">4.176% vs tarjeta (CoDi 0%)</div>
+        <div className="cc-kpi3-sub">vs tarjeta (CoDi 0%)</div>
       </div>
     </section>
   );

@@ -33,7 +33,7 @@ import SessionStatusBar from "./_components/SessionStatusBar";
 import KpiSummaryRow from "./_components/KpiSummaryRow";
 import PoliticaCronStrip from "./_components/PoliticaCronStrip";
 import IntegracionesPanel from "./_components/IntegracionesPanel";
-import AgendaDeudores, { type AgendaFilter } from "./_components/AgendaDeudores";
+import AgendaDeudores, { type AgendaFilter, type AgendaFormState } from "./_components/AgendaDeudores";
 import FlujoCobroPanel from "./_components/FlujoCobroPanel";
 import PilotoModal from "./_components/PilotoModal";
 import QrCodiModal from "./_components/QrCodiModal";
@@ -165,13 +165,14 @@ export default function DemoClient({
     loading: false,
   });
 
-  // Alta manual / Sheet
+  // Alta manual / Sheet / OCR
   const [showAgendaForm, setShowAgendaForm] = useState(false);
-  const [agendaForm, setAgendaForm] = useState({
+  const [agendaForm, setAgendaForm] = useState<AgendaFormState>({
     clienteNombre: "",
     telefono: "",
     concepto: "",
     montoPesos: "1.00",
+    venceEl: "",
   });
   const [agendaStatus, setAgendaStatus] = useState<{ loading: boolean; err?: string }>({ loading: false });
   const [creatingDemo, setCreatingDemo] = useState(false);
@@ -607,6 +608,11 @@ export default function DemoClient({
   }
 
   async function registrarDeudor() {
+    const montoNum = Number(agendaForm.montoPesos);
+    if (!Number.isFinite(montoNum) || montoNum < 0.01) {
+      setAgendaStatus({ loading: false, err: "Ingresa un monto válido mayor a $0.00 MXN" });
+      return;
+    }
     setAgendaStatus({ loading: true });
     try {
       const res = await fetch("/api/cuentas", {
@@ -616,7 +622,8 @@ export default function DemoClient({
           clienteNombre: agendaForm.clienteNombre.trim(),
           telefono: agendaForm.telefono.trim(),
           concepto: agendaForm.concepto.trim(),
-          montoPesos: Number(agendaForm.montoPesos),
+          montoPesos: montoNum,
+          ...(agendaForm.venceEl?.trim() ? { venceEl: agendaForm.venceEl.trim() } : {}),
         }),
       });
       const data = await res.json();
@@ -629,7 +636,7 @@ export default function DemoClient({
       };
       setCuentas((prev) => (prev.some((c) => c.id === nueva.id) ? prev : [nueva, ...prev]));
       setActiveId(nueva.id);
-      setAgendaForm({ clienteNombre: "", telefono: "", concepto: "", montoPesos: "1.00" });
+      setAgendaForm({ clienteNombre: "", telefono: "", concepto: "", montoPesos: "1.00", venceEl: "" });
       setShowAgendaForm(false);
       setAgendaStatus({ loading: false });
     } catch (e) {

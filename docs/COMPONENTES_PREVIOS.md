@@ -26,6 +26,7 @@
 | OAuth multi-tenant 1-clic (HubSpot / Salesforce) | `aurbit-ads/lib/oauth/{config,tokens}.ts`, `aurbit-ads/app/api/integrations/oauth/[provider]/*`, `032_oauth_connections.sql` | Adaptado a `lib/oauth/{config,tokens}.ts`, `app/api/integraciones/oauth/[provider]/{connect,callback}/route.ts` y `005_integraciones.sql` con `SALDADO_ENCRYPTION_KEY`. |
 | Catálogo de integraciones por negocio | `aurbit-ads/lib/integrations-catalog.ts` | Patrón adaptado en `lib/integraciones/{catalogo,store}.ts` (con CRM, Alegra/Bind, Webhook HMAC y MCP). |
 | Servidor MCP stdio | `packages/aurbit-acg/packages/aurbit-mcp-server` | Estructura base adaptada en `packages/saldado-mcp` (6 herramientas conectadas al endpoint remoto `/api/mcp`). |
+| Prellenado OCR asistido de tickets (Claude Vision) | `finanzas-tech/aurbit-ads/app/api/inventario/extract-factura/route.ts` + `finanzas-tech/Tlv-driver/aurbit-dispatch/src/app/api/fleet/ocr-ticket/route.ts` | Reciclado en `lib/ocr/ticket.ts` + `app/api/ocr/ticket/route.ts` para extraer nombre, monto MXN, fecha y referencia sin insertar en BD hasta confirmación humana en `AgendaDeudores.tsx`. |
 
 ## Explícitamente NO usado (para cumplir reglas del hackatón)
 
