@@ -121,39 +121,41 @@ export default function AgendaDeudores({
       </div>
 
       {/* Buscador + Botones + Nuevo e Importar Sheet */}
-      <div className="cc-search-row">
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <div className="cc-search-wrap">
           <SearchIcon size={13} className="cc-search-ico" />
           <input
             className="cc-search-input"
-            placeholder="Buscar deudor…"
+            placeholder="Buscar deudor o concepto…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             aria-label="Buscar deudor por nombre o concepto"
           />
         </div>
-        <button
-          className="btn btn-sm"
-          type="button"
-          onClick={() => {
-            setShowAgendaForm((v) => !v);
-            setShowSheetBox(false);
-          }}
-        >
-          <PlusIcon size={13} />
-          Nuevo
-        </button>
-        <button
-          className="btn btn-secondary btn-sm"
-          type="button"
-          onClick={() => {
-            setShowSheetBox((v) => !v);
-            setShowAgendaForm(false);
-          }}
-        >
-          <UploadIcon size={13} />
-          Importar Sheet
-        </button>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+          <button
+            className="btn btn-sm"
+            type="button"
+            onClick={() => {
+              setShowAgendaForm((v) => !v);
+              setShowSheetBox(false);
+            }}
+          >
+            <PlusIcon size={13} />
+            Nuevo
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            type="button"
+            onClick={() => {
+              setShowSheetBox((v) => !v);
+              setShowAgendaForm(false);
+            }}
+          >
+            <UploadIcon size={13} />
+            Importar Sheet
+          </button>
+        </div>
       </div>
 
       {/* Filtros tipo píldora */}

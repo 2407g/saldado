@@ -669,6 +669,11 @@ h1, h2, h3, .font-display { font-family: var(--font-display-stack); letter-spaci
 .demo-shell[data-theme="light"] .badge-pagada { background: #D1FAE5; color: #047857; }
 .demo-shell[data-theme="light"] .badge-vigente { background: #E0E7FF; color: #1D4ED8; }
 .demo-shell[data-theme="light"] .badge-parcial { background: #FEF3C7; color: #B45309; }
+.demo-shell[data-theme="light"] .tab-active {
+  background: #FEF3C7;
+  color: #854D0E;
+  border-color: #D4AF37;
+}
 .demo-shell[data-theme="light"] .installment-paid {
   background: #ECFDF5;
   border-color: #A7F3D0;
@@ -985,7 +990,7 @@ h1, h2, h3, .font-display { font-family: var(--font-display-stack); letter-spaci
 /* Franja superior de inteligencia + KPIs (5 tarjetas) */
 .cc-kpi-strip {
   display: grid;
-  grid-template-columns: 2.2fr 1fr 1fr 1fr 1fr;
+  grid-template-columns: 1.95fr 0.95fr 0.9fr 1.15fr 0.9fr;
   gap: 10px;
   flex-shrink: 0;
 }
@@ -1038,6 +1043,8 @@ h1, h2, h3, .font-display { font-family: var(--font-display-stack); letter-spaci
   font-family: var(--font-mono);
   color: var(--cc-wave);
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .cc-wave-bars {
   display: flex;
@@ -1197,18 +1204,19 @@ h1, h2, h3, .font-display { font-family: var(--font-display-stack); letter-spaci
 }
 .cc-filter-pills {
   display: flex;
-  gap: 5px;
+  gap: 4px;
   flex-wrap: wrap;
 }
 .cc-filter-pill {
-  padding: 4px 9px;
+  padding: 3px 8px;
   border-radius: 999px;
   border: 1px solid var(--cc-border);
   background: var(--cc-elevated);
   color: var(--cc-muted);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
   transition: all 0.14s ease;
 }
 .cc-filter-pill-active {
