@@ -25,3 +25,6 @@ create index if not exists idx_seguimientos_pendientes
   on seguimientos_programados(negocio_id, estatus, programado_para);
 
 alter table seguimientos_programados enable row level security;
+
+grant all on table seguimientos_programados to service_role;
+grant select, insert, update, delete on table seguimientos_programados to authenticated;

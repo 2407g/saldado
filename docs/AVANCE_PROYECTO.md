@@ -1,16 +1,16 @@
 # Bitácora y Estado de Avance — Saldado
 
-> Corte al **2026-12-07** · Hackatón México 2026 (`pey.build`)
+> Corte al **2026-12-08** · Hackatón México 2026 (`pey.build`)
 
 ---
 
 ## 1. Resumen ejecutivo
 
-**Saldado** está **100% operativo en producción**, con cobros CoDi reales contra `https://api.pey.mx`, webhook verificado con Standard Webhooks, actualización en vivo por Supabase Realtime, timbrado automático de CFDI 4.0 con Facturapi, recibo verificable Merkle SHA-256 en TypeScript puro, Cerebro de Cobranza conversacional y sincronización de cartera desde Google Sheets / CSV.
+**Saldado** está **100% operativo en producción**, con landing editorial en `/`, cobros CoDi reales contra `https://api.pey.mx`, webhook verificado con Standard Webhooks y acumulación de abonos parciales, actualización en vivo por Supabase Realtime, Voz IA mexicana en vivo (Vapi), WhatsApp/SMS bidireccional (Twilio + Claude), política de cobranza configurable, reagendamiento automático de llamadas, cron diario autónomo para cuotas `2..N`, timbrado automático de CFDI 4.0 (Facturapi) y recibo verificable Merkle SHA-256 en TypeScript puro.
 
-- **URL pública en producción (sin login):** `https://saldado-zeta.vercel.app/demo`
-- **Proyecto Vercel:** `g2407g3-6088/saldado` (último deploy verificado: `dpl_UaAM8hjWLhDTgQtbBVzjH5aVqVeQ`)
-- **Commits en `main`:** `807d14c` (Fases 1–4), `79b2c3e` (docs), `e20090e` (Vapi live tool calling), `f183d55` (Claude tool calling + mensajería Twilio + barra de canales) — repositorio limpio, sin secretos rastreados.
+- **URL pública en producción:** `https://saldado-zeta.vercel.app` (Landing) · `https://saldado-zeta.vercel.app/demo` (Tablero sin login)
+- **Proyecto Vercel:** `g2407g3-6088/saldado` (último deploy de app verificado: `dpl_FpH7iuM5iRViiPnvbSt6zT5ffUYC`)
+- **Commits principales en `main`:** `807d14c` (Fases 1–4), `79b2c3e` (docs), `e20090e` (Vapi live), `f183d55` (Claude + Twilio), `0f291f7` (parcialidades reales + Modo Piloto + rediseño editorial), `19afe32` (logo propio + nuevo arte Hero), `a6623f7` (política editable + reagendamiento + cron autónomo) — repositorio limpio, sin secretos rastreados.
 
 ---
 
@@ -71,23 +71,23 @@
 
 ---
 
-## 4. Verificaciones ejecutadas después del último build
+## 4. Verificaciones ejecutadas en producción tras los últimos deploys
 
 | Prueba | Resultado |
 |---|---|
 | `npx tsc --noEmit` | Exit `0` (sin errores de tipos) |
-| `npm run build` | Exit `0` (todas las rutas App Router y API compiladas) |
-| `vercel --prod --yes` | `READY` en `https://saldado-zeta.vercel.app` |
-| `GET /demo` | `200 OK` (`10,084` bytes HTML) |
+| `npm run build` | Exit `0` (todas las rutas App Router, `/api/politica`, `/api/seguimientos`, `/api/cron/cobros-programados` compiladas) |
+| `vercel --prod --yes` | `READY` (`dpl_FpH7iuM5iRViiPnvbSt6zT5ffUYC`) en `https://saldado-zeta.vercel.app` |
+| `GET /` | `200 OK` (landing editorial, `SaldadoLogo`, `/hero-saldado.jpg?v=2`, sin badge anterior) |
+| `GET /demo` | `200 OK` (panel de Política & Cron autónomo, Modo Piloto, Agenda y Expediente) |
+| `GET /icon.svg` | `200 OK` (`image/svg+xml`) |
 | `GET /api/cuentas/00000000-0000-0000-0000-0000000000c1/recibo` | `200 OK` (`uuidCfdi: B8794BF1-D595-407D-9422-0B48AA9618DE`, `merkle.root` presente) |
-| `GET /api/cuentas/.../recibo?verify=...` | `200 OK` (`verificado: true`) |
-| `GET /api/cuentas/.../recibo/archivo?formato=pdf` | `200 OK` (`application/pdf`, `93,675` bytes, firma `%PDF-`) |
-| `GET /api/cuentas/.../recibo/archivo?formato=xml` | `200 OK` (`application/xml; charset=utf-8`, `4,486` bytes) |
-| `GET /pagar/e4ed09e2-f08c-4ae4-9548-f73305e668d2` | `200 OK` |
-| `GET /` | `307` → `/demo` |
-| `POST /api/cobranza` (`"Pago el total ahora"`, `generarCobro: false`) | `200 OK` (`politica: "total"`, `parcialidades: 1`, `montoCobroCentavos: 1200`) |
-| `POST /api/vapi/webhook` (`status-update` + `tool-calls` fuera de política) | `200 OK` (`{ ok: true }` y `{ results: [{ toolCallId, result }] }`) |
-| `POST /api/twilio/webhook` (`From=+525500000002`, saludo) | `200 OK` (`text/xml` TwiML `<Response><Message>...</Message></Response>`) |
+| `GET /api/cuentas/2ea6442e-26a6-45f3-934f-6c77314e28f4/detalle` | `200 OK` (`pagadoCentavos: 30`, `saldoCentavos: 70`, `4` cuotas quincenales, CFDI `77E65ACD-4F2B-4764-A928-EE09C6C1305B`, política y seguimientos) |
+| `GET /api/cuentas/2ea6442e-26a6-45f3-934f-6c77314e28f4/recibo/archivo?formato=pdf` | `200 OK` (`application/pdf`, `93,984` bytes, firma `%PDF-`) |
+| `GET /api/politica` y `PUT /api/politica` | `200 OK` (actualización persistente verificada y defaults restaurados) |
+| `POST /api/cobranza` (`"Hoy no tengo dinero, llámame en 15 días"`) | `200 OK` (`intencion.tipo: "reagendar"`, `dias: 15`, seguimiento creado y limpiado vía `PATCH /api/seguimientos`) |
+| `POST /api/vapi/webhook` (`verificar_estado_pago` y `agendar_seguimiento`) | `200 OK` (validación verbal de saldo + confirmación exacta de fecha en español) |
+| `POST /api/cron/cobros-programados` (`dryRun: true`) | `200 OK` (`cuotasFuturas: 3` detectadas sin efectos secundarios) |
 | `GET /api/webhooks/pey/00000000-0000-0000-0000-0000000000a1` | `405 Method Not Allowed` (endpoint público esperando `POST`) |
 
 ---

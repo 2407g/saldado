@@ -1,6 +1,7 @@
 # Saldado — Entregable Oficial Hackatón México 2026
 
-> URL pública en producción (sin login): **https://saldado-zeta.vercel.app/demo**
+> Landing: **https://saldado-zeta.vercel.app**
+> Tablero demo en producción (sin login): **https://saldado-zeta.vercel.app/demo**
 
 ---
 
@@ -10,20 +11,20 @@ Para total cumplimiento con las reglas del Hackatón México 2026, declaramos ex
 
 ### Construido 100% durante el hackatón (código nuevo)
 - **Integración CoDi vía API de pey (producción):** `lib/pey/types.ts`, `lib/pey/adapter.ts`, `lib/pey/webhook.ts`, `lib/cobros.ts`, `app/api/cobros/route.ts`, `app/api/webhooks/pey/[negocioId]/route.ts`.
-- **Tablero split-screen y página hospedada de pago:** `app/demo/page.tsx`, `app/demo/DemoClient.tsx`, `app/pagar/[cobroId]/page.tsx`, `app/pagar/[cobroId]/PagarClient.tsx`, `app/globals.css`.
-- **Base de datos, RLS, Realtime y utilidades multi-tenant:** `infra/migrations/001_saldado_core.sql`, `infra/migrations/002_auditoria_rls.sql`, `infra/seed/seed.sql`, `lib/negocios.ts`, `lib/crypto.ts`, `lib/audit.ts`, `lib/rate-limit.ts`.
-- **Comprobante público, proxy PDF/XML y resiliencia multi-jurado:** `app/api/cuentas/[id]/recibo/route.ts`, `app/api/cuentas/[id]/recibo/archivo/route.ts`, `app/api/cuentas/demo/route.ts`.
-- **Cerebro de Cobranza (política de parcialidades + Claude tool calling):** `lib/cobranza/policy.ts`, `lib/cobranza/agent.ts`, `app/api/cobranza/route.ts`.
+- **Landing editorial, marca propia y tablero operativo:** `app/page.tsx`, `app/icon.svg`, `components/Icons.tsx`, `public/hero-saldado.jpg`, `public/hero-saldado.png`, `app/demo/page.tsx`, `app/demo/DemoClient.tsx`, `app/demo/PilotoCard.tsx`, `app/pagar/[cobroId]/page.tsx`, `app/pagar/[cobroId]/PagarClient.tsx`, `app/globals.css`.
+- **Base de datos, RLS, Realtime, parcialidades y utilidades:** `infra/migrations/001_saldado_core.sql`, `infra/migrations/002_auditoria_rls.sql`, `infra/migrations/003_pagos_parciales.sql`, `infra/migrations/004_politica_y_seguimientos.sql`, `infra/seed/seed.sql`, `lib/negocios.ts`, `lib/crypto.ts`, `lib/audit.ts`, `lib/rate-limit.ts`.
+- **Cartera, expediente, Piloto y comprobantes:** `app/api/cuentas/route.ts`, `app/api/cuentas/[id]/detalle/route.ts`, `app/api/cuentas/[id]/recibo/route.ts`, `app/api/cuentas/[id]/recibo/archivo/route.ts`, `app/api/cuentas/[id]/recordar/route.ts`, `app/api/cuentas/demo/route.ts`, `app/api/piloto/route.ts`.
+- **Cerebro de Cobranza, política configurable y motor autónomo:** `lib/cobranza/policy.ts`, `lib/cobranza/politica-store.ts`, `lib/cobranza/calendario.ts`, `lib/cobranza/agent.ts`, `lib/cobranza/seguimientos.ts`, `lib/cobranza/scheduler.ts`, `app/api/cobranza/route.ts`, `app/api/politica/route.ts`, `app/api/seguimientos/route.ts`, `app/api/cron/cobros-programados/route.ts`, `vercel.json`.
 - **Conector de cartera CSV / Google Sheet:** `lib/crm/sheet.ts`, `app/api/cartera/sync/route.ts`.
-- **Voz IA en vivo (Vapi tool calling) y Mensajería Twilio:** `lib/vapi/phone.ts`, `app/api/vapi/webhook/route.ts`, `lib/messaging/twilio.ts`, `app/api/twilio/webhook/route.ts`.
+- **Voz IA en vivo (Vapi) y Mensajería Twilio:** `lib/vapi/phone.ts`, `lib/vapi/money-words.ts`, `lib/vapi/call.ts`, `app/api/vapi/llamar/route.ts`, `app/api/vapi/webhook/route.ts`, `lib/messaging/twilio.ts`, `app/api/twilio/webhook/route.ts`.
 
 ### Componentes previos reciclados / patrones adaptados
 - **Timbrado CFDI 4.0 (`lib/cfdi/facturapi.ts`):** adaptado de `aurbit-ads/app/api/facturacion/timbrar/route.ts` con default `XAXX010101000` (Público en General) y switch opcional de RFC.
-- **Patrón de webhook idempotente (`app/api/webhooks/pey/[negocioId]/route.ts`):** estructura de verificación + tabla de idempotencia adaptada de `aurbit-ads/app/api/webhooks/stripe/lead/[negocioId]/route.ts`, reescrita para Standard Webhooks y `GET /transaction/{id}` de pey.
-- **Agente conversacional (`lib/cobranza/agent.ts`):** patrón de `aurbit-ads/lib/agents/text-agent.ts` adaptado con fallback determinista en español.
+- **Patrón de webhook idempotente (`app/api/webhooks/pey/[negocioId]/route.ts`):** estructura de verificación + tabla de idempotencia adaptada de `aurbit-ads/app/api/webhooks/stripe/lead/[negocioId]/route.ts`, reescrita para Standard Webhooks, `GET /transaction/{id}` de pey y acumulación de abonos parciales.
+- **Agente conversacional (`lib/cobranza/agent.ts`):** patrón de `aurbit-ads/lib/agents/text-agent.ts` adaptado con Claude tool calling y fallback determinista en español.
 - **Conector Sheet (`lib/crm/sheet.ts`):** patrón de `aurbit-ads/lib/engine/node-handlers.ts` adaptado a CSV público con validación anti-SSRF.
 - **Recibo verificable (`lib/audit/merkle.ts`):** hash Merkle SHA-256 en TypeScript puro adaptado de `packages/aurbit-acg/gateway/ReasoningAuditEngine.ts` (sin blockchain ni criptoactivos).
-- **Disparador de voz Vapi (`app/api/vapi/llamar/route.ts` + `app/api/vapi/webhook/route.ts`):** adaptado de `aurbit-ads/app/api/vapi/*` con rate-limit estricto (`3/5 min`) y herramienta en vivo `generar_cobro_codi`.
+- **Disparador de voz Vapi (`lib/vapi/call.ts`, `app/api/vapi/llamar/route.ts`, `app/api/vapi/webhook/route.ts`):** adaptado de `aurbit-ads/app/api/vapi/*` con rate-limit (`3/5 min`), montos en palabras y herramientas en vivo (`generar_cobro_codi`, `verificar_estado_pago`, `agendar_seguimiento`).
 
 ### Excluidos explícitamente
 - Cero contratos inteligentes, cero cripto/blockchain, cero escrow o agregación de pagos de terceros, y cero simuladores `SandboxSTPProvider`/STP. Cada negocio cobra con su propia llave de pey directo a su cuenta bancaria.
@@ -32,38 +33,38 @@ Para total cumplimiento con las reglas del Hackatón México 2026, declaramos ex
 
 ## 2. Descripción del proyecto (para registro)
 
-En México, el flujo de efectivo es el problema operativo número uno de las PyMEs: miles de pesos quedan atrapados en facturas vencidas que se persiguen manualmente por WhatsApp y llamadas, clientes que envían capturas de transferencia difíciles de conciliar y personal administrativo verificando el banco antes de poder facturar o cerrar una cuenta.
+En México, el flujo de efectivo es el problema operativo número uno de las PyMEs: miles de pesos quedan atrapados en facturas vencidas que se persiguen manualmente por WhatsApp y llamadas, clientes que envían capturas difíciles de conciliar y personal administrativo verificando el banco antes de facturar o cerrar una cuenta.
 
-**Saldado** es un cobrador autónomo con inteligencia artificial diseñado para PyMEs mexicanas que automatiza todo el ciclo desde la cuenta vencida hasta el cierre contable. Conecta la cartera por cobrar (desde Google Sheets o base de datos), negocia en lenguaje natural dentro de políticas definidas por el propio negocio —permitiendo pronto pago o parcialidades— y emite mensajes de cobro **CoDi reales en producción mediante el API de pey** (QR CoDi, notificación Push a 10 dígitos o enlace de pago hospedado), sin intermediación ni concentración de fondos: cada empresa cobra directamente en su propia cuenta bancaria con **0% de comisión** frente al ~4.176% (3.6% + IVA) de una terminal o agregador de tarjetas.
+**Saldado** es una plataforma autónoma de cobranza con inteligencia artificial diseñada para PyMEs mexicanas que automatiza todo el ciclo desde la cuenta vencida hasta el cierre contable. Conecta la cartera por cobrar (desde agenda propia o Google Sheets), permite que cada negocio configure su política de cobranza (máximo de parcialidades, porcentaje mínimo inicial, descuento de pronto pago y frecuencia semanal, quincenal o mensual) y contacta al cliente por **Voz IA en español mexicano (Vapi)** o **WhatsApp / SMS (Twilio + Claude)**.
 
-En el instante en que el cliente liquida desde su app bancaria, pey dispara un webhook firmado con Standard Webhooks. Saldado verifica la firma criptográfica, aplica idempotencia atómica, confirma el estado `PAID` directamente contra `GET /transaction/{id}` y ejecuta la reacción autónoma sin intervención humana: marca la cuenta como **PAGADA** en tiempo real en el tablero mediante Supabase Realtime, timbra automáticamente el **CFDI 4.0** vía Facturapi (a Público en General `XAXX010101000` por defecto o al RFC del cliente) con descarga directa de PDF y XML, y genera un recibo verificable mediante árbol de Merkle SHA-256 en TypeScript puro para auditoría inmutable. De una factura vencida a cobrada y facturada, sin que nadie mueva un dedo.
+Durante la llamada o conversación, el agente negocia dentro de la política vigente y dispara **cobros CoDi reales en producción mediante el API de pey** (QR CoDi, Push CoDi al celular a 10 dígitos o enlace `/pagar/[cobroId]`), sin intermediación ni concentración de fondos: cada PyME cobra directo a su cuenta con **0% de comisión** frente al ~4.176% (3.6% + IVA) de tarjetas o agregadores. Si el deudor dice que hoy no puede pagar y pide que le llamen en otra fecha (*"llámame en 15 días"*), la IA reagenda automáticamente el seguimiento. Si acuerda parcialidades, el sistema lleva el saldo al centavo, confirma verbalmente cada abono validado antes de despedirse y programa un **cron diario autónomo** para cobrar las cuotas futuras (`2..N`) y callbacks sin supervisión humana.
+
+Al confirmarse el pago en Banxico, pey envía un webhook firmado (Standard Webhooks); Saldado verifica firma, aplica idempotencia, valida `GET /transaction/{id}`, actualiza el saldo en vivo mediante Supabase Realtime, timbra el **CFDI 4.0** automático por cada abono (vía Facturapi, a `XAXX010101000` o RFC receptor) y genera un recibo verificable Merkle SHA-256.
 
 ---
 
 ## 3. Instrucciones de prueba para el jurado
 
-Puedes probar **Saldado** completo en menos de 60 segundos, sin crear cuenta ni capturar datos fiscales:
+Puedes probar **Saldado** completo en producción en menos de 60 segundos, sin crear cuenta ni capturar datos fiscales:
 
-1. **Entra a la demo pública:** abre `https://saldado-zeta.vercel.app/demo` (acceso directo sin login).
-2. **Prepara una cuenta de prueba ($1.00 MXN):**
-   - Verás en la barra superior los KPIs en vivo (cartera por cobrar, recuperado, ahorro en comisiones CoDi 0% y CFDIs timbrados) y en el panel izquierdo la cartera de *Taller Mecánico Torres* (incluyendo un pago real ya liquidado desde BanCoppel cuyo recibo y CFDI puedes inspeccionar con **"Ver recibo y CFDI ✓"**).
-   - Para realizar un pago nuevo, selecciona una cuenta pendiente o pulsa **"+ Crear cuenta demo ($1.00)"** para generar una cuenta vencida fresca de **$1.00 MXN** sin borrar el historial de auditoría.
-   - Si deseas probar la importación real de cartera, abre **"Sincronizar cartera (Sheet)"**, pega la URL de un Google Sheet público o pulsa **"Sincronizar Sheet Demo (3 cuentas)"**.
-3. **Elige cómo cobrar o negociar (panel derecho):**
-   - **Cobro CoDi directo:** selecciona **QR CoDi**, **Push CoDi** (teléfono de 10 dígitos) o **Enlace de pago** (`/pagar/[cobroId]`, ideal si pruebas desde el mismo celular) y pulsa **"Generar..."**.
-   - **Cerebro IA (Negociación):** cambia a la pestaña **Cerebro IA**, escribe o elige un chip como *"¿Puedo pagarlo en 2 pagos?"* o *"Si pago hoy ¿hay descuento?"*. El agente aplica la política del negocio, registra el plan y genera el cobro CoDi real por el monto acordado.
-   - **RFC opcional:** el switch **"Quiero factura con mi RFC"** viene apagado por defecto para timbrar automáticamente a **Público en General (`XAXX010101000`)**; actívalo si deseas capturar RFC, Razón Social, Régimen y CP.
-4. **Paga $1.00 MXN con tu app bancaria:** escanea el QR o autoriza el cobro CoDi desde tu banco mexicano.
-5. **Observa el cierre autónomo en vivo:** al confirmarse el pago en Banxico/pey, el webhook actualiza la pantalla a **PAGADO ✓** sin recargar, muestra el `peyTransactionId`, el **UUID del CFDI 4.0**, botones de **Descargar PDF / XML** y el botón **"Verificar integridad"** del Merkle Root.
+1. **Conoce la propuesta y abre la demo pública:** revisa la landing en `https://saldado-zeta.vercel.app` o entra directo a `https://saldado-zeta.vercel.app/demo` (sin login).
+2. **Ponte en los zapatos del deudor (Modo Piloto Automático):** en la tarjeta superior de `/demo`, escribe tu nombre y tu celular mexicano de 10 dígitos, autoriza la prueba y pulsa el botón para crear una cuenta real de **$1.00 MXN** y recibir al instante una **llamada de Voz IA real** (o usa los botones 1-clic de **Llamar con Voz IA** / **Enviar WhatsApp / SMS** en el expediente).
+3. **Agenda, importa o crea cuenta de prueba ($1.00 MXN):** también puedes seleccionar cualquier cliente en la **Agenda de deudores** (por ejemplo *german* o *Juan Pérez* con pagos reales ya liquidados), registrar un cliente con **"+ Nuevo deudor"**, importar CSV con **"Importar Sheet"** o pulsar **"+ Prueba $1.00"**.
+4. **Configura política y prueba el motor autónomo:** abre **"Configurar política / Cron"** para ajustar máximo de parcialidades, primer pago mínimo, descuento por pronto pago o frecuencia, y pulsa **"Simular barrido ahora"** para inspeccionar cómo el cron diario detecta cuotas futuras (`2..N`) y callbacks programados.
+5. **Prueba los 3 canales en el expediente derecho:**
+   - **Cobrar CoDi:** elige **QR CoDi**, **Push CoDi (10 díg.)** o **Enlace de pago** (`/pagar/[cobroId]`), con RFC opcional (apagado por defecto para timbrar a `XAXX010101000`).
+   - **Voz IA (Vapi):** durante la llamada en español mexicano puedes pedir dividir en pagos, recibir el Push CoDi en tu banco, pagar una parcialidad (ej. `$0.30 MXN` de `$1.00 MXN`), decir *"ya pagué"* para que el agente confirme tu abono y te dicte tus próximas fechas antes de despedirse, o pedir *"llámame en 15 días"* para verlo aparecer en **Seguimientos programados**.
+   - **Simulador Chat IA (WhatsApp web):** prueba los chips rápidos (*"¿Puedo pagarlo en 2 pagos?"*, *"Pago el total ahora"*, *"Hoy no tengo dinero, llámame en 15 días"*).
+6. **Observa el cierre en vivo:** tras autorizar en tu app bancaria, el webhook de pey actualiza el saldo y las cuotas en tiempo real por Supabase Realtime, timbra el **CFDI 4.0** por ese abono (descarga directa **PDF / XML**) y permite validar criptográficamente el **Merkle Root SHA-256**.
 
-*Nota transparente de ambiente:* el cobro CoDi corre **100% en producción real** contra `https://api.pey.mx` (vinculado a la CLABE de pruebas documentada por pey). El timbrado CFDI 4.0 corre con llave de prueba de Facturapi y la pestaña **Voz IA (Vapi)** corre en modo seguro `dry_run` auditado cuando no hay credenciales telefónicas configuradas.
+*Nota de ambiente:* los cobros CoDi corren **100% en producción real** (`https://api.pey.mx`), la Voz IA (Vapi) y WhatsApp/SMS (Twilio) corren en vivo (con fallback auditado si se alcanza rate-limit), y el timbrado CFDI 4.0 usa llave de prueba de Facturapi para la demo.
 
 ---
 
 ## 4. Guion paso a paso del video demo (3 minutos)
 
-- **0:00 – 0:25 | El problema y la promesa:** Muestra `https://saldado-zeta.vercel.app/demo`. Explica el dolor de la cobranza PyME en México (seguimiento manual, conciliación lenta, ~4.18% en comisiones de tarjeta) y cómo Saldado cobra directo a la cuenta del negocio con CoDi (0% comisión) y timbra CFDI automático.
-- **0:25 – 0:55 | Cartera real + Cerebro IA:** Haz clic en **"Sincronizar cartera (Sheet)"** o **"+ Crear cuenta demo ($1.00)"**. Abre la pestaña **Cerebro IA** y envía *"¿Puedo pagarlo en 2 pagos?"* para mostrar cómo el agente negocia dentro de política y genera al instante el cobro CoDi real por la parcialidad acordada (mostrando QR y Enlace de pago `/pagar/[id]`).
-- **0:55 – 1:45 | Pago CoDi real en vivo (split-screen):** Enfoca la app bancaria en tu celular escaneando el QR CoDi de **$1.00 MXN** y autorizando la transferencia. Deja visible el tablero en pantalla sin tocar teclado ni ratón: en segundos, el webhook firmado de pey llega a Saldado y Supabase Realtime cambia el estado a **PAGADO ✓** en vivo, actualizando los KPIs de recuperado y ahorro en comisiones.
-- **1:45 – 2:30 | CFDI 4.0 + Recibo verificable:** En la tarjeta **PAGADO ✓**, señala el `peyTransactionId`, el **UUID real del CFDI 4.0** emitido por defecto a `XAXX010101000`, haz clic en **"Descargar PDF"** para abrir la factura generada y pulsa **"Verificar integridad"** para validar criptográficamente el Merkle Root (SHA-256 en TypeScript puro). Muestra brevemente la pestaña **Voz IA (Vapi)** en modo seguro auditado.
-- **2:30 – 3:00 | Cierre:** Resume la arquitectura anti-intermediación (cada PyME usa su propia llave de pey, cero custodia de fondos, idempotencia atómica) y cierra con el mensaje clave: *"Saldado: de una factura vencida a cobrada, facturada y auditada — sin humanos."*
+- **0:00 – 0:25 | Landing y el problema:** Muestra `https://saldado-zeta.vercel.app`. Resume el dolor de la cartera vencida en PyMEs mexicanas (~4.176% en comisiones de tarjeta vs `0%` en CoDi) y abre `https://saldado-zeta.vercel.app/demo`.
+- **0:25 – 1:15 | Modo Piloto, Voz IA en vivo y cobro CoDi real:** Ingresa tu teléfono en **Modo Piloto** (o selecciona una cuenta de `$1.00 MXN`). En la llamada real con **Vapi**, acuerda parcialidades y recibe en segundos el **Push CoDi** en la app bancaria. Muestra también cómo si el cliente dice *"hoy no tengo dinero, llámame en 15 días"*, queda agendado en **Seguimientos programados**.
+- **1:15 – 2:10 | Pago parcial real ($0.30 MXN) + confirmación verbal + Realtime:** Autoriza la parcialidad desde tu app bancaria; mientras sigues en la llamada, el agente valida el pago recibido y te confirma tu saldo restante y próximas fechas antes de despedirse. Sin recargar `/demo`, Supabase Realtime actualiza el saldo pendiente y marca la Cuota 1 como pagada.
+- **2:10 – 2:45 | CFDI 4.0 + Merkle + Política & Cron autónomo:** Descarga el **PDF del CFDI 4.0** generado por ese abono, verifica el **Merkle Root SHA-256**, abre **"Configurar política / Cron"** y pulsa **"Simular barrido ahora"** para mostrar cómo las cuotas `2..N` futuras se cobran y escalan sin humanos.
+- **2:45 – 3:00 | Cierre:** Destaca que cada PyME cobra directo a su cuenta con su propia llave de pey (`0%` comisión, cero custodia de fondos) y cierra: *"Saldado: de factura vencida a negociada, cobrada en cuotas, facturada y auditada — sin humanos."*
