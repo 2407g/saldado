@@ -1,26 +1,40 @@
 /**
- * POST /api/cartera/sync — importa cartera vencida desde Google Sheet / CSV.
+ * POST /api/cartera/sync — orquestador unificado de ingesta de cartera vencida.
  *
- * Deduplica por (cliente_nombre, concepto) dentro de `origen = "sheet"` para el
- * negocio demo, inserta las nuevas cuentas en `cuentas_por_cobrar` y audita el evento.
+ * Soporta `sheet` (Google Sheet / CSV / Sheet Demo, comportamiento previo 100%
+ * compatible) y los conectores multi-tenant `hubspot`, `salesforce`, `alegra` y
+ * `bind`, pasando todo por el normalizador común (`upsertCuentas`).
  */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { logAction } from "@/lib/audit";
+import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
 import { DEMO_SHEET_CSV, normalizeGoogleSheetUrl, parseCarteraCsv } from "@/lib/crm/sheet";
-
-const DEMO_NEGOCIO_ID = "00000000-0000-0000-0000-0000000000a1";
+import { upsertCuentas, type AdaptadorCartera, type CuentaNormalizada } from "@/lib/cartera/normalizador";
+import { adaptadorHubspot } from "@/lib/cartera/adaptadores/hubspot";
+import { adaptadorSalesforce } from "@/lib/cartera/adaptadores/salesforce";
+import { adaptadorAlegra } from "@/lib/cartera/adaptadores/alegra";
+import { adaptadorBind } from "@/lib/cartera/adaptadores/bind";
 
 const BodySchema = z.object({
+  provider: z.enum(["sheet", "hubspot", "salesforce", "alegra", "bind"]).default("sheet"),
+  negocioId: z.string().uuid().optional(),
   sheetUrl: z.string().trim().url().optional(),
   csvText: z.string().trim().max(50_000).optional(),
   useDemoSheet: z.boolean().optional(),
 });
 
+const ADAPTADORES: Record<"hubspot" | "salesforce" | "alegra" | "bind", AdaptadorCartera> = {
+  hubspot: adaptadorHubspot,
+  salesforce: adaptadorSalesforce,
+  alegra: adaptadorAlegra,
+  bind: adaptadorBind,
+};
+
 export async function POST(req: NextRequest) {
-  const rl = checkRateLimit(`cartera-sync:${clientIp(req.headers)}`, 10, 60_000);
+  const rl = checkRateLimit(`cartera-sync:${clientIp(req.headers)}`, 12, 60_000);
   if (!rl.ok) {
     return NextResponse.json(
       { error: "rate_limited" },
@@ -36,7 +50,38 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { sheetUrl, csvText, useDemoSheet } = parsed.data;
+  const { provider, negocioId = DEMO_NEGOCIO_ID, sheetUrl, csvText, useDemoSheet } = parsed.data;
+  const sb = supabaseAdmin();
+
+  // ── Ramas CRM / ERP México ──────────────────────────────────────────────
+  if (provider !== "sheet") {
+    try {
+      const adaptador = ADAPTADORES[provider];
+      const cuentasNormalizadas = await adaptador.importar(sb, negocioId);
+      const result = await upsertCuentas(sb, negocioId, cuentasNormalizadas);
+
+      await logAction(sb, {
+        negocioId,
+        accion: "cartera.sincronizada",
+        detalle: `fuente=${provider} importadas=${result.importedCount} omitidas=${result.skippedCount}`,
+        meta: { fuente: provider, importedCount: result.importedCount, skippedCount: result.skippedCount },
+      });
+
+      return NextResponse.json({
+        ok: true,
+        provider,
+        importedCount: result.importedCount,
+        skippedCount: result.skippedCount,
+        cuentas: result.cuentas,
+      });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : `Error sincronizando ${provider}`;
+      const status = detail.includes("no está conectado") ? 400 : 502;
+      return NextResponse.json({ error: "sync_fallido", detail }, { status });
+    }
+  }
+
+  // ── Rama Sheet / CSV (compatibilidad completa) ──────────────────────────
   let rawCsv = "";
   let fuente = "demo_sheet";
 
@@ -60,7 +105,7 @@ export async function POST(req: NextRequest) {
       fuente = "demo_sheet";
     } else {
       return NextResponse.json(
-        { error: "fuente_requerida", detail: "Envía sheetUrl, csvText o useDemoSheet: true" },
+        { error: "fuente_requerida", detail: "Envía sheetUrl, csvText, useDemoSheet: true o un provider CRM/ERP" },
         { status: 422 },
       );
     }
@@ -85,63 +130,33 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "csv_vacio", detail: "No se encontraron filas válidas" }, { status: 422 });
   }
 
-  const sb = supabaseAdmin();
-  const { data: existentes } = await sb
-    .from("cuentas_por_cobrar")
-    .select("cliente_nombre, concepto")
-    .eq("negocio_id", DEMO_NEGOCIO_ID)
-    .eq("origen", "sheet");
+  try {
+    const cuentasNorm: CuentaNormalizada[] = rows.map((r) => ({
+      clienteNombre: r.clienteNombre,
+      telefono: r.clienteTel,
+      concepto: r.concepto,
+      montoCentavos: r.montoCentavos,
+      venceEl: r.venceEl,
+      origen: "sheet",
+    }));
 
-  const vistos = new Set(
-    (existentes ?? []).map(
-      (r) => `${String(r.cliente_nombre).toLowerCase()}::${String(r.concepto).toLowerCase()}`,
-    ),
-  );
+    const result = await upsertCuentas(sb, negocioId, cuentasNorm);
+    await logAction(sb, {
+      negocioId,
+      accion: "cartera.sincronizada",
+      detalle: `fuente=${fuente} importadas=${result.importedCount} omitidas=${result.skippedCount}`,
+      meta: { fuente, importedCount: result.importedCount, skippedCount: result.skippedCount },
+    });
 
-  const nuevos = rows.filter((r) => {
-    const key = `${r.clienteNombre.toLowerCase()}::${r.concepto.toLowerCase()}`;
-    if (vistos.has(key)) return false;
-    vistos.add(key);
-    return true;
-  });
-
-  let inserted: unknown[] = [];
-  if (nuevos.length) {
-    const { data, error } = await sb
-      .from("cuentas_por_cobrar")
-      .insert(
-        nuevos.map((r) => ({
-          negocio_id: DEMO_NEGOCIO_ID,
-          cliente_nombre: r.clienteNombre,
-          cliente_tel: r.clienteTel,
-          concepto: r.concepto,
-          monto_centavos: r.montoCentavos,
-          vence_el: r.venceEl,
-          estatus: "vencida",
-          origen: "sheet",
-        })),
-      )
-      .select("id, cliente_nombre, cliente_tel, concepto, monto_centavos, estatus, origen, vence_el");
-
-    if (error) {
-      console.error("[cartera/sync] insert error:", error.message);
-      return NextResponse.json({ error: "error_guardando_cartera" }, { status: 500 });
-    }
-    inserted = data ?? [];
+    return NextResponse.json({
+      ok: true,
+      provider: "sheet",
+      importedCount: result.importedCount,
+      skippedCount: result.skippedCount,
+      cuentas: result.cuentas,
+    });
+  } catch (err) {
+    console.error("[cartera/sync] error:", err instanceof Error ? err.message : err);
+    return NextResponse.json({ error: "error_guardando_cartera" }, { status: 500 });
   }
-
-  const skippedCount = rows.length - nuevos.length;
-  await logAction(sb, {
-    negocioId: DEMO_NEGOCIO_ID,
-    accion: "cartera.sincronizada",
-    detalle: `fuente=${fuente} importadas=${inserted.length} omitidas=${skippedCount}`,
-    meta: { fuente, importedCount: inserted.length, skippedCount },
-  });
-
-  return NextResponse.json({
-    ok: true,
-    importedCount: inserted.length,
-    skippedCount,
-    cuentas: inserted,
-  });
 }

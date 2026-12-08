@@ -57,4 +57,9 @@ export const serverEnv = {
   // Número WhatsApp de Twilio (Sandbox o productivo), ej. "whatsapp:+14155238886".
   get twilioWhatsappNumber() { return optional("TWILIO_WHATSAPP_NUMBER"); },
   get cronSecret() { return optional("CRON_SECRET"); },
+  get hubspotClientId() { return optional("HUBSPOT_CLIENT_ID"); },
+  get hubspotClientSecret() { return optional("HUBSPOT_CLIENT_SECRET"); },
+  get salesforceClientId() { return optional("SALESFORCE_CLIENT_ID"); },
+  get salesforceClientSecret() { return optional("SALESFORCE_CLIENT_SECRET"); },
+  get saldadoMcpApiKey() { return optional("SALDADO_MCP_API_KEY"); },
 };

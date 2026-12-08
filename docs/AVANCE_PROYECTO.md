@@ -101,6 +101,11 @@
   - **Política de cobranza editable en vivo:** [`lib/cobranza/politica-store.ts`](../lib/cobranza/politica-store.ts) y `/api/politica` (`GET`/`PUT`) permiten configurar en `/demo` parcialidades máximas, primer pago mínimo, descuento pronto pago, días entre cuotas y autoescalado a voz; consumida en vivo por Claude, Twilio, Vapi y calendario.
   - **Reagendamiento automático (*"llámame en 15 días"*):** [`lib/cobranza/seguimientos.ts`](../lib/cobranza/seguimientos.ts), `/api/seguimientos`, tool `agendar_seguimiento` en Vapi ([`lib/vapi/call.ts`](../lib/vapi/call.ts) + [`app/api/vapi/webhook/route.ts`](../app/api/vapi/webhook/route.ts)) y detección en `/api/cobranza` + `/api/twilio/webhook`.
   - **Motor autónomo de cuotas futuras (2..N) y callbacks:** [`lib/cobranza/scheduler.ts`](../lib/cobranza/scheduler.ts), `/api/cron/cobros-programados`, [`vercel.json`](../vercel.json) (`0 15 * * *` diario) y migración [`004_politica_y_seguimientos.sql`](../infra/migrations/004_politica_y_seguimientos.sql) (con modo dual inmediato vía `logs_auditoria`).
+- **Integraciones CRM / ERP MX + Webhook HMAC + Servidor MCP (Sprints 0–6):**
+  - **Fundación cifrada multi-tenant:** [`005_integraciones.sql`](../infra/migrations/005_integraciones.sql), [`catalogo.ts`](../lib/integraciones/catalogo.ts), [`store.ts`](../lib/integraciones/store.ts) (AES-256-GCM dual), [`normalizador.ts`](../lib/cartera/normalizador.ts) y `/api/integraciones`.
+  - **CRM OAuth (HubSpot + Salesforce) & ERP México (Alegra + Bind):** [`lib/oauth/`](../lib/oauth/config.ts), `/api/integraciones/oauth/[provider]/{connect,callback}`, [`hubspot.ts`](../lib/cartera/adaptadores/hubspot.ts), [`salesforce.ts`](../lib/cartera/adaptadores/salesforce.ts), [`alegra.ts`](../lib/cartera/adaptadores/alegra.ts) y [`bind.ts`](../lib/cartera/adaptadores/bind.ts) integrados en `/api/cartera/sync`.
+  - **Webhook HMAC & Sync Bidireccional:** `/api/cartera/webhook` ([`WEBHOOK_ZAPIER_MAKE.md`](WEBHOOK_ZAPIER_MAKE.md)) + [`push-estatus.ts`](../lib/integraciones/push-estatus.ts) conectado al ciclo autónomo.
+  - **Servidor MCP HTTP + Stdio & UI `/demo`:** [`server-core.ts`](../lib/mcp/server-core.ts), `/api/mcp`, paquete [`@saldado/mcp-server`](../packages/saldado-mcp/package.json), [`MCP.md`](MCP.md) y [`IntegracionesPanel.tsx`](../app/demo/_components/IntegracionesPanel.tsx).
 
 ---
 

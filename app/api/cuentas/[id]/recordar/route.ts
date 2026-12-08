@@ -77,25 +77,40 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     ? Math.min(saldoCentavos, Math.max(1, Math.floor(parsed.data.montoCentavos)))
     : saldoCentavos;
 
+  const origin = resolvePublicOrigin(req.nextUrl.origin);
   try {
-    const cobro = await emitirCobroCodi({
+    // Intentamos Push CoDi (notificación directa al banco). Si el teléfono NO está
+    // registrado en CoDi/Banxico o pey falla, caemos a "enlace" de pago (funciona para
+    // cualquier número) para que el recordatorio por WhatsApp SIEMPRE se pueda pagar.
+    const cobroBase = {
       sb,
       negocio,
       cuentaId: id,
       concepto: `Saldo ${String(cuenta.concepto)}`,
       montoCentavos: montoCobroCentavos,
-      metodo: "pn",
-      payerPhone: phone.local10,
       clienteTel: phone.e164,
       enviarSms: false, // Enviamos abajo el mensaje multicanal (WhatsApp primero, fallback SMS).
-      origin: resolvePublicOrigin(req.nextUrl.origin),
-    });
+      origin,
+    };
+    let cobro;
+    try {
+      cobro = await emitirCobroCodi({ ...cobroBase, metodo: "pn", payerPhone: phone.local10 });
+    } catch (errPn) {
+      console.warn(
+        "[cuentas/recordar] Push CoDi falló, fallback a enlace:",
+        errPn instanceof Error ? errPn.message : errPn,
+      );
+      cobro = await emitirCobroCodi({ ...cobroBase, metodo: "enlace" });
+    }
 
     const montoMxn = (montoCobroCentavos / 100).toFixed(2);
     const notaExtra = parsed.data.nota ? ` (${parsed.data.nota})` : "";
     const mensaje =
-      `Hola ${cuenta.cliente_nombre}, recordatorio de ${negocio.nombre}: tienes un cobro CoDi pendiente por $${montoMxn} MXN${notaExtra} — Ref. #${cobro.numRef}. ` +
-      `Ya enviamos la notificación a tu app bancaria; también puedes pagar aquí: ${cobro.paymentUrl}`;
+      cobro.metodo === "pn"
+        ? `Hola ${cuenta.cliente_nombre}, recordatorio de ${negocio.nombre}: tienes un cobro CoDi pendiente por $${montoMxn} MXN${notaExtra} — Ref. #${cobro.numRef}. ` +
+          `Ya enviamos la notificación a tu app bancaria; también puedes pagar aquí: ${cobro.paymentUrl}`
+        : `Hola ${cuenta.cliente_nombre}, recordatorio de ${negocio.nombre}: tienes un cobro CoDi pendiente por $${montoMxn} MXN${notaExtra} — Ref. #${cobro.numRef}. ` +
+          `Paga sin comisiones por CoDi aquí: ${cobro.paymentUrl}`;
 
     const envio = await sendProactivo({ to: phone.e164, body: mensaje });
 

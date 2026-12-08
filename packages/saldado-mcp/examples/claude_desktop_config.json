@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "saldado": {
+      "command": "node",
+      "args": [
+        "C:/Users/pc/Desktop/hacketon/saldado/packages/saldado-mcp/dist/index.js"
+      ],
+      "env": {
+        "SALDADO_API_URL": "https://saldado-zeta.vercel.app",
+        "SALDADO_MCP_API_KEY": "REEMPLAZAR_CON_KEY_GENERADA_EN_DEMO"
+      }
+    }
+  }
+}

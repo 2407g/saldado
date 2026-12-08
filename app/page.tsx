@@ -1,4 +1,5 @@
 import Link from "next/link";
+import CobrosEnVivo from "./_components/CobrosEnVivo";
 import {
   ArrowRightIcon,
   BrainIcon,
@@ -118,15 +119,14 @@ export default function Home() {
       {/* HERO FULL-BLEED EDITORIAL */}
       <header className="hero-full">
         <div className="hero-bg" aria-hidden>
-          <picture>
-            <source srcSet="/hero-saldado.jpg?v=2" type="image/jpeg" />
-            <img src="/hero-saldado.png?v=2" alt="" />
-          </picture>
+          <video autoPlay muted loop playsInline preload="auto" poster="/hero-saldado.jpg?v=2">
+            <source src="/video-hero.mp4" type="video/mp4" />
+          </video>
           <div className="hero-scrim-left" />
           <div className="hero-scrim-bottom" />
         </div>
 
-        <div className="hero-grid">
+        <div className="hero-grid hero-grid-solo">
           <div>
             <h1 className="hero-title-left">
               Cobra solo. Tu flujo, <span className="grad-text">liquidado</span>
@@ -142,45 +142,11 @@ export default function Home() {
                 Probar ahora en vivo
                 <ArrowRightIcon size={15} />
               </Link>
-              <a className="btn-lg btn-lg-ghost" href="#proceso">
-                Ver flujo operativo
+              <a className="btn-lg btn-lg-ghost" href="#cobros-reales">
+                Ver cobros reales
               </a>
             </div>
           </div>
-
-          {/* Tarjeta lateral de liquidación real (reemplaza mockup genérico) */}
-          <aside className="hero-ledger" aria-label="Ejemplo de liquidación en vivo">
-            <div className="ledger-head">
-              <div>
-                <div className="eyebrow">Expediente en tiempo real</div>
-                <div style={{ fontWeight: 700, fontSize: 15, marginTop: 4 }}>
-                  Taller Mecánico Torres · Orden #2EA6
-                </div>
-              </div>
-              <span className="badge badge-parcial">Parcial 1/4</span>
-            </div>
-
-            <div className="ledger-row">
-              <span className="ledger-label">Acuerdo por Voz IA</span>
-              <span className="ledger-val">4 pagos quincenales</span>
-            </div>
-            <div className="ledger-row">
-              <span className="ledger-label">Abono CoDi liquidado</span>
-              <span className="ledger-val" style={{ color: "var(--ok)" }}>$0.30 MXN ✓</span>
-            </div>
-            <div className="ledger-row">
-              <span className="ledger-label">Saldo restante agendado</span>
-              <span className="ledger-val" style={{ color: "var(--warn)" }}>$0.70 MXN (3 cuotas)</span>
-            </div>
-            <div className="ledger-row">
-              <span className="ledger-label">CFDI 4.0 timbrado</span>
-              <span className="ledger-val">77E65ACD…1305B</span>
-            </div>
-            <div className="ledger-row">
-              <span className="ledger-label">Comisión bancaria</span>
-              <span className="ledger-val" style={{ color: "var(--gold)" }}>$0.00 MXN (CoDi 0%)</span>
-            </div>
-          </aside>
         </div>
       </header>
 
@@ -286,22 +252,31 @@ export default function Home() {
         </div>
       </section>
 
+      {/* COBROS REALES EN VIVO (carrusel) */}
+      <CobrosEnVivo />
+
       {/* CTA FINAL */}
       <section style={{ padding: "0 clamp(20px, 5vw, 56px)" }}>
         <div className="cta-band">
-          <span className="eyebrow">Demo abierta en producción</span>
-          <h2 className="section-title" style={{ margin: "12px auto 0", maxWidth: "18ch" }}>
-            Ponte en los zapatos del deudor en 60 segundos<span className="gold">.</span>
-          </h2>
-          <p className="section-sub" style={{ margin: "14px auto 0", maxWidth: "54ch" }}>
-            Registra tu número de prueba, recibe el cobro CoDi de $1.00 MXN por WhatsApp o llamada
-            de voz, abona una parcialidad y mira el calendario y CFDI actualizarse solos.
-          </p>
-          <div className="cta-row-left" style={{ justifyContent: "center" }}>
-            <Link className="btn-lg btn-lg-primary" href="/demo">
-              Abrir tablero en vivo
-              <ArrowRightIcon size={15} />
-            </Link>
+          <div className="cta-bg" aria-hidden>
+            <img src="/end.jpg" alt="" />
+            <div className="cta-scrim" />
+          </div>
+          <div className="cta-content">
+            <span className="eyebrow">Demo abierta en producción</span>
+            <h2 className="section-title" style={{ margin: "12px auto 0", maxWidth: "18ch" }}>
+              Ponte en los zapatos del deudor en 60 segundos<span className="gold">.</span>
+            </h2>
+            <p className="section-sub" style={{ margin: "14px auto 0", maxWidth: "54ch" }}>
+              Registra tu número de prueba, recibe el cobro CoDi de $1.00 MXN por WhatsApp o llamada
+              de voz, abona una parcialidad y mira el calendario y CFDI actualizarse solos.
+            </p>
+            <div className="cta-row-left" style={{ justifyContent: "center" }}>
+              <Link className="btn-lg btn-lg-primary" href="/demo">
+                Abrir tablero en vivo
+                <ArrowRightIcon size={15} />
+              </Link>
+            </div>
           </div>
         </div>
       </section>

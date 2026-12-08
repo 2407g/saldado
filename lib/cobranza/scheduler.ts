@@ -15,9 +15,10 @@ import { construirCalendario, evaluarCalendarioConAbonos, fechaHablada } from ".
 import type { PoliticaCobranza } from "./policy";
 import { getPoliticaNegocio } from "./politica-store";
 import { listarSeguimientos, marcarSeguimiento } from "./seguimientos";
+import { sincronizarPagosPendientesOrigen } from "@/lib/integraciones/push-estatus";
 
 export interface AccionCron {
-  tipo: "callback" | "cuota" | "escalacion_voz";
+  tipo: "callback" | "cuota" | "escalacion_voz" | "push_origen";
   cuentaId: string;
   clienteNombre: string;
   canal: string;
@@ -59,6 +60,7 @@ export interface ResultadoCicloAutonomo {
     callbacksProximos: number;
     cuotasVencidasHoy: number;
     cuotasFuturas: number;
+    estatusEmpujadosOrigen: number;
     accionesEjecutadas: number;
   };
   acciones: AccionCron[];
@@ -476,16 +478,42 @@ export async function ejecutarCicloAutonomo(input: {
     }
   }
 
+  // ── Paso C: Sync bidireccional de estatus hacia CRM / ERP origen ───────
+  let estatusEmpujadosOrigen = 0;
+  if (!onlySeguimientoId) {
+    try {
+      const pushes = await sincronizarPagosPendientesOrigen(sb, negocioId, dryRun);
+      for (const p of pushes) {
+        if (!dryRun && p.ok) {
+          estatusEmpujadosOrigen += 1;
+          ejecutadas += 1;
+        }
+        acciones.push({
+          tipo: "push_origen",
+          cuentaId: p.cuentaId,
+          clienteNombre: p.fuente.toUpperCase(),
+          canal: p.fuente,
+          detalle: p.detalle,
+          estatus: dryRun ? "simulado" : p.ok ? "ejecutado" : "error",
+          cobroId: p.cobroId,
+        });
+      }
+    } catch {
+      // No interrumpe el resto del ciclo autónomo.
+    }
+  }
+
   if (!dryRun) {
     await logAction(sb, {
       negocioId,
       accion: "cron.ejecutado",
-      detalle: `acciones=${ejecutadas} callbacksVencidos=${callbacksVencidosCount} cuotasVencidas=${cuotasVencidasHoyCount}`,
+      detalle: `acciones=${ejecutadas} callbacksVencidos=${callbacksVencidosCount} cuotasVencidas=${cuotasVencidasHoyCount} pushOrigen=${estatusEmpujadosOrigen}`,
       meta: {
         fechaHoy: hoyIso,
         ejecutadas,
         callbacksVencidosCount,
         cuotasVencidasHoyCount,
+        estatusEmpujadosOrigen,
       },
     });
   }
@@ -500,6 +528,7 @@ export async function ejecutarCicloAutonomo(input: {
       callbacksProximos: callbacksProximosCount,
       cuotasVencidasHoy: cuotasVencidasHoyCount,
       cuotasFuturas: cuotasFuturasCount,
+      estatusEmpujadosOrigen,
       accionesEjecutadas: ejecutadas,
     },
     acciones,

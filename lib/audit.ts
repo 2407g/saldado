@@ -32,7 +32,13 @@ export type AuditAction =
   | "seguimiento.programado"
   | "seguimiento.completado"
   | "seguimiento.cancelado"
-  | "cron.ejecutado";
+  | "cron.ejecutado"
+  | "integracion.conectada"
+  | "integracion.desconectada"
+  | "cartera.vinculo"
+  | "cartera.webhook"
+  | "integracion.push_estatus"
+  | "mcp.tool_call";
 
 export interface AuditEntry {
   negocioId: string | null;

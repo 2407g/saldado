@@ -34,3 +34,7 @@ Endpoints, auth y firma del webhook: [`docs/API_PEY.md`](docs/API_PEY.md). Códi
 ## UX para el jurado
 
 Todo probable desde `/demo` (URL pública, sin login, <60s). El CFDI timbra con default **Público en General (XAXX010101000)** — nunca pedir RFC al juez para probar.
+
+## Roadmap: Integraciones CRM/ERP + MCP
+
+Plan completo ejecutado (Sprints 0–6): ver [`docs/PLAN_INTEGRACIONES_MCP.md`](docs/PLAN_INTEGRACIONES_MCP.md), [`docs/WEBHOOK_ZAPIER_MAKE.md`](docs/WEBHOOK_ZAPIER_MAKE.md) y [`docs/MCP.md`](docs/MCP.md). Incluye HubSpot, Salesforce, Alegra, Bind ERP, Webhook HMAC, sync bidireccional y Servidor MCP (HTTP `/api/mcp` + stdio `packages/saldado-mcp`).
