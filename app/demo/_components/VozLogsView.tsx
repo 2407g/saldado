@@ -205,7 +205,7 @@ export default function VozLogsView({
                         {info.failed ? (
                           <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--cc-danger)" }}>
                             {info.desc}
-                            <span className="badge badge-vencida" style={{ fontSize: 9 }}>Fallido</span>
+                            <span className="badge badge-vencida" style={{ fontSize: 9 }}>FALLIDO</span>
                           </span>
                         ) : (
                           info.desc

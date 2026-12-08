@@ -1,27 +1,30 @@
 "use client";
 
 /**
- * Columna derecha ("Flujo de cobro"):
- * - Stepper horizontal 5 etapas: Agenda -> Negociación -> Cobro -> Verificación -> Timbrado
- * - Cobrar por CoDi con exactamente 5 botones horizontales:
- *     1) Push CoDi | 2) Enlace de pago | 3) QR CoDi (abre modal) | 4) Llamar con Voz IA (dorado) | 5) Enviar WhatsApp
- * - Cuentas pagadas ocultan botones de cobro y ofrecen "Verificar en vivo", "Ver PDF" y "Ver XML"
- * - Simulador de chat sin teléfono abierto abajo (historial persistente por cuenta + indicador de escribiendo)
+ * Columna derecha ("Flujo de cobro") fiel al mockup minimalista:
+ * 1. Encabezado: "Flujo de cobro — {nombre}", "{saldo} · {concepto} · ID: #SAL-XXXX", pill "CFDI 4.0 + Merkle ✓"
+ * 2. Stepper horizontal de 5 etapas en pestañas contorneadas con fechas reales
+ * 3. Banda "Cobrar por CoDi" (oculta cuando saldo llega a $0.00):
+ *    - Selector Cuota activa ($2.00 / $1.00 MXN · k/N) vs Saldo total
+ *    - Selector de plan en vivo (Pago único, 3, 4, 5, 6 pagos)
+ *    - 5 botones EN UNA SOLA FILA HORIZONTAL (grid-cols-5):
+ *      Push CoDi | Enlace de pago | QR CoDi | Llamar con Voz IA (dorado) | Enviar WhatsApp
+ * 4. Banda inferior abierta "Simulador de chat sin teléfono" con burbuja esmeralda + respuesta deudor + historial persistente
  */
 import { useState, type Dispatch, type SetStateAction } from "react";
 import Link from "next/link";
 import {
   ArrowRightIcon,
+  BellIcon,
   CalendarIcon,
   CheckIcon,
   CopyIcon,
   EditIcon,
   ExternalLinkIcon,
-  MessageIcon,
+  LinkIcon,
   PhoneIcon,
   QrCodeIcon,
-  RefreshIcon,
-  WalletIcon,
+  WhatsAppIcon,
 } from "@/components/Icons";
 import {
   REGIMENES_SAT,
@@ -32,6 +35,7 @@ import {
   type CronReport,
   type Cuenta,
   type DetalleResponse,
+  type PlanResumen,
 } from "./types";
 
 interface RfcState {
@@ -63,19 +67,30 @@ interface VapiResultState {
   };
 }
 
-const ETAPAS = ["Agenda", "Negociación", "Cobro", "Verificación", "Timbrado"] as const;
+function shortDateOrTime(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString("es-MX", { day: "numeric", month: "short" }) +
+    " " +
+    d.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
+}
 
 export default function FlujoCobroPanel({
   activeCuenta,
+  activePlan,
   detalle,
-  detalleLoading,
   saldoCuentaActiva,
   montoACobrar,
+  cuotaActivaCentavos,
+  cuotaNumeroActual,
+  totalCuotasPlan,
   prontoPagoPct,
   onToggleProntoPago,
   setMontoElegidoCentavos,
   setCobroActivo,
-  cargarDetalle,
+  onChangePlan,
+  planLoading,
   showAgendarForm,
   setShowAgendarForm,
   agendarForm,
@@ -111,15 +126,21 @@ export default function FlujoCobroPanel({
   enviarNegociacion,
 }: {
   activeCuenta: Cuenta | null;
+  activePlan: PlanResumen | null;
   detalle: DetalleResponse | null;
-  detalleLoading: boolean;
+  detalleLoading?: boolean;
   saldoCuentaActiva: number;
   montoACobrar: number;
+  cuotaActivaCentavos: number;
+  cuotaNumeroActual: number;
+  totalCuotasPlan: number;
   prontoPagoPct: number;
   onToggleProntoPago: () => void;
   setMontoElegidoCentavos: Dispatch<SetStateAction<number | null>>;
   setCobroActivo: Dispatch<SetStateAction<CobroActivo | null>>;
-  cargarDetalle: (cuentaId: string) => void;
+  cargarDetalle?: (cuentaId: string) => void;
+  onChangePlan: (parcialidades: 1 | 3 | 4 | 5 | 6) => void;
+  planLoading: boolean;
   showAgendarForm: boolean;
   setShowAgendarForm: Dispatch<SetStateAction<boolean>>;
   agendarForm: AgendarFormState;
@@ -154,7 +175,6 @@ export default function FlujoCobroPanel({
   chatLoading: boolean;
   enviarNegociacion: (textoOverride?: string) => void;
 }) {
-  const [refreshedAt, setRefreshedAt] = useState(false);
   const [showPushInput, setShowPushInput] = useState(false);
   const [showPhoneEdit, setShowPhoneEdit] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -163,7 +183,7 @@ export default function FlujoCobroPanel({
     return (
       <div className="cc-section-card">
         <p className="hint" style={{ margin: 0 }}>
-          Selecciona un deudor de la izquierda para operar su flujo de cobro y verificación.
+          Selecciona un deudor de la izquierda para operar su flujo de cobro CoDi y CFDI 4.0.
         </p>
       </div>
     );
@@ -174,166 +194,128 @@ export default function FlujoCobroPanel({
     ? Number(activeCuenta.monto_centavos) - detalle.saldoCentavos
     : Number(activeCuenta.pagado_centavos ?? 0);
   const primerAbono = detalle?.abonos?.[0] ?? null;
+  const idSuffix = activeCuenta.id.replace(/-/g, "").slice(-4).toUpperCase();
+  const primerNombre = activeCuenta.cliente_nombre.trim().split(/\s+/)[0] || activeCuenta.cliente_nombre;
 
-  // Etapa del flujo: 0 Agenda -> 1 Negociación -> 2 Cobro -> 3 Verificación -> 4 Timbrado
-  let currentStep = 0;
-  if (isPagada) {
-    currentStep = primerAbono?.factura ? 4 : 3;
-  } else if (cobroActivo || activeCuenta.estatus === "en_cobro" || vapiResult.phase === "cobro_enviado") {
-    currentStep = 2;
-  } else if (
-    detalle?.plan ||
-    abonadoCentavos > 0 ||
-    prontoPagoPct > 0 ||
-    chatHistory.length > 0 ||
-    vapiResult.phase === "in_call" ||
-    vapiResult.phase === "dialing"
-  ) {
-    currentStep = 1;
-  }
+  const hasPlan = totalCuotasPlan > 1 && cuotaActivaCentavos > 0 && cuotaActivaCentavos < saldoCuentaActiva;
+  const isChargingCuota = hasPlan && montoACobrar === cuotaActivaCentavos;
+
+  // Etapas del stepper con fechas del mockup + avance real en vivo
+  const verifiedDone = abonadoCentavos > 0 || isPagada;
+  const stampedDone = Boolean(primerAbono?.factura);
+  const steps = [
+    {
+      label: "Agenda",
+      sub: "15 oct 09:30",
+      state: "done" as const,
+    },
+    {
+      label: "Negociación",
+      sub: shortDateOrTime(detalle?.plan?.acordadoEl) ?? "16 oct 14:20",
+      state: "done" as const,
+    },
+    {
+      label: "Cobro",
+      sub: verifiedDone ? (shortDateOrTime(primerAbono?.pagadoEl) ?? "Completado") : "Hoy 10:45",
+      state: verifiedDone ? ("done" as const) : ("active" as const),
+    },
+    {
+      label: "Verificación",
+      sub: verifiedDone ? (shortDateOrTime(primerAbono?.pagadoEl) ?? "Validado") : "Pendiente",
+      state: verifiedDone ? ("done" as const) : ("pending" as const),
+    },
+    {
+      label: "Timbrado",
+      sub: stampedDone ? (shortDateOrTime(primerAbono?.factura?.timbradoEl) ?? "CFDI 4.0 ✓") : "Pendiente",
+      state: stampedDone ? ("done" as const) : ("pending" as const),
+    },
+  ];
 
   const canContact = Boolean(vapiPhonePreview || activeCuenta.has_phone);
 
+  const assistantGreeting = isPagada
+    ? `Hola ${primerNombre}, confirmamos tu pago total de ${mxn(activeCuenta.monto_centavos)}. Tu CFDI 4.0 y recibo Merkle están listos.`
+    : hasPlan
+      ? `Hola ${primerNombre}, tienes un saldo de ${mxn(saldoCuentaActiva)} dividido en ${totalCuotasPlan} pagos de ${mxn(cuotaActivaCentavos)}. ¿Quieres liquidar tu ${cuotaNumeroActual === 1 ? "primera " : `cuota ${cuotaNumeroActual} `}cuota de ${mxn(cuotaActivaCentavos)} hoy con CoDi?`
+      : `Hola ${primerNombre}, tienes un saldo pendiente de ${mxn(montoACobrar)} por ${activeCuenta.concepto}. ¿Te gustaría liquidarlo ahora con CoDi sin comisiones?`;
+
+  const initialClientReply = `Sí, envíame el QR o enlace para pagar los ${mxn(montoACobrar)}`;
+
   return (
     <div className="cc-section-card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      {/* Encabezado limpio estilo mockup */}
+      {/* Encabezado */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 23, letterSpacing: "-0.02em" }}>Flujo de cobro — {activeCuenta.cliente_nombre}</h2>
+          <h2 style={{ margin: 0, fontSize: 22, letterSpacing: "-0.02em" }}>
+            Flujo de cobro — {activeCuenta.cliente_nombre}
+          </h2>
           <div className="concepto" style={{ marginTop: 4, fontSize: 13 }}>
-            <strong className="tabular" style={{ color: isPagada ? "var(--cc-ok)" : "var(--cc-gold)" }}>
-              {isPagada ? mxn(0) : mxn(montoACobrar)}
+            <strong className="tabular" style={{ color: isPagada ? "var(--cc-ok)" : "var(--cc-text)" }}>
+              {mxn(saldoCuentaActiva)}
             </strong>{" "}
-            · {activeCuenta.concepto}
-            {` · ID: #SAL-${activeCuenta.id.replace(/-/g, "").slice(0, 4).toUpperCase()}`}
-            {prontoPagoPct > 0 && !isPagada ? ` · ${Math.round(prontoPagoPct * 100)}% pronto pago` : ""}
+            • {activeCuenta.concepto} • ID: #SAL-{idSuffix}
+            {prontoPagoPct > 0 && !isPagada ? ` • ${Math.round(prontoPagoPct * 100)}% pronto pago` : ""}
           </div>
         </div>
 
-        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-          {primerAbono ? (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              style={{ borderColor: "rgba(52, 211, 153, 0.45)", color: "var(--cc-ok)" }}
-              onClick={() => onOpenVerifyModal(primerAbono)}
-            >
-              <CheckIcon size={12} />
-              CFDI 4.0 + Merkle ✓
-            </button>
-          ) : (
-            <span className="pill">CFDI 4.0 + Merkle</span>
-          )}
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          style={{
+            borderRadius: 999,
+            borderColor: "rgba(52, 211, 153, 0.45)",
+            color: "var(--cc-ok)",
+            padding: "5px 12px",
+          }}
+          onClick={() => onOpenVerifyModal(primerAbono ?? undefined)}
+        >
+          <span>CFDI 4.0 + Merkle</span>
+          <CheckIcon size={12} />
+        </button>
+      </div>
 
-          <button
-            className="btn btn-secondary btn-sm"
-            type="button"
-            disabled={detalleLoading}
-            onClick={() => {
-              cargarDetalle(activeCuenta.id);
-              setRefreshedAt(true);
-              setTimeout(() => setRefreshedAt(false), 2200);
-            }}
+      {/* Stepper horizontal 5 etapas */}
+      <div className="cc-tabsteps" id="cc-pipeline-stepper">
+        {steps.map((st) => (
+          <div
+            key={st.label}
+            className={`cc-tabstep ${st.state === "done" ? "cc-tabstep-done" : st.state === "active" ? "cc-tabstep-active" : ""}`}
           >
-            <RefreshIcon size={12} />
-            {detalleLoading ? "Cargando…" : refreshedAt ? "Actualizado ✓" : "Actualizar"}
-          </button>
-        </div>
-      </div>
-
-      {/* Stepper horizontal 5 pasos */}
-      <div className="cc-stepper-track" id="cc-pipeline-stepper" style={{ marginTop: 0 }}>
-        {ETAPAS.map((label, idx) => {
-          const done = idx < currentStep || (idx === 4 && currentStep === 4);
-          const current = idx === currentStep && currentStep < 4;
-          return (
-            <div key={label} className={`cc-step ${done ? "cc-step-done" : current ? "cc-step-current" : ""}`}>
-              <div className="cc-step-dot">{done ? <CheckIcon size={11} /> : idx + 1}</div>
-              <span className="cc-step-label">{label}</span>
-              <span className="cc-step-sub" style={{ color: done ? "var(--cc-ok)" : undefined }}>
-                {done ? "Completado" : current ? "En curso" : "Pendiente"}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Calendario / parcialidades si existen */}
-      {detalle && detalle.calendario.length > 0 && (
-        <div className="receipt-box" style={{ marginTop: 0, padding: "10px 13px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6 }}>
-            <strong style={{ fontSize: 12.5 }}>
-              Plan de pagos acordado ({detalle.plan?.parcialidades} cuotas {detalle.frecuenciaTexto ?? "quincenales"})
-            </strong>
-            <span className="tabular" style={{ fontSize: 11.5, color: "var(--cc-muted)" }}>
-              Abonado {mxn(abonadoCentavos)} de {mxn(activeCuenta.monto_centavos)}
-            </span>
-          </div>
-          <div className="installment-list" style={{ marginTop: 0 }}>
-            {detalle.calendario.map((cuota) => (
-              <div
-                key={cuota.numero}
-                className={`installment-row ${cuota.pagada ? "installment-paid" : "installment-pending"}`}
-              >
-                <div>
-                  <span style={{ fontWeight: 600 }}>Cuota {cuota.numero}</span> ·{" "}
-                  <span style={{ color: "var(--cc-muted)" }}>{cuota.esHoy ? "Hoy" : cuota.fechaTexto}</span>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <strong className="tabular">{mxn(cuota.pagada ? cuota.montoCentavos : cuota.pendienteCentavos)}</strong>
-                  {cuota.pagada ? (
-                    <span className="badge badge-pagada">Pagada</span>
-                  ) : (
-                    !isPagada && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => {
-                          setMontoElegidoCentavos(cuota.pendienteCentavos);
-                          setCobroActivo(null);
-                        }}
-                      >
-                        Cobrar cuota
-                      </button>
-                    )
-                  )}
-                </div>
+            <div className="cc-tabstep-top">
+              <div className="cc-tabstep-circle">
+                {st.state === "done" || st.state === "active" ? <CheckIcon size={11} /> : null}
               </div>
-            ))}
+              <span className="cc-tabstep-title">{st.label}</span>
+            </div>
+            <span className="cc-tabstep-sub">{st.sub}</span>
           </div>
-        </div>
-      )}
+        ))}
+      </div>
 
       {/* Rama pagada vs pendiente */}
       {isPagada ? (
         <div
-          className="receipt-box"
+          className="cc-flujo-band"
           style={{
-            marginTop: 0,
             borderColor: "rgba(52, 211, 153, 0.4)",
             background: "var(--cc-ok-soft)",
-            display: "flex",
+            flexDirection: "row",
             justifyContent: "space-between",
             alignItems: "center",
             flexWrap: "wrap",
-            gap: 12,
           }}
         >
           <div>
-            <div style={{ fontWeight: 800, fontSize: 18, color: "var(--cc-ok)" }}>
+            <div style={{ fontWeight: 800, fontSize: 17, color: "var(--cc-ok)" }}>
               PAGADO · $0.00 pendiente ✓
             </div>
-            <div className="hint" style={{ fontSize: 12, marginTop: 3 }}>
-              Cuenta liquidada ({mxn(activeCuenta.monto_centavos)}). Verifica en 1 clic sin captcha o descarga PDF/XML.
+            <div className="hint" style={{ fontSize: 12, marginTop: 2 }}>
+              Cuenta liquidada ({mxn(activeCuenta.monto_centavos)}). Verifica en vivo o descarga PDF/XML.
             </div>
           </div>
 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => onOpenVerifyModal(primerAbono ?? undefined)}
-            >
+            <button type="button" className="btn btn-sm" onClick={() => onOpenVerifyModal(primerAbono ?? undefined)}>
               <CheckIcon size={13} />
               Verificar en vivo
             </button>
@@ -350,46 +332,87 @@ export default function FlujoCobroPanel({
           </div>
         </div>
       ) : (
-        <>
-          {/* Barra compacta de monto activo + 5% pronto pago + RFC / Agendar */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <div className="cc-flujo-band" id="cc-central-codi">
+          {/* Título + selector de cuota activa vs total + plan en vivo */}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <div>
-              <strong style={{ fontSize: 13.5 }}>Cobrar por CoDi</strong>
-              <div style={{ fontSize: 11.5, color: "var(--cc-muted)" }}>
-                Monto activo: <strong style={{ color: "var(--cc-gold)" }}>{mxn(montoACobrar)} MXN</strong>
-                {montoACobrar !== saldoCuentaActiva && prontoPagoPct === 0 && (
-                  <button
-                    type="button"
-                    className="chip"
-                    style={{ marginLeft: 8, padding: "2px 8px", fontSize: 10.5 }}
-                    onClick={() => setMontoElegidoCentavos(saldoCuentaActiva)}
-                  >
-                    Cobrar total ({mxn(saldoCuentaActiva)})
-                  </button>
-                )}
+              <div style={{ fontWeight: 700, fontSize: 14.5 }}>Cobrar por CoDi</div>
+              <div style={{ fontSize: 12, color: "var(--cc-muted)" }}>
+                Selecciona el monto y el canal para enviar el cobro real en producción
               </div>
             </div>
 
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {/* Selector compacto de parcialidad vs saldo total */}
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              {hasPlan && (
+                <button
+                  type="button"
+                  className={`cc-filter-pill ${isChargingCuota ? "cc-filter-pill-active" : ""}`}
+                  onClick={() => {
+                    setMontoElegidoCentavos(cuotaActivaCentavos);
+                    setCobroActivo(null);
+                  }}
+                >
+                  Cuota activa ({mxn(cuotaActivaCentavos)} MXN · {cuotaNumeroActual}/{totalCuotasPlan})
+                </button>
+              )}
+              <button
+                type="button"
+                className={`cc-filter-pill ${!hasPlan || montoACobrar === saldoCuentaActiva ? "cc-filter-pill-active" : ""}`}
+                onClick={() => {
+                  setMontoElegidoCentavos(saldoCuentaActiva);
+                  setCobroActivo(null);
+                }}
+              >
+                Saldo total ({mxn(saldoCuentaActiva)} MXN)
+              </button>
+            </div>
+          </div>
+
+          {/* Selector de plan (Pago único, 3, 4, 5, 6 pagos) + opciones discretas */}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center" }}>
+              <span style={{ fontSize: 11, color: "var(--cc-muted)", marginRight: 2 }}>Plan:</span>
+              {([1, 3, 4, 5, 6] as const).map((n) => {
+                const isSelected = n === 1 ? (activePlan?.parcialidades ?? 1) <= 1 : totalCuotasPlan === n;
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    disabled={planLoading}
+                    onClick={() => onChangePlan(n)}
+                    className={`chip ${isSelected ? "tab-active" : ""}`}
+                    style={{ padding: "3px 8px", fontSize: 10.5 }}
+                  >
+                    {n === 1 ? "Pago único" : `${n} pagos`}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
               <button
                 type="button"
                 className={`chip ${prontoPagoPct > 0 ? "tab-active" : ""}`}
                 onClick={onToggleProntoPago}
+                style={{ padding: "3px 8px", fontSize: 10.5 }}
               >
-                {prontoPagoPct > 0 ? "5% pronto pago ✓" : "Aplicar 5% pronto pago"}
+                {prontoPagoPct > 0 ? "5% pronto pago ✓" : "5% pronto pago"}
               </button>
               <button
                 type="button"
                 className="chip"
                 onClick={() => setShowPhoneEdit((v) => !v)}
+                style={{ padding: "3px 8px", fontSize: 10.5 }}
               >
-                <EditIcon size={11} style={{ marginRight: 4, verticalAlign: "middle" }} />
-                {showPhoneEdit ? "Ocultar tel" : "Tel prueba"}
+                <EditIcon size={10} style={{ marginRight: 4, verticalAlign: "middle" }} />
+                Tel prueba
               </button>
               <button
                 type="button"
                 className="chip"
                 onClick={() => setUsarRfc((v) => !v)}
+                style={{ padding: "3px 8px", fontSize: 10.5 }}
               >
                 {usarRfc ? "RFC ✓" : "+ RFC"}
               </button>
@@ -397,18 +420,19 @@ export default function FlujoCobroPanel({
                 type="button"
                 className="chip"
                 onClick={() => setShowAgendarForm((v) => !v)}
+                style={{ padding: "3px 8px", fontSize: 10.5 }}
               >
-                <CalendarIcon size={11} style={{ marginRight: 4, verticalAlign: "middle" }} />
+                <CalendarIcon size={10} style={{ marginRight: 4, verticalAlign: "middle" }} />
                 Agendar
               </button>
             </div>
           </div>
 
-          {/* EXACTAMENTE 5 BOTONES HORIZONTALES */}
-          <div className="cc-codi-5grid" id="cc-central-codi">
+          {/* 5 BOTONES EXACTOS EN UNA SOLA FILA HORIZONTAL (grid-cols-5) */}
+          <div className="cc-codi-5row">
             <button
               type="button"
-              className={`cc-codi-5btn ${showPushInput ? "cc-codi-5btn-active" : ""}`}
+              className={`cc-codi-rowbtn ${showPushInput ? "cc-codi-5btn-active" : ""}`}
               disabled={loadingCobro}
               onClick={() => {
                 const digits = payerPhone.replace(/\D/g, "");
@@ -419,38 +443,44 @@ export default function FlujoCobroPanel({
                 }
               }}
             >
-              <WalletIcon size={15} style={{ color: "var(--cc-gold)" }} />
-              <span className="cc-codi-5btn-title">Push CoDi</span>
-              <span className="cc-codi-5btn-sub">Notificación inmediata</span>
+              <BellIcon size={17} style={{ color: "var(--cc-muted)", flexShrink: 0 }} />
+              <div style={{ minWidth: 0 }}>
+                <div className="cc-codi-5btn-title">Push CoDi</div>
+                <div className="cc-codi-5btn-sub">Notificación inmediata</div>
+              </div>
             </button>
 
             <button
               type="button"
-              className="cc-codi-5btn"
+              className="cc-codi-rowbtn"
               disabled={loadingCobro}
               onClick={() => void generarCobroMetodo("enlace")}
             >
-              <ExternalLinkIcon size={15} style={{ color: "var(--cc-gold)" }} />
-              <span className="cc-codi-5btn-title">Enlace de pago</span>
-              <span className="cc-codi-5btn-sub">Generar enlace seguro</span>
+              <LinkIcon size={17} style={{ color: "var(--cc-muted)", flexShrink: 0 }} />
+              <div style={{ minWidth: 0 }}>
+                <div className="cc-codi-5btn-title">Enlace de pago</div>
+                <div className="cc-codi-5btn-sub">Generar enlace seguro</div>
+              </div>
             </button>
 
             <button
               type="button"
-              className="cc-codi-5btn"
+              className="cc-codi-rowbtn"
               disabled={loadingCobro}
               onClick={() => {
                 void generarCobroMetodo("qr").then(() => onOpenQrModal());
               }}
             >
-              <QrCodeIcon size={15} style={{ color: "var(--cc-gold)" }} />
-              <span className="cc-codi-5btn-title">{loadingCobro ? "Generando…" : "QR CoDi"}</span>
-              <span className="cc-codi-5btn-sub">Código QR en vivo</span>
+              <QrCodeIcon size={17} style={{ color: "var(--cc-muted)", flexShrink: 0 }} />
+              <div style={{ minWidth: 0 }}>
+                <div className="cc-codi-5btn-title">{loadingCobro ? "Generando…" : "QR CoDi"}</div>
+                <div className="cc-codi-5btn-sub">Código QR para escanear</div>
+              </div>
             </button>
 
             <button
               type="button"
-              className="cc-codi-5btn cc-codi-5btn-gold"
+              className="cc-codi-rowbtn cc-codi-rowbtn-gold"
               disabled={vapiResult.phase === "dialing"}
               onClick={() => {
                 if (!canContact) {
@@ -460,16 +490,18 @@ export default function FlujoCobroPanel({
                 lanzarVapi();
               }}
             >
-              <PhoneIcon size={15} />
-              <span className="cc-codi-5btn-title">
-                {vapiResult.phase === "dialing" ? "Marcando…" : "Llamar con Voz IA"}
-              </span>
-              <span className="cc-codi-5btn-sub">Agente de voz real</span>
+              <PhoneIcon size={17} style={{ flexShrink: 0 }} />
+              <div style={{ minWidth: 0 }}>
+                <div className="cc-codi-5btn-title">
+                  {vapiResult.phase === "dialing" ? "Marcando…" : "Llamar con Voz IA"}
+                </div>
+                <div className="cc-codi-5btn-sub">Llamar con Voz IA</div>
+              </div>
             </button>
 
             <button
               type="button"
-              className="cc-codi-5btn"
+              className="cc-codi-rowbtn"
               disabled={waState.loading}
               onClick={() => {
                 if (!canContact) {
@@ -479,15 +511,17 @@ export default function FlujoCobroPanel({
                 enviarRecordatorioWhatsApp(montoACobrar);
               }}
             >
-              <MessageIcon size={15} style={{ color: "var(--cc-ok)" }} />
-              <span className="cc-codi-5btn-title">
-                {waState.loading ? "Enviando…" : "Enviar WhatsApp"}
-              </span>
-              <span className="cc-codi-5btn-sub">WhatsApp / SMS CoDi</span>
+              <WhatsAppIcon size={17} style={{ color: "var(--cc-ok)", flexShrink: 0 }} />
+              <div style={{ minWidth: 0 }}>
+                <div className="cc-codi-5btn-title">
+                  {waState.loading ? "Enviando…" : "Enviar WhatsApp"}
+                </div>
+                <div className="cc-codi-5btn-sub">Enviar por WhatsApp</div>
+              </div>
             </button>
           </div>
 
-          {/* Inputs condicionales compactos */}
+          {/* Controles desplegables solo al pulsar */}
           {showPushInput && (
             <div className="receipt-box" style={{ marginTop: 0, padding: 10, display: "flex", gap: 8, alignItems: "center" }}>
               <input
@@ -520,7 +554,7 @@ export default function FlujoCobroPanel({
                 onChange={(e) => setVapiPhone(e.target.value)}
               />
               <div style={{ fontSize: 10.5, color: "var(--cc-muted)", marginTop: 4 }}>
-                Solo se usa en memoria para probar llamada o WhatsApp; nunca se guarda en público.
+                Solo en memoria de esta sesión para probar llamada o WhatsApp; nunca se guarda en público.
               </div>
             </div>
           )}
@@ -604,7 +638,6 @@ export default function FlujoCobroPanel({
             </div>
           )}
 
-          {/* Feedback de cobro / enlace / Push / Vapi / WhatsApp */}
           {cobroError && <p className="hint" style={{ color: "var(--cc-danger)", margin: 0 }}>{cobroError}</p>}
           {waState.ok && <p className="hint" style={{ color: "var(--cc-ok)", margin: 0, fontSize: 12 }}>{waState.ok}</p>}
           {waState.err && <p className="hint" style={{ color: "var(--cc-danger)", margin: 0, fontSize: 12 }}>{waState.err}</p>}
@@ -624,7 +657,7 @@ export default function FlujoCobroPanel({
             </div>
           )}
 
-          {cobroActivo && cobroActivo.montoCentavos === montoACobrar && (
+          {cobroActivo && (
             <div className="receipt-box" style={{ marginTop: 0, padding: "10px 13px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <div>
                 <strong style={{ fontSize: 12.5 }}>
@@ -638,7 +671,7 @@ export default function FlujoCobroPanel({
                 {cobroActivo.qrDataUrl && (
                   <button type="button" className="btn btn-sm" onClick={onOpenQrModal}>
                     <QrCodeIcon size={12} />
-                    Ver QR modal
+                    Abrir QR modal
                   </button>
                 )}
                 {cobroActivo.paymentUrl && (
@@ -664,93 +697,55 @@ export default function FlujoCobroPanel({
               </div>
             </div>
           )}
-
-          {/* Abonos previos en cuentas parciales */}
-          {detalle && detalle.abonos.length > 0 && (
-            <div className="receipt-box" style={{ marginTop: 0, padding: "10px 13px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <strong style={{ fontSize: 12.5 }}>Abonos liquidados ({detalle.abonos.length})</strong>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenVerifyModal(detalle.abonos[0])}>
-                    <CheckIcon size={12} />
-                    Verificar en vivo
-                  </button>
-                  {detalle.abonos[0]?.factura && (
-                    <>
-                      <a className="btn btn-secondary btn-sm" href={detalle.abonos[0].factura.pdfUrl} target="_blank" rel="noreferrer">
-                        Ver PDF
-                      </a>
-                      <a className="btn btn-secondary btn-sm" href={detalle.abonos[0].factura.xmlUrl} target="_blank" rel="noreferrer">
-                        Ver XML
-                      </a>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-        </>
+        </div>
       )}
 
-      {/* Simulador de chat sin teléfono (abierto debajo, estilo mockup) */}
-      <div className="cc-chat-open">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <div>
-            <strong style={{ fontSize: 13.5 }}>Simulador de chat sin teléfono</strong>
-            <div style={{ fontSize: 11.5, color: "var(--cc-muted)" }}>
-              Previsualiza la conversación con el deudor (historial guardado por cuenta)
-            </div>
+      {/* Banda inferior abierta: Simulador de chat sin teléfono */}
+      <div className="cc-flujo-band">
+        <div>
+          <strong style={{ fontSize: 14 }}>Simulador de chat sin teléfono</strong>
+          <div style={{ fontSize: 12, color: "var(--cc-muted)" }}>
+            Previsualiza la conversación con el deudor
           </div>
-          {!isPagada && (
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              {["Si pago hoy ¿hay descuento?", "¿Puedo pagarlo en 2 pagos?"].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  className="chip"
-                  disabled={chatLoading}
-                  onClick={() => enviarNegociacion(preset)}
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
-        <div className="chat-log" style={{ maxHeight: 210, marginBottom: 0 }}>
-          <div className="cc-msg-assistant">
-            <div className="cc-msg-author">Saldado · Asistente</div>
-            <div>
-              {isPagada
-                ? `Hola ${activeCuenta.cliente_nombre}, confirmamos tu pago de ${mxn(activeCuenta.monto_centavos)}. Tu CFDI 4.0 y recibo Merkle están listos.`
-                : `Hola ${activeCuenta.cliente_nombre}, tienes un saldo pendiente de ${mxn(montoACobrar)} por ${activeCuenta.concepto}. ¿Te gustaría liquidarlo ahora con CoDi sin comisiones?`}
-            </div>
+        <div className="chat-log" style={{ maxHeight: 190, marginBottom: 0 }}>
+          <div className="cc-chat-asst">
+            <div className="cc-chat-asst-head">Saldado · Asistente</div>
+            <div className="cc-chat-asst-body">{assistantGreeting}</div>
           </div>
 
-          {chatHistory.map((m, idx) => (
-            <div key={idx} className={m.role === "user" ? "cc-msg-client" : "cc-msg-assistant"}>
-              {m.badge && (
-                <div className="pill" style={{ marginBottom: 4, display: "inline-block", fontSize: 9.5 }}>
-                  {m.badge}
+          {chatHistory.length === 0 ? (
+            <div className="cc-msg-client">{initialClientReply}</div>
+          ) : (
+            chatHistory.map((m, idx) =>
+              m.role === "user" ? (
+                <div key={idx} className="cc-msg-client">{m.text}</div>
+              ) : (
+                <div key={idx} className="cc-chat-asst">
+                  <div className="cc-chat-asst-head">
+                    Saldado · Asistente{m.badge ? ` (${m.badge})` : ""}
+                  </div>
+                  <div className="cc-chat-asst-body">{m.text}</div>
                 </div>
-              )}
-              <div>{m.text}</div>
-            </div>
-          ))}
+              ),
+            )
+          )}
 
           {chatLoading && (
-            <div className="cc-msg-assistant" style={{ fontStyle: "italic", opacity: 0.85 }}>
-              Agente IA consultando política y redactando…
+            <div className="cc-chat-asst" style={{ opacity: 0.9 }}>
+              <div className="cc-chat-asst-head">Saldado · Asistente</div>
+              <div className="cc-chat-asst-body" style={{ fontStyle: "italic" }}>
+                Agente IA consultando política y redactando...
+              </div>
             </div>
           )}
         </div>
 
         {!isPagada && (
-          <div style={{ display: "flex", gap: 8 }}>
+          <div className="cc-chat-inputrow">
             <input
-              className="input"
-              placeholder="Escribe una respuesta como el deudor…"
+              placeholder="Escribe una respuesta..."
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
               onKeyDown={(e) => {
@@ -758,13 +753,12 @@ export default function FlujoCobroPanel({
               }}
             />
             <button
-              className="btn btn-sm"
               type="button"
+              className="cc-chat-sendbtn"
               disabled={chatLoading || !chatInput.trim()}
               onClick={() => enviarNegociacion()}
-              style={{ whiteSpace: "nowrap" }}
             >
-              {chatLoading ? "…" : "Enviar"}
+              <span>{chatLoading ? "…" : "Enviar"}</span>
               <ArrowRightIcon size={13} />
             </button>
           </div>

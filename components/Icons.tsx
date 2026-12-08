@@ -301,6 +301,67 @@ export function CameraIcon({ size = 15, ...props }: IconProps) {
   );
 }
 
+export function TrendingUpIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg {...base(size, props)}>
+      <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
+      <polyline points="16 7 22 7 22 13" />
+    </svg>
+  );
+}
+
+export function PiggyBankIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg {...base(size, props)}>
+      <path d="M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20h4v-2h3v2h4v-4c1-.5 1.7-1 2-2h2v-4h-2c0-1-.5-1.5-1-2V5z" />
+      <path d="M2 9v1c0 1.1.9 2 2 2h1" />
+      <path d="M16 11h.01" />
+    </svg>
+  );
+}
+
+export function BellIcon({ size = 16, ...props }: IconProps) {
+  return (
+    <svg {...base(size, props)}>
+      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+    </svg>
+  );
+}
+
+export function LinkIcon({ size = 16, ...props }: IconProps) {
+  return (
+    <svg {...base(size, props)}>
+      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+    </svg>
+  );
+}
+
+export function WhatsAppIcon({ size = 16, ...props }: IconProps) {
+  return (
+    <svg {...base(size, props)}>
+      <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z" />
+      <path d="M9.5 9.2c.2-.3.5-.3.7 0l.8 1.2c.1.2.1.5-.1.7l-.4.4c.4.8 1.1 1.5 1.9 1.9l.4-.4c.2-.2.5-.2.7-.1l1.2.8c.3.2.3.5 0 .7l-.5.6c-.4.4-1 .5-1.6.3-1.9-.6-3.5-2.2-4.1-4.1-.2-.6-.1-1.2.3-1.6Z" />
+    </svg>
+  );
+}
+
+export function SaldadoCheckLogo({ size = 26, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 28 28" fill="none" aria-hidden="true" {...props}>
+      <rect x="1" y="1" width="26" height="26" rx="6" fill="#E5B93C" />
+      <path
+        d="M8.5 14.3 12.2 18 19.6 10.2"
+        stroke="#14120B"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function SaldadoLogo({ size = 28, ...props }: IconProps) {
   return (
     <svg

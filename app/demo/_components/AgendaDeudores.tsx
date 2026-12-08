@@ -2,34 +2,70 @@
 
 /**
  * Columna izquierda minimalista ("Deudores"):
- * - Buscador por nombre o concepto, filtros Todos/Pendientes/Pagados y + Nuevo / Importar Sheet.
- * - Tarjetas espaciadas con avatar circular de iniciales (ML, JP, RN...), concepto, estado y monto exacto.
- * - Cuentas pagadas muestran $0.00 sin botones de pago; Refaccionaria Norte muestra $1.90 si aplica 5% pronto pago.
- * - Nunca muestra teléfonos completos.
+ * - Título "Deudores" + pill "• N deudores" + botón "Crear deuda desde ticket" + "+ Nuevo"
+ * - Buscador "Buscar deudor..."
+ * - Tarjetas con avatar circular (ML, JP, CR, AT), "$10.00 · Vence 18 oct", resumen de cuotas ($1/$2) y pill verde "Seleccionado"
+ * - Prellenado OCR asistido con cuota de 5 lecturas/sesión, badges de confianza y banderas ámbar de revisión (jamás guarda sin confirmar)
  */
-import { useMemo, useRef, useState, type ChangeEvent, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type Dispatch, type SetStateAction } from "react";
 import { CameraIcon, PlusIcon, SearchIcon, UploadIcon } from "@/components/Icons";
-import { mxn, type Cuenta } from "./types";
+import { mxn, type Cuenta, type PlanResumen } from "./types";
 
 export interface AgendaFormState {
   clienteNombre: string;
   telefono: string;
   concepto: string;
+  referencia?: string;
   montoPesos: string;
   venceEl?: string;
 }
+
+export type AgendaFilter = "todos" | "pendientes" | "pagados";
 
 interface OcrAssistState {
   loading: boolean;
   fromOcr: boolean;
   fileName?: string;
-  referencia?: string | null;
-  fecha?: string | null;
-  confianza?: number;
+  rfc?: string;
+  fecha?: string;
+  subtotal?: number;
+  iva?: number;
+  descuento?: number;
+  calculado?: number;
+  desglosaImpuestos?: boolean;
+  confianzaGeneral?: number;
+  confianzaMonto?: number;
+  confianzaReferencia?: number;
+  alertaMatematica?: boolean;
+  alertaReferencia?: boolean;
+  segundaPasada?: boolean;
   warn?: string;
 }
 
+const MAX_OCR_PER_SESSION = 5;
+const OCR_USED_KEY = "saldado_ocr_used_v1";
+const OCR_SID_KEY = "saldado_ocr_sid_v1";
 const OCR_ALLOWED_MIME = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "CL";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+function getOrCreateOcrSessionId(): string {
+  try {
+    let sid = window.sessionStorage.getItem(OCR_SID_KEY);
+    if (!sid) {
+      sid = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      window.sessionStorage.setItem(OCR_SID_KEY, sid);
+    }
+    return sid;
+  } catch {
+    return "anon";
+  }
+}
 
 async function prepareTicketDataUrl(file: File): Promise<string> {
   if (!OCR_ALLOWED_MIME.has(file.type.toLowerCase())) {
@@ -66,25 +102,15 @@ async function prepareTicketDataUrl(file: File): Promise<string> {
   });
 }
 
-export type AgendaFilter = "todos" | "pendientes" | "pagados";
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "CL";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-}
-
 export default function AgendaDeudores({
   cuentas,
+  planesByCuenta,
   activeId,
   setActiveId,
   configured,
   descuentoPctByCuenta,
   searchQuery,
   setSearchQuery,
-  statusFilter,
-  setStatusFilter,
   showAgendaForm,
   setShowAgendaForm,
   showSheetBox,
@@ -97,18 +123,17 @@ export default function AgendaDeudores({
   setSheetUrl,
   sheetStatus,
   sincronizarCartera,
-  creatingDemo,
-  crearCuentaDemo,
 }: {
   cuentas: Cuenta[];
+  planesByCuenta: Record<string, PlanResumen>;
   activeId: string | null;
   setActiveId: Dispatch<SetStateAction<string | null>>;
   configured: boolean;
   descuentoPctByCuenta: Record<string, number>;
   searchQuery: string;
   setSearchQuery: Dispatch<SetStateAction<string>>;
-  statusFilter: AgendaFilter;
-  setStatusFilter: Dispatch<SetStateAction<AgendaFilter>>;
+  statusFilter?: AgendaFilter;
+  setStatusFilter?: Dispatch<SetStateAction<AgendaFilter>>;
   showAgendaForm: boolean;
   setShowAgendaForm: Dispatch<SetStateAction<boolean>>;
   showSheetBox: boolean;
@@ -121,11 +146,38 @@ export default function AgendaDeudores({
   setSheetUrl: Dispatch<SetStateAction<string>>;
   sheetStatus: { loading: boolean; msg?: string; err?: string };
   sincronizarCartera: (useDemoSheet: boolean) => void;
-  creatingDemo: boolean;
-  crearCuentaDemo: () => void;
+  creatingDemo?: boolean;
+  crearCuentaDemo?: () => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [ocrState, setOcrState] = useState<OcrAssistState>({ loading: false, fromOcr: false });
+  const [ocrUsed, setOcrUsed] = useState<number>(0);
+
+  useEffect(() => {
+    try {
+      const saved = Number(window.sessionStorage.getItem(OCR_USED_KEY) ?? "0");
+      if (Number.isFinite(saved) && saved >= 0) {
+        setOcrUsed(Math.min(MAX_OCR_PER_SESSION, saved));
+      }
+    } catch {
+      /* sessionStorage bloqueado */
+    }
+  }, []);
+
+  function bumpOcrUsage(serverRemaining?: number) {
+    setOcrUsed((prev) => {
+      const next =
+        typeof serverRemaining === "number" && Number.isFinite(serverRemaining)
+          ? Math.min(MAX_OCR_PER_SESSION, Math.max(prev + 1, MAX_OCR_PER_SESSION - serverRemaining))
+          : Math.min(MAX_OCR_PER_SESSION, prev + 1);
+      try {
+        window.sessionStorage.setItem(OCR_USED_KEY, String(next));
+      } catch {
+        /* bloqueado */
+      }
+      return next;
+    });
+  }
 
   async function handleTicketFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -134,70 +186,126 @@ export default function AgendaDeudores({
 
     setShowAgendaForm(true);
     setShowSheetBox(false);
+
+    if (ocrUsed >= MAX_OCR_PER_SESSION) {
+      setAgendaForm({
+        clienteNombre: "",
+        telefono: "",
+        concepto: "",
+        referencia: "",
+        montoPesos: "",
+        venceEl: "",
+      });
+      setOcrState({
+        loading: false,
+        fromOcr: false,
+        fileName: file.name,
+        warn: `Usaste tus ${MAX_OCR_PER_SESSION} lecturas OCR de esta sesión. Puedes capturar la deuda manualmente sin límite.`,
+      });
+      return;
+    }
+
     setOcrState({ loading: true, fromOcr: false, fileName: file.name });
 
     try {
       const image = await prepareTicketDataUrl(file);
+      const sid = getOrCreateOcrSessionId();
       const res = await fetch("/api/ocr/ticket", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-ocr-session-id": sid,
+        },
         body: JSON.stringify({ image }),
       });
+
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
+        error?: string;
         detail?: string;
-        campos?: {
-          nombre: string | null;
-          montoPesos: number | null;
-          fecha: string | null;
-          referencia: string | null;
-          concepto: string | null;
-          confianza: number;
+        remaining?: number;
+        datos?: {
+          negocio: string;
+          rfc: string;
+          fecha: string;
+          numero_ticket: string;
+          concepto: string;
+          subtotal: number;
+          iva: number;
+          descuento: number;
+          total: number;
+          celular: string;
+          confianza_general: number;
+          confianza_campos: { monto: number; referencia: number };
+          calculado: number;
+          desglosa_impuestos: boolean;
+          alerta_matematica: boolean;
+          alerta_referencia: boolean;
+          segunda_pasada: boolean;
         };
       };
 
-      if (!res.ok || !data.ok || !data.campos) {
+      if (res.status === 429) {
+        bumpOcrUsage(0);
+        throw new Error(data.detail ?? `Límite de ${MAX_OCR_PER_SESSION} lecturas por sesión alcanzado. Captura manualmente.`);
+      }
+
+      bumpOcrUsage(data.remaining);
+
+      if (!res.ok || !data.ok || !data.datos) {
         throw new Error(data.detail ?? "No pudimos leer el ticket. Captura los datos manualmente.");
       }
 
-      const c = data.campos;
-      const conceptoBase = (c.concepto ?? "").trim();
-      const conceptoFinal = conceptoBase
-        ? c.referencia && !conceptoBase.includes(c.referencia)
-          ? `${conceptoBase} · Ref. ${c.referencia}`
-          : conceptoBase
-        : c.referencia
-          ? `Ticket Ref. ${c.referencia}`
-          : "";
+      const d = data.datos;
+      const cleanRef = (d.numero_ticket ?? "").replace(/[^a-zA-Z0-9]/g, "");
 
-      setAgendaForm((prev) => ({
-        clienteNombre: c.nombre ?? "",
-        telefono: prev.telefono ?? "",
-        concepto: conceptoFinal,
-        montoPesos: typeof c.montoPesos === "number" ? c.montoPesos.toFixed(2) : "",
-        venceEl: c.fecha ?? "",
-      }));
+      setAgendaForm({
+        clienteNombre: d.negocio ?? "",
+        telefono: d.celular ?? "",
+        concepto: d.concepto ?? (cleanRef ? `Ticket ${cleanRef}` : ""),
+        referencia: cleanRef,
+        montoPesos: d.total >= 0.01 ? d.total.toFixed(2) : "",
+        venceEl: d.fecha ?? "",
+      });
 
-      const faltaCampo = !c.nombre || typeof c.montoPesos !== "number" || !conceptoFinal;
+      const warnParts: string[] = [];
+      if (d.alerta_matematica && d.desglosa_impuestos) {
+        warnParts.push(
+          `El desglose calculado ($${d.calculado.toFixed(2)}) difiere del TOTAL impreso ($${d.total.toFixed(2)}). Revisa el monto antes de guardar.`,
+        );
+      }
+      if (!d.negocio || d.total < 0.01) {
+        warnParts.push("Faltó leer algún dato obligatorio en el ticket. Complétalo antes de guardar.");
+      }
+
       setOcrState({
         loading: false,
         fromOcr: true,
         fileName: file.name,
-        referencia: c.referencia,
-        fecha: c.fecha,
-        confianza: c.confianza,
-        warn: faltaCampo
-          ? "Algunos campos no eran legibles en el ticket. Complétalos manualmente antes de guardar."
-          : undefined,
+        rfc: d.rfc,
+        fecha: d.fecha,
+        subtotal: d.subtotal,
+        iva: d.iva,
+        descuento: d.descuento,
+        calculado: d.calculado,
+        desglosaImpuestos: d.desglosa_impuestos,
+        confianzaGeneral: d.confianza_general,
+        confianzaMonto: d.confianza_campos.monto,
+        confianzaReferencia: d.confianza_campos.referencia,
+        alertaMatematica: d.alerta_matematica,
+        alertaReferencia: d.alerta_referencia,
+        segundaPasada: d.segunda_pasada,
+        warn: warnParts.length > 0 ? warnParts.join(" ") : undefined,
       });
     } catch (err) {
-      setAgendaForm((prev) => ({
+      setAgendaForm({
         clienteNombre: "",
-        telefono: prev.telefono ?? "",
+        telefono: "",
         concepto: "",
+        referencia: "",
         montoPesos: "",
         venceEl: "",
-      }));
+      });
       setOcrState({
         loading: false,
         fromOcr: false,
@@ -207,25 +315,13 @@ export default function AgendaDeudores({
     }
   }
 
-  const counts = useMemo(() => {
-    let pendientes = 0;
-    let pagados = 0;
-    for (const c of cuentas) {
-      if (c.estatus === "pagada") pagados += 1;
-      else pendientes += 1;
-    }
-    return { todos: cuentas.length, pendientes, pagados };
-  }, [cuentas]);
-
   const filtradas = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return cuentas.filter((c) => {
-      if (statusFilter === "pagados" && c.estatus !== "pagada") return false;
-      if (statusFilter === "pendientes" && c.estatus === "pagada") return false;
-      if (!q) return true;
-      return c.cliente_nombre.toLowerCase().includes(q) || c.concepto.toLowerCase().includes(q);
-    });
-  }, [cuentas, searchQuery, statusFilter]);
+    if (!q) return cuentas;
+    return cuentas.filter(
+      (c) => c.cliente_nombre.toLowerCase().includes(q) || c.concepto.toLowerCase().includes(q),
+    );
+  }, [cuentas, searchQuery]);
 
   const montoNum = Number(agendaForm.montoPesos);
   const canSaveDeudor =
@@ -235,6 +331,8 @@ export default function AgendaDeudores({
     agendaForm.concepto.trim().length >= 2 &&
     Number.isFinite(montoNum) &&
     montoNum >= 0.01;
+
+  const remainingOcr = Math.max(0, MAX_OCR_PER_SESSION - ocrUsed);
 
   return (
     <div className="cc-agenda-card">
@@ -247,91 +345,77 @@ export default function AgendaDeudores({
         onChange={handleTicketFile}
       />
 
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, flexWrap: "wrap" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
-          <h1 style={{ fontSize: 21, margin: 0, letterSpacing: "-0.02em", flexShrink: 0 }}>Deudores</h1>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, color: "var(--cc-ok)", fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}>
-            <span className="dot dot-on" style={{ flexShrink: 0 }} />
-            {counts.todos} deudores
-          </span>
-        </div>
+      {/* Encabezado limpio estilo mockup */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <h1 style={{ fontSize: 22, margin: 0, letterSpacing: "-0.02em" }}>Deudores</h1>
+        <span className="cc-count-pill">
+          <span className="dot dot-on" />
+          {cuentas.length} deudores
+        </span>
+      </div>
 
-        <div className="cc-agenda-actions">
-          <button
-            className="btn btn-sm"
-            type="button"
-            onClick={() => {
-              setShowAgendaForm((v) => !v);
-              setShowSheetBox(false);
-            }}
-          >
-            <PlusIcon size={12} />
-            Nuevo
-          </button>
-          <button
-            className="btn btn-secondary btn-sm cc-ocr-btn"
-            type="button"
-            disabled={ocrState.loading}
-            onClick={() => fileInputRef.current?.click()}
-            title="Sube la foto de un ticket o nota para prellenar la deuda (requiere tu confirmación)"
-          >
-            <CameraIcon size={13} />
-            {ocrState.loading ? "Leyendo ticket…" : "Crear deuda desde ticket"}
-          </button>
-          <button
-            className="btn btn-secondary btn-sm"
-            type="button"
-            onClick={() => {
-              setShowSheetBox((v) => !v);
-              setShowAgendaForm(false);
-            }}
-          >
-            <UploadIcon size={12} />
-            Sheet
-          </button>
-        </div>
+      {/* Acciones compactas: Crear deuda desde ticket (OCR) + Nuevo + Sheet */}
+      <div className="cc-agenda-actions" style={{ justifyContent: "flex-start" }}>
+        <button
+          className="btn btn-secondary btn-sm cc-ocr-btn"
+          type="button"
+          disabled={ocrState.loading}
+          onClick={() => fileInputRef.current?.click()}
+          title={`Prellenar desde foto de ticket (${remainingOcr}/${MAX_OCR_PER_SESSION} disponibles en esta sesión)`}
+        >
+          <CameraIcon size={13} />
+          {ocrState.loading ? "Leyendo ticket…" : "Crear deuda desde ticket"}
+        </button>
+
+        <button
+          className="btn btn-secondary btn-sm"
+          type="button"
+          onClick={() => {
+            setShowAgendaForm((v) => !v);
+            setShowSheetBox(false);
+          }}
+        >
+          <PlusIcon size={12} />
+          Nuevo
+        </button>
+
+        <button
+          className="btn btn-secondary btn-sm"
+          type="button"
+          onClick={() => {
+            setShowSheetBox((v) => !v);
+            setShowAgendaForm(false);
+          }}
+          title="Importar cartera CSV / Sheet"
+        >
+          <UploadIcon size={12} />
+          Sheet
+        </button>
       </div>
 
       {/* Buscador */}
       <div className="cc-search-wrap">
-        <SearchIcon size={13} className="cc-search-ico" />
+        <SearchIcon size={14} className="cc-search-ico" />
         <input
           className="cc-search-input"
-          placeholder="Buscar deudor…"
+          placeholder="Buscar deudor..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           aria-label="Buscar deudor por nombre o concepto"
         />
       </div>
 
-      {/* Filtros */}
-      <div className="cc-filter-pills" role="group" aria-label="Filtrar por estado">
-        {(
-          [
-            { id: "todos", label: `Todos ${counts.todos}` },
-            { id: "pendientes", label: `Pendientes ${counts.pendientes}` },
-            { id: "pagados", label: `Pagados ${counts.pagados}` },
-          ] as const
-        ).map((pill) => (
-          <button
-            key={pill.id}
-            type="button"
-            onClick={() => setStatusFilter(pill.id)}
-            className={`cc-filter-pill ${statusFilter === pill.id ? "cc-filter-pill-active" : ""}`}
-          >
-            {pill.label}
-          </button>
-        ))}
-      </div>
-
       {/* Alta manual / prellenado asistido OCR */}
       {showAgendaForm && (
-        <div className="receipt-box" style={{ marginTop: 0, padding: 11 }}>
+        <div className="receipt-box" style={{ marginTop: 0, padding: 12 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginBottom: 8 }}>
             <strong style={{ fontSize: 12.5 }}>
               {ocrState.fromOcr ? "Revisar deuda desde ticket" : "Registrar deudor"}
             </strong>
-            <div style={{ display: "flex", gap: 6 }}>
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <span style={{ fontSize: 10, color: "var(--cc-muted)", fontFamily: "var(--font-mono)" }}>
+                OCR {remainingOcr}/{MAX_OCR_PER_SESSION}
+              </span>
               <button
                 className="btn btn-secondary btn-sm cc-ocr-btn"
                 type="button"
@@ -341,39 +425,38 @@ export default function AgendaDeudores({
                 <CameraIcon size={12} />
                 {ocrState.loading ? "Leyendo…" : ocrState.fromOcr ? "Otro ticket" : "Desde ticket"}
               </button>
-              <button
-                className="btn btn-secondary btn-sm"
-                type="button"
-                disabled={creatingDemo}
-                onClick={crearCuentaDemo}
-              >
-                {creatingDemo ? "Creando…" : "+ Demo $1.00"}
-              </button>
             </div>
           </div>
 
           {ocrState.loading && (
             <div className="cc-ocr-banner cc-ocr-banner-loading" role="status">
-              <strong>Analizando ticket con Visión IA…</strong>
+              <strong>Analizando ticket con Visión IA...</strong>
               <span style={{ color: "var(--cc-muted)" }}>
-                Extrayendo nombre, monto MXN, fecha y referencia de {ocrState.fileName ?? "tu foto"}. Nada se guarda sin tu confirmación.
+                Extrayendo comercio, monto exacto al centavo, fecha y folio de {ocrState.fileName ?? "tu foto"}. Jamás se guarda sin tu confirmación.
               </span>
             </div>
           )}
 
           {!ocrState.loading && ocrState.fromOcr && (
             <div className="cc-ocr-banner cc-ocr-banner-ok" role="status">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                 <strong style={{ color: "var(--cc-ok)" }}>Ticket leído · Revisa y confirma antes de guardar</strong>
-                {typeof ocrState.confianza === "number" && (
-                  <span className="cc-ocr-chip">{Math.round(ocrState.confianza * 100)}% lectura</span>
+                {ocrState.segundaPasada && (
+                  <span className="cc-ocr-chip">2 pasadas ✓</span>
                 )}
               </div>
               <div className="cc-ocr-chips">
-                {ocrState.referencia && <span className="cc-ocr-chip">Ref: {ocrState.referencia}</span>}
-                {ocrState.fecha && <span className="cc-ocr-chip">Fecha: {ocrState.fecha}</span>}
-                {ocrState.fileName && <span className="cc-ocr-chip">{ocrState.fileName}</span>}
+                <span className="cc-ocr-chip">General: {ocrState.confianzaGeneral ?? 0}%</span>
+                <span className="cc-ocr-chip">Monto: {ocrState.confianzaMonto ?? 0}%</span>
+                <span className="cc-ocr-chip">Referencia: {ocrState.confianzaReferencia ?? 0}%</span>
+                {ocrState.rfc && <span className="cc-ocr-chip">RFC: {ocrState.rfc}</span>}
               </div>
+              {ocrState.desglosaImpuestos && typeof ocrState.calculado === "number" && (
+                <div style={{ fontSize: 10.5, color: "var(--cc-muted)", marginTop: 2 }}>
+                  Desglose: Sub ${ocrState.subtotal?.toFixed(2)} + IVA ${ocrState.iva?.toFixed(2)}
+                  {ocrState.descuento ? ` − Desc $${ocrState.descuento.toFixed(2)}` : ""} = ${ocrState.calculado.toFixed(2)}
+                </div>
+              )}
             </div>
           )}
 
@@ -387,7 +470,7 @@ export default function AgendaDeudores({
           <div className="form-grid" style={{ marginTop: 0 }}>
             <input
               className="input"
-              placeholder="Nombre del cliente"
+              placeholder="Nombre / comercio"
               value={agendaForm.clienteNombre}
               onChange={(e) => setAgendaForm((p) => ({ ...p, clienteNombre: e.target.value }))}
             />
@@ -400,29 +483,60 @@ export default function AgendaDeudores({
             />
             <input
               className="input"
-              placeholder="Concepto / referencia"
+              placeholder="Concepto"
               value={agendaForm.concepto}
               onChange={(e) => setAgendaForm((p) => ({ ...p, concepto: e.target.value }))}
             />
-            <input
-              className="input"
-              type="number"
-              step="0.01"
-              min="0.01"
-              placeholder="Monto MXN"
-              value={agendaForm.montoPesos}
-              onChange={(e) => setAgendaForm((p) => ({ ...p, montoPesos: e.target.value }))}
-            />
+
+            <div style={{ display: "flex", flexDirection: "column" }}>
+              <input
+                className={`input ${ocrState.alertaReferencia ? "cc-input-amber" : ""}`}
+                placeholder="No. ticket / referencia"
+                value={agendaForm.referencia ?? ""}
+                onChange={(e) =>
+                  setAgendaForm((p) => ({
+                    ...p,
+                    referencia: e.target.value.replace(/[^a-zA-Z0-9]/g, ""),
+                  }))
+                }
+              />
+              {ocrState.fromOcr && ocrState.alertaReferencia && (
+                <span className="cc-amber-hint">revisa este dato</span>
+              )}
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column" }}>
+              <input
+                className={`input ${ocrState.alertaMatematica ? "cc-input-amber" : ""}`}
+                type="number"
+                step="0.01"
+                min="0.01"
+                placeholder="Monto MXN"
+                value={agendaForm.montoPesos}
+                onChange={(e) => setAgendaForm((p) => ({ ...p, montoPesos: e.target.value }))}
+              />
+              {ocrState.fromOcr && ocrState.alertaMatematica && (
+                <span className="cc-amber-hint">Desglose no cuadra · revisa el total</span>
+              )}
+            </div>
+
             {(ocrState.fromOcr || Boolean(agendaForm.venceEl)) && (
               <input
                 className="input"
                 type="date"
-                aria-label="Fecha del ticket o vencimiento"
+                aria-label="Fecha del ticket"
                 value={agendaForm.venceEl ?? ""}
                 onChange={(e) => setAgendaForm((p) => ({ ...p, venceEl: e.target.value }))}
               />
             )}
           </div>
+
+          {ocrState.fromOcr && Number.isFinite(montoNum) && montoNum >= 2 && (
+            <div style={{ fontSize: 10.5, color: "var(--cc-ok)", marginTop: 6 }}>
+              Sugerencia: tras guardar podrás dividir en cuotas CoDi reales (p. ej. pagos de $2.00 o $1.00 MXN).
+            </div>
+          )}
+
           <div style={{ display: "flex", gap: 8, marginTop: 8, alignItems: "center", flexWrap: "wrap" }}>
             <button
               className="btn btn-sm"
@@ -445,7 +559,14 @@ export default function AgendaDeudores({
                 type="button"
                 onClick={() => {
                   setOcrState({ loading: false, fromOcr: false });
-                  setAgendaForm({ clienteNombre: "", telefono: "", concepto: "", montoPesos: "", venceEl: "" });
+                  setAgendaForm({
+                    clienteNombre: "",
+                    telefono: "",
+                    concepto: "",
+                    referencia: "",
+                    montoPesos: "",
+                    venceEl: "",
+                  });
                 }}
               >
                 Limpiar
@@ -505,11 +626,11 @@ export default function AgendaDeudores({
         </div>
       )}
 
-      {/* Lista de deudores con avatar circular */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+      {/* Lista exacta de deudores con avatar circular */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {filtradas.length === 0 ? (
           <p className="hint" style={{ fontSize: 12, margin: "8px 0" }}>
-            No hay deudores en este filtro.
+            No hay deudores para esta búsqueda.
           </p>
         ) : (
           filtradas.map((c) => {
@@ -518,16 +639,22 @@ export default function AgendaDeudores({
             const saldoRaw = Math.max(0, Number(c.monto_centavos) - abonado);
             const discPct = descuentoPctByCuenta[c.id] ?? 0;
             const saldoEfectivo =
-              c.estatus === "pagada"
+              c.estatus === "pagada" || saldoRaw === 0
                 ? 0
                 : discPct > 0
-                  ? Math.max(1, Math.round(saldoRaw * (1 - discPct)))
+                  ? Math.max(100, Math.round(saldoRaw * (1 - discPct)))
                   : saldoRaw;
-            const esParcial = c.estatus !== "pagada" && abonado > 0;
-            const pct = Math.min(100, Math.round((abonado / Math.max(1, Number(c.monto_centavos))) * 100));
-            // Fecha de vencimiento REAL (nunca inventada): solo se muestra si vence_el existe en BD.
+
+            const plan = planesByCuenta[c.id];
+            const cuotaTexto =
+              saldoEfectivo === 0
+                ? "Liquidado"
+                : plan && plan.parcialidades > 1
+                  ? `${Math.max(1, Math.ceil(saldoEfectivo / Math.max(100, plan.montoParcialCentavos)))} pagos de ${mxn(plan.montoParcialCentavos)}`
+                  : "Pago único";
+
             const venceTexto =
-              c.vence_el && c.estatus !== "pagada"
+              c.vence_el && saldoEfectivo > 0
                 ? new Date(`${c.vence_el}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" })
                 : null;
 
@@ -545,42 +672,27 @@ export default function AgendaDeudores({
                 <div style={{ display: "flex", alignItems: "center", gap: 13, minWidth: 0 }}>
                   <div className="cc-avatar">{getInitials(c.cliente_nombre)}</div>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: 15.5, color: "var(--cc-text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    <div style={{ fontWeight: 700, fontSize: 15, color: "var(--cc-text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {c.cliente_nombre}
                     </div>
-                    <div style={{ fontSize: 13, color: "var(--cc-muted)", marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      <strong className="tabular" style={{ color: c.estatus === "pagada" ? "var(--cc-ok)" : "var(--cc-text)" }}>
+                    <div style={{ fontSize: 12.5, color: "var(--cc-muted)", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      <strong className="tabular" style={{ color: saldoEfectivo === 0 ? "var(--cc-ok)" : "var(--cc-text)" }}>
                         {mxn(saldoEfectivo)}
-                      </strong>{" "}
-                      · {c.concepto}
-                      {venceTexto ? ` · Vence ${venceTexto}` : ""}
+                      </strong>
+                      {venceTexto ? ` • Vence ${venceTexto}` : " • Liquidado"}
                     </div>
-                    {discPct > 0 && c.estatus !== "pagada" && (
-                      <div style={{ fontSize: 10, color: "var(--cc-gold)", fontWeight: 600, marginTop: 1 }}>
-                        5% pronto pago aplicado (base {mxn(saldoRaw)})
-                      </div>
-                    )}
-                    {esParcial && (
-                      <div style={{ fontSize: 10, color: "var(--cc-ok)", fontWeight: 600, marginTop: 1 }}>
-                        Abonado {mxn(abonado)} ({pct}%)
-                      </div>
-                    )}
+                    <div style={{ fontSize: 11, color: saldoEfectivo === 0 ? "var(--cc-ok)" : "var(--cc-muted)", marginTop: 2 }}>
+                      {cuotaTexto}
+                      {abonado > 0 && saldoEfectivo > 0 ? ` · Abonado ${mxn(abonado)}` : ""}
+                    </div>
                   </div>
                 </div>
 
-                <div style={{ flexShrink: 0, textAlign: "right" }}>
-                  {isActive ? (
-                    <span className="badge badge-pagada" style={{ fontSize: 10 }}>Seleccionado</span>
-                  ) : (
-                    <span className={`badge badge-${esParcial ? "parcial" : c.estatus}`} style={{ fontSize: 9.5 }}>
-                      {c.estatus === "pagada"
-                        ? "Pagado"
-                        : esParcial
-                          ? "Parcial"
-                          : c.estatus.replace(/_/g, " ")}
-                    </span>
-                  )}
-                </div>
+                {isActive && (
+                  <div style={{ flexShrink: 0 }}>
+                    <span className="cc-selected-pill">Seleccionado</span>
+                  </div>
+                )}
               </div>
             );
           })

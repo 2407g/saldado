@@ -1,12 +1,12 @@
 "use client";
 
 /**
- * 3 KPIs grandes arriba de la vista Cobranza (con aire entre tarjetas):
- * 1. Saldo por cobrar (suma real de saldos pendientes; pagadas = $0.00).
- * 2. Recuperado en esmeralda #34D399 (ej. $4.30).
- * 3. Ahorro CoDi en dorado #D4AF37 (exactamente 4.176% sobre Recuperado -> $0.18 sobre $4.30).
+ * 3 KPIs grandes en una sola fila (grid-cols-3 gap-6):
+ * 1. Saldo por cobrar ($32.00 inicial = $10 + $12 + $6 + $4)
+ * 2. Recuperado ($4.30 inicial en verde esmeralda #34D399)
+ * 3. Ahorro CoDi ($0.18 = 4.176% exacto sobre Recuperado, en dorado #D4AF37)
  */
-import { ActivityIcon, WalletIcon, ZapIcon } from "@/components/Icons";
+import { PiggyBankIcon, TrendingUpIcon, WalletIcon } from "@/components/Icons";
 import { mxn } from "./types";
 
 export default function KpiSummaryRow({
@@ -14,14 +14,14 @@ export default function KpiSummaryRow({
   cuentasConSaldoCount,
   recuperadoCentavos,
   pagadasCount,
-  parcialesCount,
+  abonosExtraCount,
   ahorroCodiCentavos,
 }: {
   porCobrarCentavos: number;
   cuentasConSaldoCount: number;
   recuperadoCentavos: number;
   pagadasCount: number;
-  parcialesCount: number;
+  abonosExtraCount: number;
   ahorroCodiCentavos: number;
 }) {
   return (
@@ -39,20 +39,20 @@ export default function KpiSummaryRow({
 
       <div className="cc-kpi3-card">
         <div className="cc-kpi3-head">
-          <ActivityIcon size={20} style={{ color: "var(--cc-ok)" }} />
+          <TrendingUpIcon size={20} style={{ color: "var(--cc-ok)" }} />
           <span>Recuperado</span>
         </div>
         <div className="cc-kpi3-val" style={{ color: "var(--cc-ok)" }}>
           {mxn(recuperadoCentavos)}
         </div>
         <div className="cc-kpi3-sub">
-          {pagadasCount} liquidadas{parcialesCount > 0 ? ` + ${parcialesCount} abono` : " + abonos"}
+          {pagadasCount} liquidadas + abonos{abonosExtraCount > 0 ? ` (${abonosExtraCount})` : ""}
         </div>
       </div>
 
       <div className="cc-kpi3-card">
         <div className="cc-kpi3-head">
-          <ZapIcon size={20} style={{ color: "var(--cc-gold)" }} />
+          <PiggyBankIcon size={20} style={{ color: "var(--cc-gold)" }} />
           <span>Ahorro CoDi</span>
         </div>
         <div className="cc-kpi3-val" style={{ color: "var(--cc-gold)" }}>

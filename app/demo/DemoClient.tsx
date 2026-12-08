@@ -1,11 +1,13 @@
 "use client";
 
 /**
- * Tablero operativo de Saldado (/demo) — ORQUESTADOR MINIMALISTA EN 2 COLUMNAS.
+ * Tablero operativo de Saldado (/demo) — 2 COLUMNAS MINIMALISTAS.
  *
- * Mantiene el estado global de la sesión, las llamadas reales a las APIs
- * (Pey CoDi, Facturapi CFDI 4.0, Claude, Vapi, Twilio, Integraciones, Cron)
- * y la suscripción ÚNICA de Supabase Realtime ("cuentas-demo").
+ * - Sidebar izquierda (76px, #2D241C oscuro / #0F2342 claro) con 7 vistas unificadas.
+ * - Topbar (64px) + sub-barra discreta de sesión ("Sesión de prueba, tus claves no se guardan",
+ *   "Reiniciar demo", "● 4/5 Canales · Twilio: LÍMITE DIARIO").
+ * - 3 KPIs reales en una fila: Saldo por cobrar ($32.00), Recuperado ($4.30), Ahorro CoDi ($0.18).
+ * - Cartera operativa ($4–$12 MXN divisibles en cuotas reales de $1 y $2 MXN) + Realtime.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
@@ -25,6 +27,7 @@ import {
   type DemoVistasSnapshot,
   type DetalleResponse,
   type FacturaVistaItem,
+  type PlanResumen,
 } from "./_components/types";
 import CobrameInlineCard from "./_components/CobrameInlineCard";
 import CommandSidebar, { type NavId } from "./_components/CommandSidebar";
@@ -33,13 +36,13 @@ import SessionStatusBar from "./_components/SessionStatusBar";
 import KpiSummaryRow from "./_components/KpiSummaryRow";
 import PoliticaCronStrip from "./_components/PoliticaCronStrip";
 import IntegracionesPanel from "./_components/IntegracionesPanel";
-import AgendaDeudores, { type AgendaFilter, type AgendaFormState } from "./_components/AgendaDeudores";
+import AgendaDeudores, { type AgendaFormState } from "./_components/AgendaDeudores";
 import FlujoCobroPanel from "./_components/FlujoCobroPanel";
 import PilotoModal from "./_components/PilotoModal";
 import QrCodiModal from "./_components/QrCodiModal";
 import CfdiVerifyModal, { type VerifyModalTarget } from "./_components/CfdiVerifyModal";
 import PipelineView from "./_components/PipelineView";
-import VozLogsView, { isFailedMessageLog } from "./_components/VozLogsView";
+import VozLogsView from "./_components/VozLogsView";
 import CobrosCodiView from "./_components/CobrosCodiView";
 import CfdiView from "./_components/CfdiView";
 
@@ -48,24 +51,37 @@ export type { Cuenta, ChannelStatus } from "./_components/types";
 const THEME_STORAGE_KEY = "saldado_theme";
 const CHAT_STORAGE_KEY = "saldado_chat_v1";
 
+function isHistoricalSeedRow(c: Cuenta): boolean {
+  return c.origen === "historial_pagado" || c.origen === "historial_abono";
+}
+
 export default function DemoClient({
   initialCuentas,
-  initialFacturasCount,
+  initialPlanesByCuenta,
   initialPolitica,
   initialVistas,
   channels,
   configured,
 }: {
   initialCuentas: Cuenta[];
-  initialFacturasCount: number;
+  initialPlanesByCuenta: Record<string, PlanResumen>;
+  initialFacturasCount?: number;
   initialPolitica: PoliticaCobranza;
   initialVistas: DemoVistasSnapshot;
   channels: ChannelStatus;
   configured: boolean;
 }) {
   const [cuentas, setCuentas] = useState<Cuenta[]>(initialCuentas);
-  const [facturasCount, setFacturasCount] = useState<number>(initialFacturasCount);
-  const [activeId, setActiveId] = useState<string | null>(initialCuentas[0]?.id ?? null);
+  const [planesByCuenta, setPlanesByCuenta] = useState<Record<string, PlanResumen>>(initialPlanesByCuenta);
+
+  const cuentasCartera = useMemo(
+    () => cuentas.filter((c) => !isHistoricalSeedRow(c)),
+    [cuentas],
+  );
+
+  const [activeId, setActiveId] = useState<string | null>(
+    () => cuentas.find((c) => !isHistoricalSeedRow(c))?.id ?? initialCuentas[0]?.id ?? null,
+  );
   const [logs, setLogs] = useState<AuditLogItem[]>(initialVistas.logs);
   const [cobrosVista, setCobrosVista] = useState<CobroVistaItem[]>(initialVistas.cobros);
   const [facturasVista, setFacturasVista] = useState<FacturaVistaItem[]>(initialVistas.facturas);
@@ -80,23 +96,9 @@ export default function DemoClient({
   const [verifyTarget, setVerifyTarget] = useState<VerifyModalTarget | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
 
-  // Filtros de Deudores + descuentos de pronto pago aplicados por cuenta
+  // Buscador de Deudores + descuentos de pronto pago aplicados por cuenta
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<AgendaFilter>("todos");
-  const [descuentoPctByCuenta, setDescuentoPctByCuenta] = useState<Record<string, number>>(() => {
-    const initial: Record<string, number> = {};
-    // Si una cuenta tiene un cobro pendiente exactamente al 95% (ej. Refaccionaria Norte $1.90 sobre $2.00),
-    // sincroniza el descuento del 5% en Agenda, Expediente, KPIs y CoDi.
-    for (const cta of initialCuentas) {
-      if (cta.estatus === "pagada") continue;
-      const saldoRaw = Math.max(0, Number(cta.monto_centavos) - Number(cta.pagado_centavos ?? 0));
-      const pending = initialVistas.cobros.find((cb) => cb.cuenta_id === cta.id && cb.estatus !== "pagado");
-      if (pending && saldoRaw > 0 && pending.monto_centavos === Math.round(saldoRaw * 0.95)) {
-        initial[cta.id] = 0.05;
-      }
-    }
-    return initial;
-  });
+  const [descuentoPctByCuenta, setDescuentoPctByCuenta] = useState<Record<string, number>>({});
 
   useEffect(() => {
     try {
@@ -150,6 +152,7 @@ export default function DemoClient({
   // Expediente de la cuenta seleccionada
   const [detalle, setDetalle] = useState<DetalleResponse | null>(null);
   const [detalleLoading, setDetalleLoading] = useState(false);
+  const [planLoading, setPlanLoading] = useState(false);
 
   // Cobro CoDi y formularios
   const [montoElegidoCentavos, setMontoElegidoCentavos] = useState<number | null>(null);
@@ -171,11 +174,11 @@ export default function DemoClient({
     clienteNombre: "",
     telefono: "",
     concepto: "",
-    montoPesos: "1.00",
+    referencia: "",
+    montoPesos: "",
     venceEl: "",
   });
   const [agendaStatus, setAgendaStatus] = useState<{ loading: boolean; err?: string }>({ loading: false });
-  const [creatingDemo, setCreatingDemo] = useState(false);
   const [showSheetBox, setShowSheetBox] = useState(false);
   const [sheetUrl, setSheetUrl] = useState("");
   const [sheetStatus, setSheetStatus] = useState<{ loading: boolean; msg?: string; err?: string }>({
@@ -234,62 +237,90 @@ export default function DemoClient({
     };
   }>({ phase: "idle" });
 
-  const twilioDegraded = useMemo(() => {
-    const lastTwilio = logs.find(
-      (l) => l.accion === "mensaje.proactivo" || l.accion === "twilio.mensaje",
-    );
-    return Boolean(lastTwilio && isFailedMessageLog(lastTwilio));
-  }, [logs]);
-
   const activeCuenta = useMemo(
-    () => cuentas.find((c) => c.id === activeId) ?? null,
-    [cuentas, activeId],
+    () => cuentasCartera.find((c) => c.id === activeId) ?? cuentasCartera[0] ?? null,
+    [cuentasCartera, activeId],
   );
 
-  const activeProntoPagoPct = activeId ? descuentoPctByCuenta[activeId] ?? 0 : 0;
+  const activePlan = activeCuenta ? planesByCuenta[activeCuenta.id] ?? null : null;
+  const activeProntoPagoPct = activeCuenta ? descuentoPctByCuenta[activeCuenta.id] ?? 0 : 0;
 
   const saldoCuentaActiva = useMemo(() => {
     if (!activeCuenta) return 0;
     if (activeCuenta.estatus === "pagada") return 0;
-    if (detalle && detalle.ok) return detalle.saldoCentavos;
+    if (detalle && detalle.ok && detalle.calendario !== undefined && detalle.plan !== undefined) {
+      return detalle.saldoCentavos;
+    }
     return Math.max(0, Number(activeCuenta.monto_centavos) - Number(activeCuenta.pagado_centavos ?? 0));
   }, [activeCuenta, detalle]);
+
+  const { cuotaActivaCentavos, cuotaNumeroActual, totalCuotasPlan } = useMemo(() => {
+    if (!activeCuenta || saldoCuentaActiva <= 0) {
+      return { cuotaActivaCentavos: 0, cuotaNumeroActual: 1, totalCuotasPlan: 1 };
+    }
+    if (detalle?.ok && detalle.plan && detalle.plan.parcialidades > 1 && detalle.siguienteCuota) {
+      return {
+        cuotaActivaCentavos: Math.min(saldoCuentaActiva, detalle.siguienteCuota.pendienteCentavos),
+        cuotaNumeroActual: detalle.siguienteCuota.numero,
+        totalCuotasPlan: detalle.plan.parcialidades,
+      };
+    }
+    if (activePlan && activePlan.parcialidades > 1) {
+      const abonado = Math.max(0, Number(activeCuenta.monto_centavos) - saldoCuentaActiva);
+      const cuotaBase = Math.max(100, activePlan.montoParcialCentavos);
+      const num = Math.min(activePlan.parcialidades, Math.floor(abonado / cuotaBase) + 1);
+      return {
+        cuotaActivaCentavos: Math.min(saldoCuentaActiva, cuotaBase),
+        cuotaNumeroActual: num,
+        totalCuotasPlan: activePlan.parcialidades,
+      };
+    }
+    return {
+      cuotaActivaCentavos: saldoCuentaActiva,
+      cuotaNumeroActual: 1,
+      totalCuotasPlan: 1,
+    };
+  }, [activeCuenta, activePlan, detalle, saldoCuentaActiva]);
 
   const montoACobrar = useMemo(() => {
     if (saldoCuentaActiva <= 0) return 0;
     if (montoElegidoCentavos && montoElegidoCentavos > 0) {
       return Math.min(saldoCuentaActiva, montoElegidoCentavos);
     }
-    if (detalle?.siguienteCuota) {
-      return Math.min(saldoCuentaActiva, detalle.siguienteCuota.pendienteCentavos);
-    }
     if (activeProntoPagoPct > 0) {
-      return Math.max(1, Math.round(saldoCuentaActiva * (1 - activeProntoPagoPct)));
+      return Math.max(100, Math.round(saldoCuentaActiva * (1 - activeProntoPagoPct)));
     }
-    return saldoCuentaActiva;
-  }, [saldoCuentaActiva, montoElegidoCentavos, detalle, activeProntoPagoPct]);
+    return cuotaActivaCentavos > 0 ? cuotaActivaCentavos : saldoCuentaActiva;
+  }, [saldoCuentaActiva, montoElegidoCentavos, activeProntoPagoPct, cuotaActivaCentavos]);
 
-  // 3 KPIs consistentes al centavo
+  // 3 KPIs exactos en vivo ($32.00 por cobrar | $4.30 recuperado | $0.18 ahorro CoDi)
   const kpis = useMemo(() => {
     let porCobrarCentavos = 0;
     let cuentasConSaldoCount = 0;
     let recuperadoCentavos = 0;
     let pagadasCount = 0;
-    let parcialesCount = 0;
+    let abonosExtraCount = 0;
 
     for (const c of cuentas) {
       const abonado = Number(c.pagado_centavos ?? 0);
+      if (isHistoricalSeedRow(c)) {
+        recuperadoCentavos += abonado > 0 ? abonado : Number(c.monto_centavos);
+        if (c.origen === "historial_pagado") pagadasCount += 1;
+        else abonosExtraCount += 1;
+        continue;
+      }
+
       if (c.estatus === "pagada") {
         pagadasCount += 1;
         recuperadoCentavos += Number(c.monto_centavos);
       } else {
         if (abonado > 0) {
-          parcialesCount += 1;
+          abonosExtraCount += 1;
           recuperadoCentavos += abonado;
         }
         const rawSaldo = Math.max(0, Number(c.monto_centavos) - abonado);
         const disc = descuentoPctByCuenta[c.id] ?? 0;
-        const saldoEfectivo = disc > 0 ? Math.max(1, Math.round(rawSaldo * (1 - disc))) : rawSaldo;
+        const saldoEfectivo = disc > 0 ? Math.max(100, Math.round(rawSaldo * (1 - disc))) : rawSaldo;
         if (saldoEfectivo > 0) {
           porCobrarCentavos += saldoEfectivo;
           cuentasConSaldoCount += 1;
@@ -303,7 +334,7 @@ export default function DemoClient({
       cuentasConSaldoCount,
       recuperadoCentavos,
       pagadasCount,
-      parcialesCount,
+      abonosExtraCount,
       ahorroCodiCentavos,
     };
   }, [cuentas, descuentoPctByCuenta]);
@@ -316,10 +347,7 @@ export default function DemoClient({
       if (res.ok && data.ok) {
         if (data.logs) setLogs(data.logs);
         if (data.cobros) setCobrosVista(data.cobros);
-        if (data.facturas) {
-          setFacturasVista(data.facturas);
-          setFacturasCount((prev) => Math.max(prev, data.facturas?.length ?? 0));
-        }
+        if (data.facturas) setFacturasVista(data.facturas);
       }
     } finally {
       setVistasLoading(false);
@@ -333,7 +361,15 @@ export default function DemoClient({
       const data = (await res.json()) as DetalleResponse;
       if (res.ok && data.ok) {
         setDetalle(data);
-        setFacturasCount((prev) => Math.max(prev, data.abonos.filter((a) => a.factura).length));
+        if (data.plan) {
+          setPlanesByCuenta((prev) => ({
+            ...prev,
+            [cuentaId]: {
+              parcialidades: data.plan!.parcialidades,
+              montoParcialCentavos: data.plan!.montoParcialCentavos,
+            },
+          }));
+        }
       }
     } finally {
       setDetalleLoading(false);
@@ -461,7 +497,6 @@ export default function DemoClient({
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "facturas" },
         () => {
-          setFacturasCount((n) => n + 1);
           void recargarVistas();
           if (activeId) void cargarDetalle(activeId);
         },
@@ -504,7 +539,6 @@ export default function DemoClient({
     setChatByCuenta({});
     setChatInput("");
     setSearchQuery("");
-    setStatusFilter("todos");
     setCobroActivo(null);
     setCobroError(null);
     setMontoElegidoCentavos(null);
@@ -607,12 +641,47 @@ export default function DemoClient({
     }
   }
 
+  async function cambiarPlan(parcialidades: 1 | 3 | 4 | 5 | 6) {
+    if (!activeCuenta) return;
+    setPlanLoading(true);
+    setCobroError(null);
+    try {
+      const res = await fetch(`/api/cuentas/${activeCuenta.id}/plan`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parcialidades }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.detail ?? data?.error ?? "No se pudo cambiar el plan");
+
+      setPlanesByCuenta((prev) => ({
+        ...prev,
+        [activeCuenta.id]: {
+          parcialidades: Number(data.parcialidades ?? parcialidades),
+          montoParcialCentavos: Number(data.montoCuotaCentavos ?? saldoCuentaActiva),
+        },
+      }));
+      setMontoElegidoCentavos(null);
+      setCobroActivo(null);
+      await cargarDetalle(activeCuenta.id);
+    } catch (e) {
+      setCobroError(e instanceof Error ? e.message : "Error cambiando plan");
+    } finally {
+      setPlanLoading(false);
+    }
+  }
+
   async function registrarDeudor() {
     const montoNum = Number(agendaForm.montoPesos);
     if (!Number.isFinite(montoNum) || montoNum < 0.01) {
       setAgendaStatus({ loading: false, err: "Ingresa un monto válido mayor a $0.00 MXN" });
       return;
     }
+    const cleanRef = (agendaForm.referencia ?? "").replace(/[^a-zA-Z0-9]/g, "");
+    const conceptoFinal = cleanRef && !agendaForm.concepto.includes(cleanRef)
+      ? `${agendaForm.concepto.trim()} · Ticket ${cleanRef}`.slice(0, 120)
+      : agendaForm.concepto.trim().slice(0, 120);
+
     setAgendaStatus({ loading: true });
     try {
       const res = await fetch("/api/cuentas", {
@@ -621,7 +690,7 @@ export default function DemoClient({
         body: JSON.stringify({
           clienteNombre: agendaForm.clienteNombre.trim(),
           telefono: agendaForm.telefono.trim(),
-          concepto: agendaForm.concepto.trim(),
+          concepto: conceptoFinal,
           montoPesos: montoNum,
           ...(agendaForm.venceEl?.trim() ? { venceEl: agendaForm.venceEl.trim() } : {}),
         }),
@@ -636,33 +705,11 @@ export default function DemoClient({
       };
       setCuentas((prev) => (prev.some((c) => c.id === nueva.id) ? prev : [nueva, ...prev]));
       setActiveId(nueva.id);
-      setAgendaForm({ clienteNombre: "", telefono: "", concepto: "", montoPesos: "1.00", venceEl: "" });
+      setAgendaForm({ clienteNombre: "", telefono: "", concepto: "", referencia: "", montoPesos: "", venceEl: "" });
       setShowAgendaForm(false);
       setAgendaStatus({ loading: false });
     } catch (e) {
       setAgendaStatus({ loading: false, err: e instanceof Error ? e.message : "Error guardando" });
-    }
-  }
-
-  async function crearCuentaDemo() {
-    setCreatingDemo(true);
-    setCobroError(null);
-    try {
-      const res = await fetch("/api/cuentas/demo", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error ?? "No se pudo crear la cuenta demo");
-      const rawNueva = data.cuenta as Cuenta;
-      const nueva: Cuenta = {
-        ...rawNueva,
-        cliente_tel: maskPhone(rawNueva.cliente_tel),
-        has_phone: Boolean(rawNueva.cliente_tel),
-      };
-      setCuentas((prev) => (prev.some((c) => c.id === nueva.id) ? prev : [nueva, ...prev]));
-      setActiveId(nueva.id);
-    } catch (e) {
-      setCobroError(e instanceof Error ? e.message : "Error creando cuenta demo");
-    } finally {
-      setCreatingDemo(false);
     }
   }
 
@@ -921,31 +968,65 @@ export default function DemoClient({
     setActiveNav(nav);
     setActiveView(nav);
     if (nav === "cobranza") {
-      setStatusFilter("todos");
       setSearchQuery("");
     }
   }
 
   function abrirCuentaDesdeVista(cuentaId: string) {
-    setActiveId(cuentaId);
+    const foundActive = cuentasCartera.find((c) => c.id === cuentaId);
+    if (foundActive) {
+      setActiveId(foundActive.id);
+    } else {
+      const hist = cuentas.find((c) => c.id === cuentaId);
+      const matchByName = hist
+        ? cuentasCartera.find((c) => c.cliente_nombre === hist.cliente_nombre)
+        : undefined;
+      if (matchByName) setActiveId(matchByName.id);
+    }
     setActiveView("cobranza");
     setActiveNav("cobranza");
   }
 
   function openVerifyFromAccount(abono?: AbonoDetalle) {
-    if (!activeCuenta) return;
-    setVerifyTarget({
-      cuentaId: activeCuenta.id,
-      cobroId: abono?.cobroId,
-      clienteNombre: activeCuenta.cliente_nombre,
-      concepto: activeCuenta.concepto,
-      montoCentavos: abono?.montoCentavos ?? Number(activeCuenta.monto_centavos),
-      numRef: abono?.numRef,
-      uuidCfdi: abono?.factura?.uuidCfdi,
-      pagadoEl: abono?.pagadoEl,
-      merkleRoot: abono?.merkle.root,
-    });
+    if (abono) {
+      setVerifyTarget({
+        cuentaId: activeCuenta?.id ?? "",
+        cobroId: abono.cobroId,
+        clienteNombre: activeCuenta?.cliente_nombre ?? "Cliente",
+        concepto: activeCuenta?.concepto ?? "Comprobante CFDI 4.0",
+        montoCentavos: abono.montoCentavos,
+        numRef: abono.numRef,
+        uuidCfdi: abono.factura?.uuidCfdi,
+        pagadoEl: abono.pagadoEl,
+        merkleRoot: abono.merkle.root,
+      });
+      return;
+    }
+
+    const latestFac =
+      facturasVista.find((f) => activeCuenta && f.cliente_nombre === activeCuenta.cliente_nombre) ??
+      facturasVista[0];
+    if (latestFac) {
+      setVerifyTarget({
+        cuentaId: latestFac.cuenta_id,
+        cobroId: latestFac.cobro_id,
+        clienteNombre: latestFac.cliente_nombre,
+        concepto: latestFac.concepto,
+        montoCentavos: latestFac.monto_centavos,
+        uuidCfdi: latestFac.uuid_cfdi,
+        pagadoEl: latestFac.timbrado_el,
+        merkleRoot: latestFac.merkleRoot,
+      });
+    }
   }
+
+  const cuotaModalLabel = useMemo(() => {
+    if (!cobroActivo) return undefined;
+    if (totalCuotasPlan > 1 && cobroActivo.montoCentavos < saldoCuentaActiva) {
+      return `Cuota ${cuotaNumeroActual} de ${totalCuotasPlan} · Plan ${activeCuenta ? new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(Number(activeCuenta.monto_centavos) / 100) : ""}`;
+    }
+    return "Liquidación total";
+  }, [cobroActivo, totalCuotasPlan, cuotaNumeroActual, saldoCuentaActiva, activeCuenta]);
 
   return (
     <div className="demo-shell" data-theme={theme}>
@@ -961,7 +1042,6 @@ export default function DemoClient({
 
         <SessionStatusBar
           channels={channels}
-          twilioDegraded={twilioDegraded}
           onResetDemo={reiniciarDemo}
         />
 
@@ -973,22 +1053,21 @@ export default function DemoClient({
                 cuentasConSaldoCount={kpis.cuentasConSaldoCount}
                 recuperadoCentavos={kpis.recuperadoCentavos}
                 pagadasCount={kpis.pagadasCount}
-                parcialesCount={kpis.parcialesCount}
+                abonosExtraCount={kpis.abonosExtraCount}
                 ahorroCodiCentavos={kpis.ahorroCodiCentavos}
               />
 
               <div className="cc-workspace-2col">
                 <section className="cc-col" aria-label="Lista de deudores">
                   <AgendaDeudores
-                    cuentas={cuentas}
-                    activeId={activeId}
+                    cuentas={cuentasCartera}
+                    planesByCuenta={planesByCuenta}
+                    activeId={activeCuenta?.id ?? activeId}
                     setActiveId={setActiveId}
                     configured={configured}
                     descuentoPctByCuenta={descuentoPctByCuenta}
                     searchQuery={searchQuery}
                     setSearchQuery={setSearchQuery}
-                    statusFilter={statusFilter}
-                    setStatusFilter={setStatusFilter}
                     showAgendaForm={showAgendaForm}
                     setShowAgendaForm={setShowAgendaForm}
                     showSheetBox={showSheetBox}
@@ -1001,25 +1080,27 @@ export default function DemoClient({
                     setSheetUrl={setSheetUrl}
                     sheetStatus={sheetStatus}
                     sincronizarCartera={sincronizarCartera}
-                    creatingDemo={creatingDemo}
-                    crearCuentaDemo={crearCuentaDemo}
                   />
                 </section>
 
                 <section className="cc-col" aria-label="Flujo de cobro y simulador">
                   <FlujoCobroPanel
                     activeCuenta={activeCuenta}
+                    activePlan={activePlan}
                     detalle={detalle}
                     detalleLoading={detalleLoading}
                     saldoCuentaActiva={saldoCuentaActiva}
                     montoACobrar={montoACobrar}
+                    cuotaActivaCentavos={cuotaActivaCentavos}
+                    cuotaNumeroActual={cuotaNumeroActual}
+                    totalCuotasPlan={totalCuotasPlan}
                     prontoPagoPct={activeProntoPagoPct}
                     onToggleProntoPago={() => {
-                      if (!activeId) return;
+                      if (!activeCuenta) return;
                       const pct = politica.maxDescuentoProntoPago || 0.05;
                       setDescuentoPctByCuenta((prev) => ({
                         ...prev,
-                        [activeId]: (prev[activeId] ?? 0) > 0 ? 0 : pct,
+                        [activeCuenta.id]: (prev[activeCuenta.id] ?? 0) > 0 ? 0 : pct,
                       }));
                       setMontoElegidoCentavos(null);
                       setCobroActivo(null);
@@ -1027,6 +1108,8 @@ export default function DemoClient({
                     setMontoElegidoCentavos={setMontoElegidoCentavos}
                     setCobroActivo={setCobroActivo}
                     cargarDetalle={cargarDetalle}
+                    onChangePlan={cambiarPlan}
+                    planLoading={planLoading}
                     showAgendarForm={showAgendarForm}
                     setShowAgendarForm={setShowAgendarForm}
                     agendarForm={agendarForm}
@@ -1067,7 +1150,7 @@ export default function DemoClient({
           )}
 
           {activeView === "pipeline" && (
-            <PipelineView cuentas={cuentas} onSelectCuenta={abrirCuentaDesdeVista} />
+            <PipelineView cuentas={cuentasCartera} onSelectCuenta={abrirCuentaDesdeVista} />
           )}
 
           {activeView === "voz" && (
@@ -1147,6 +1230,7 @@ export default function DemoClient({
         onClose={() => setShowQrModal(false)}
         cobro={cobroActivo}
         clienteNombre={activeCuenta?.cliente_nombre ?? "Cliente"}
+        cuotaLabel={cuotaModalLabel}
         pagadoEnVivo={Boolean(activeCuenta && activeCuenta.estatus === "pagada")}
         onOpenVerify={() => {
           setShowQrModal(false);
@@ -1161,9 +1245,10 @@ export default function DemoClient({
           key={resetSignal}
           cuentas={cuentas}
           logs={logs}
-          onCuentaCreada={(nueva) =>
-            setCuentas((prev) => (prev.some((c) => c.id === nueva.id) ? prev : [nueva, ...prev]))
-          }
+          onCuentaCreada={(nueva) => {
+            setCuentas((prev) => (prev.some((c) => c.id === nueva.id) ? prev : [nueva, ...prev]));
+            setActiveId(nueva.id);
+          }}
         />
       </PilotoModal>
     </div>

@@ -23,6 +23,11 @@ export interface Cuenta {
   vence_el?: string | null;
 }
 
+export interface PlanResumen {
+  parcialidades: number;
+  montoParcialCentavos: number;
+}
+
 export interface ChannelStatus {
   codiLive: boolean;
   cfdiFacturapi: boolean;

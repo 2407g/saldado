@@ -1,11 +1,12 @@
 "use client";
 
 /**
- * Header limpio (56px):
- * Únicamente Logo + Saldado a la izquierda; botón Claro/Oscuro y CTA dorado "Cóbrame ($1.00)" a la derecha.
+ * Header limpio (64px) fiel al mockup:
+ * Izquierda: logo cuadrado dorado con check + "Saldado" + "Demo • Deudores"
+ * Derecha: botón pill "Claro"/"Oscuro" y CTA dorado "Cóbrame ($1.00)"
  */
 import Link from "next/link";
-import { MoonIcon, SaldadoLogo, SunIcon, ZapIcon } from "@/components/Icons";
+import { MoonIcon, SaldadoCheckLogo, SunIcon, ZapIcon } from "@/components/Icons";
 
 export type TopView =
   | "cobranza"
@@ -17,13 +18,13 @@ export type TopView =
   | "politica";
 
 const VIEW_SUBTITLE: Record<TopView, string> = {
-  cobranza: "Demo · Deudores",
-  pipeline: "Demo · Pipeline",
-  voz: "Demo · Voz IA Logs",
-  codi: "Demo · Cobros CoDi",
-  cfdi: "Demo · CFDI 4.0",
-  integraciones: "Demo · Integraciones",
-  politica: "Demo · Política & Cron",
+  cobranza: "Demo • Deudores",
+  pipeline: "Demo • Pipeline",
+  voz: "Demo • Voz IA Logs",
+  codi: "Demo • Cobros CoDi",
+  cfdi: "Demo • CFDI 4.0",
+  integraciones: "Demo • Integraciones",
+  politica: "Demo • Política & Cron",
 };
 
 export default function CommandTopbar({
@@ -40,11 +41,10 @@ export default function CommandTopbar({
   return (
     <header className="cc-topbar">
       <div className="cc-topbar-left">
-        <Link href="/" style={{ display: "inline-flex", alignItems: "center", gap: 9, textDecoration: "none" }}>
-          <SaldadoLogo size={26} />
+        <Link href="/" style={{ display: "inline-flex", alignItems: "center", gap: 10, textDecoration: "none" }}>
+          <SaldadoCheckLogo size={28} />
           <span className="cc-topbar-brand">Saldado</span>
         </Link>
-        <span className="cc-topbar-divider" aria-hidden="true" />
         <span className="cc-topbar-biz">{VIEW_SUBTITLE[activeView]}</span>
       </div>
 

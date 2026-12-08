@@ -15,9 +15,10 @@ export interface ParsedCuentaRow {
 
 export const DEMO_SHEET_CSV = [
   "cliente,concepto,monto_mxn,telefono,vence_el",
-  '"Ferretería El Clavo","Mantenimiento flotilla",1.00,+525500000011,2026-12-01',
-  '"Panadería La Espiga","Reparación suspensión",1.50,+525500000012,2026-12-03',
-  '"Refaccionaria Norte","Diagnóstico electrónico",2.00,+525500000013,2026-12-05',
+  '"Ana Torres","Revisión técnica",4.00,+525500000014,2026-10-25',
+  '"Carlos Ruiz","Mantenimiento preventivo",6.00,+525500000013,2026-10-30',
+  '"Juan Pérez","Diagnóstico rápido",12.00,+525500000012,2026-10-22',
+  '"María López","Servicio express",10.00,+525500000011,2026-10-18',
 ].join("\n");
 
 const PRIVATE_HOST_RE =

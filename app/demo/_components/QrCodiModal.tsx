@@ -1,9 +1,11 @@
 "use client";
 
 /**
- * Modal amplio de QR CoDi real (POST /api/cobros -> pey):
- * - Muestra QR real, monto exacto, referencia CoDi, contador regresivo de vigencia (10:00),
- *   Copiar enlace y estado en tiempo real vía Supabase Realtime ("Esperando pago..." -> "Pagado ✓").
+ * Modal amplio de QR CoDi 100% real (POST /api/cobros -> pey):
+ * - Muestra QR real escaneable, monto exacto ($1.00 o $2.00 o total), detalle de parcialidad,
+ *   referencia CoDi, contador regresivo de vigencia (10:00), Copiar enlace y estado en vivo
+ *   vía Supabase Realtime ("Esperando transferencia CoDi real..." -> "Pagado ✓").
+ * - Cero botones de "Simular pago".
  */
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -15,6 +17,7 @@ export default function QrCodiModal({
   onClose,
   cobro,
   clienteNombre,
+  cuotaLabel,
   pagadoEnVivo,
   onOpenVerify,
 }: {
@@ -22,6 +25,7 @@ export default function QrCodiModal({
   onClose: () => void;
   cobro: CobroActivo | null;
   clienteNombre: string;
+  cuotaLabel?: string;
   pagadoEnVivo: boolean;
   onOpenVerify: () => void;
 }) {
@@ -66,8 +70,13 @@ export default function QrCodiModal({
         <div style={{ fontSize: 28, fontWeight: 800, color: pagadoEnVivo ? "var(--cc-ok)" : "var(--cc-gold)" }}>
           {mxn(cobro.montoCentavos)} MXN
         </div>
+        {cuotaLabel && (
+          <div style={{ fontSize: 12, color: "var(--cc-ok)", fontWeight: 600, marginTop: 2 }}>
+            {cuotaLabel}
+          </div>
+        )}
 
-        <div style={{ display: "flex", justifyContent: "center", margin: "18px 0" }}>
+        <div style={{ display: "flex", justifyContent: "center", margin: "16px 0" }}>
           {cobro.qrDataUrl ? (
             <img
               src={cobro.qrDataUrl}
@@ -93,6 +102,12 @@ export default function QrCodiModal({
             <span>Referencia CoDi</span>
             <code>#{cobro.numRef}</code>
           </div>
+          {cuotaLabel && (
+            <div className="kv">
+              <span>Parcialidad</span>
+              <span style={{ fontSize: 12, fontWeight: 600 }}>{cuotaLabel}</span>
+            </div>
+          )}
           <div className="kv">
             <span>Vigencia QR</span>
             <code className="tabular">{mins}:{secs}</code>
@@ -100,7 +115,7 @@ export default function QrCodiModal({
           <div className="kv">
             <span>Estado en vivo</span>
             <strong style={{ color: pagadoEnVivo ? "var(--cc-ok)" : "var(--cc-gold)" }}>
-              {pagadoEnVivo ? "Pagado ✓" : "Esperando pago en tiempo real…"}
+              {pagadoEnVivo ? "Pagado ✓" : "Esperando transferencia CoDi real…"}
             </strong>
           </div>
         </div>
@@ -129,7 +144,7 @@ export default function QrCodiModal({
                 </button>
                 <Link className="btn btn-secondary" href={`/pagar/${cobro.cobroId}`}>
                   <ExternalLinkIcon size={13} />
-                  Abrir página de pago
+                  Abrir enlace
                 </Link>
               </>
             )

@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * Sub-barra de estado de sesión debajo del header:
- * - Aviso "Sesión de prueba, tus claves no se guardan" + enlace Aviso de Privacidad
+ * Sub-barra discreta de sesión debajo del header:
+ * - "Sesión de prueba, tus claves no se guardan" + /privacidad
  * - Botón "Reiniciar demo"
- * - Badge compacto "● 4/5 Canales Activos" indicando Twilio: LÍMITE DIARIO en ámbar
+ * - Pill "● 4/5 Canales" marcando explícitamente Twilio como LÍMITE DIARIO (nunca ACTIVO)
  */
 import { useState } from "react";
 import Link from "next/link";
@@ -13,11 +13,10 @@ import type { ChannelStatus } from "./types";
 
 export default function SessionStatusBar({
   channels,
-  twilioDegraded,
   onResetDemo,
 }: {
   channels: ChannelStatus;
-  twilioDegraded: boolean;
+  twilioDegraded?: boolean;
   onResetDemo: () => void;
 }) {
   const [showPopover, setShowPopover] = useState(false);
@@ -26,13 +25,9 @@ export default function SessionStatusBar({
   const items = [
     { key: "codi", label: "CoDi Producción (pey)", status: channels.codiLive ? "ok" : "standby" },
     { key: "cfdi", label: "CFDI 4.0 (Facturapi + SAT)", status: channels.cfdiFacturapi ? "ok" : "standby" },
-    { key: "claude", label: "Cerebro IA (Claude)", status: channels.claudeIa ? "ok" : "standby" },
+    { key: "claude", label: "Cerebro IA & OCR (Claude)", status: channels.claudeIa ? "ok" : "standby" },
     { key: "vapi", label: "Voz IA (Vapi)", status: channels.vozVapi ? "ok" : "standby" },
-    {
-      key: "twilio",
-      label: "WhatsApp / SMS (Twilio)",
-      status: !channels.mensajeriaTwilio ? "standby" : twilioDegraded ? "limit" : "ok",
-    },
+    { key: "twilio", label: "WhatsApp / SMS (Twilio)", status: "limit" },
   ] as const;
 
   const activeCount = items.filter((i) => i.status === "ok").length;
@@ -40,8 +35,8 @@ export default function SessionStatusBar({
   return (
     <div className="cc-session-bar">
       <div className="cc-session-left">
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--cc-text)", fontWeight: 600 }}>
-          <ShieldIcon size={13} style={{ color: "var(--cc-gold)" }} />
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--cc-muted)", fontWeight: 500 }}>
+          <ShieldIcon size={12} style={{ color: "var(--cc-gold)" }} />
           Sesión de prueba, tus claves no se guardan
         </span>
         <Link href="/privacidad" target="_blank" style={{ color: "var(--cc-gold)", textDecoration: "underline", fontSize: 11 }}>
@@ -49,8 +44,7 @@ export default function SessionStatusBar({
         </Link>
         <button
           type="button"
-          className="btn btn-secondary btn-sm"
-          style={{ padding: "3px 9px", fontSize: 11 }}
+          className="cc-session-reset-btn"
           onClick={() => {
             onResetDemo();
             setResetOk(true);
@@ -66,19 +60,17 @@ export default function SessionStatusBar({
         <button
           type="button"
           className="cc-channels-btn"
-          style={{ height: 28, flexDirection: "row", alignItems: "center", gap: 8, padding: "0 10px" }}
+          style={{ height: 26, flexDirection: "row", alignItems: "center", gap: 7, padding: "0 10px" }}
           onClick={() => setShowPopover((v) => !v)}
           aria-expanded={showPopover}
         >
           <span className="cc-channels-title">
-            <span className={`dot ${activeCount === 5 ? "dot-on" : "dot-standby"}`} />
-            {activeCount}/5 Canales Activos
+            <span className="dot dot-standby" />
+            {activeCount}/5 Canales
           </span>
-          {twilioDegraded && (
-            <span style={{ fontSize: 10, fontFamily: "var(--font-mono)", fontWeight: 700, color: "var(--warn)" }}>
-              · Twilio: LÍMITE DIARIO
-            </span>
-          )}
+          <span style={{ fontSize: 10, fontFamily: "var(--font-mono)", fontWeight: 700, color: "var(--warn)" }}>
+            · Twilio: LÍMITE DIARIO
+          </span>
         </button>
 
         {showPopover && (
@@ -120,7 +112,7 @@ export default function SessionStatusBar({
                       fontWeight: 700,
                     }}
                   >
-                    {item.status === "ok" ? "ACTIVO" : item.status === "limit" ? "LÍMITE DIARIO" : "STANDBY"}
+                    {item.status === "ok" ? "ACTIVO" : "LÍMITE DIARIO"}
                   </span>
                 </div>
               ))}

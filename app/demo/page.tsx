@@ -6,11 +6,13 @@ import { DEMO_NEGOCIO_ID, getPoliticaNegocio } from "@/lib/cobranza/politica-sto
 import { cargarVistasDemo, type DemoVistasSnapshot } from "@/lib/demo-vistas";
 import { maskPhone } from "@/lib/privacy";
 import DemoClient, { type ChannelStatus, type Cuenta } from "./DemoClient";
+import type { PlanResumen } from "./_components/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function DemoPage() {
   let cuentas: Cuenta[] = [];
+  let initialPlanesByCuenta: Record<string, PlanResumen> = {};
   let initialFacturasCount = 0;
   let initialPolitica: PoliticaCobranza = { ...POLITICA_DEFAULT };
   let initialVistas: DemoVistasSnapshot = { logs: [], cobros: [], facturas: [] };
@@ -32,7 +34,7 @@ export default async function DemoPage() {
         .select("id, cliente_nombre, cliente_tel, concepto, monto_centavos, pagado_centavos, estatus, origen, vence_el")
         .eq("negocio_id", DEMO_NEGOCIO_ID)
         .order("creado_el", { ascending: false })
-        .limit(30),
+        .limit(40),
       sb.from("facturas").select("id", { count: "exact", head: true }),
       getPoliticaNegocio(sb, DEMO_NEGOCIO_ID),
       cargarVistasDemo(sb, DEMO_NEGOCIO_ID),
@@ -50,6 +52,28 @@ export default async function DemoPage() {
       origen: (row.origen as string | null) ?? null,
       vence_el: (row.vence_el as string | null) ?? null,
     }));
+
+    const cuentaIds = cuentas.map((c) => c.id);
+    if (cuentaIds.length > 0) {
+      const { data: planesRaw } = await sb
+        .from("planes_pago")
+        .select("cuenta_id, parcialidades, monto_parcial_centavos, acordado_el")
+        .in("cuenta_id", cuentaIds)
+        .order("acordado_el", { ascending: false });
+
+      const planesMap: Record<string, PlanResumen> = {};
+      for (const p of planesRaw ?? []) {
+        const cid = String(p.cuenta_id);
+        if (!planesMap[cid]) {
+          planesMap[cid] = {
+            parcialidades: Number(p.parcialidades ?? 1),
+            montoParcialCentavos: Number(p.monto_parcial_centavos ?? 0),
+          };
+        }
+      }
+      initialPlanesByCuenta = planesMap;
+    }
+
     initialFacturasCount = count ?? vistas.facturas.length;
     initialPolitica = politicaCargada;
     initialVistas = vistas;
@@ -60,6 +84,7 @@ export default async function DemoPage() {
   return (
     <DemoClient
       initialCuentas={cuentas}
+      initialPlanesByCuenta={initialPlanesByCuenta}
       initialFacturasCount={initialFacturasCount}
       initialPolitica={initialPolitica}
       initialVistas={initialVistas}

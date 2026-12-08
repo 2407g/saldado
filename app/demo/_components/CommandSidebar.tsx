@@ -2,11 +2,10 @@
 
 /**
  * Barra lateral fija (76px):
- * - Modo oscuro: crema-marrón cálido #2D241C con texto/íconos #F5EFE6 y dorado #D4AF37.
+ * - Modo oscuro (default): crema-marrón cálido #2D241C con texto/íconos #F5EFE6 y dorado #D4AF37.
  * - Modo claro: azul marino profundo #0F2342.
- * Contiene exactamente las 7 vistas funcionales reales.
+ * Contiene exactamente las 7 vistas funcionales reales, sin logo superior duplicado.
  */
-import Link from "next/link";
 import {
   ActivityIcon,
   CreditCardIcon,
@@ -14,7 +13,6 @@ import {
   GitBranchIcon,
   LayoutGridIcon,
   PlugIcon,
-  SaldadoLogo,
   SlidersIcon,
 } from "@/components/Icons";
 
@@ -32,13 +30,13 @@ const NAV_ITEMS: Array<{
   label: string;
   renderIcon: () => React.ReactNode;
 }> = [
-  { id: "cobranza", label: "Cobranza", renderIcon: () => <LayoutGridIcon size={17} /> },
-  { id: "pipeline", label: "Pipeline", renderIcon: () => <GitBranchIcon size={17} /> },
-  { id: "voz", label: "Voz IA", renderIcon: () => <ActivityIcon size={17} /> },
-  { id: "codi", label: "CoDi", renderIcon: () => <CreditCardIcon size={17} /> },
-  { id: "cfdi", label: "CFDI 4.0", renderIcon: () => <FileCheckIcon size={17} /> },
-  { id: "integraciones", label: "Integraciones", renderIcon: () => <PlugIcon size={17} /> },
-  { id: "politica", label: "Política", renderIcon: () => <SlidersIcon size={17} /> },
+  { id: "cobranza", label: "Cobranza", renderIcon: () => <LayoutGridIcon size={18} /> },
+  { id: "pipeline", label: "Pipeline", renderIcon: () => <GitBranchIcon size={18} /> },
+  { id: "voz", label: "Voz IA", renderIcon: () => <ActivityIcon size={18} /> },
+  { id: "codi", label: "CoDi", renderIcon: () => <CreditCardIcon size={18} /> },
+  { id: "cfdi", label: "CFDI 4.0", renderIcon: () => <FileCheckIcon size={18} /> },
+  { id: "integraciones", label: "Integraciones", renderIcon: () => <PlugIcon size={18} /> },
+  { id: "politica", label: "Política", renderIcon: () => <SlidersIcon size={18} /> },
 ];
 
 export default function CommandSidebar({
@@ -50,10 +48,6 @@ export default function CommandSidebar({
 }) {
   return (
     <aside className="cc-sidebar" aria-label="Navegación principal">
-      <Link href="/" className="cc-sidebar-logo" title="Ir a Saldado">
-        <SaldadoLogo size={34} />
-      </Link>
-
       <nav className="cc-sidebar-nav">
         {NAV_ITEMS.map((item) => {
           const active = activeNav === item.id;
