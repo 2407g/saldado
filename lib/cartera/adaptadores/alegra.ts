@@ -27,12 +27,21 @@ interface AlegraInvoice {
 export const adaptadorAlegra: AdaptadorCartera = {
   provider: "alegra",
 
-  async importar(sb: SupabaseClient, negocioId: string): Promise<CuentaNormalizada[]> {
-    const conn = await obtenerConexion<{ email?: string; token?: string }>(sb, negocioId, "alegra");
-    const email = conn?.credenciales?.email?.trim();
-    const token = conn?.credenciales?.token?.trim();
+  async importar(
+    sb: SupabaseClient,
+    negocioId: string,
+    ephemeralCreds?: Record<string, string>,
+  ): Promise<CuentaNormalizada[]> {
+    const ephEmail = ephemeralCreds?.email?.trim();
+    const ephToken = ephemeralCreds?.token?.trim();
+    const conn =
+      ephEmail && ephToken
+        ? null
+        : await obtenerConexion<{ email?: string; token?: string }>(sb, negocioId, "alegra");
+    const email = ephEmail || conn?.credenciales?.email?.trim();
+    const token = ephToken || conn?.credenciales?.token?.trim();
     if (!email || !token) {
-      throw new Error("Alegra no está conectado (faltan correo y API token).");
+      throw new Error("Ingresa tu correo y API token de Alegra en esta sesión.");
     }
 
     const authHeader = `Basic ${Buffer.from(`${email}:${token}`).toString("base64")}`;

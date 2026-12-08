@@ -13,6 +13,7 @@ import Link from "next/link";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 import {
   ArrowRightIcon,
+  CheckIcon,
   CopyIcon,
   ExternalLinkIcon,
   PhoneIcon,
@@ -90,7 +91,14 @@ function formatFecha(iso: string | null): string {
 export default function CobrosEnVivo() {
   const [cobros, setCobros] = useState<CobroReciente[]>([]);
   const [selectedProof, setSelectedProof] = useState<CobroReciente | null>(null);
-  const [copiedRef, setCopiedRef] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [liveVerify, setLiveVerify] = useState<{
+    loading: boolean;
+    verificado?: boolean;
+    tx?: string | null;
+    uuid?: string | null;
+    err?: string;
+  }>({ loading: false });
 
   // "Tu prueba en vivo" para el juez
   const [fase, setFase] = useState<PruebaFase>("collapsed");
@@ -239,6 +247,33 @@ export default function CobrosEnVivo() {
     trackRef.current.scrollBy({ left: dir * 280, behavior: "smooth" });
   }
 
+  async function verificarEnVivo(proof: CobroReciente) {
+    setLiveVerify({ loading: true });
+    try {
+      const url = `${proof.reciboUrl}&verify=${encodeURIComponent(proof.merkleRoot)}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error ?? "No se pudo verificar");
+      setLiveVerify({
+        loading: false,
+        verificado: Boolean(data.verificado),
+        tx: data.cobro?.peyTransactionId ?? proof.peyTransactionId,
+        uuid: data.factura?.uuidCfdi ?? proof.uuidCfdi,
+      });
+    } catch (e) {
+      setLiveVerify({
+        loading: false,
+        err: e instanceof Error ? e.message : "Error verificando en vivo",
+      });
+    }
+  }
+
+  async function copiarDato(key: string, value: string) {
+    await navigator.clipboard.writeText(value);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 1800);
+  }
+
   const phoneOk = /^(\+?52)?\s*\d{10}$/.test(telefono.replace(/[\s-]/g, ""));
   const puedeIniciar = nombre.trim().length >= 2 && phoneOk && consent && fase !== "activando";
 
@@ -280,7 +315,8 @@ export default function CobrosEnVivo() {
                   key={c.id}
                   type="button"
                   onClick={() => {
-                    setCopiedRef(false);
+                    setCopiedKey(null);
+                    setLiveVerify({ loading: false });
                     setSelectedProof(c);
                   }}
                   className={`cobro-live-card ig-card-interactive ${reciente ? "cobro-live-new" : ""}`}
@@ -476,13 +512,13 @@ export default function CobrosEnVivo() {
         )}
       </div>
 
-      {/* Modal de evidencia Banxico CEP + CFDI 4.0 + Merkle al hacer clic en tarjeta */}
+      {/* Modal de evidencia: Opción 2 — Verificación en vivo 1-clic + PDF/XML + datos copiables + Banxico/SAT al pie */}
       {selectedProof && (
         <div
           className="proof-modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Detalle de prueba real Banxico CoDi"
+          aria-label="Detalle de prueba real liquidada"
           onClick={() => setSelectedProof(null)}
         >
           <div className="proof-modal-card" onClick={(e) => e.stopPropagation()}>
@@ -498,7 +534,7 @@ export default function CobrosEnVivo() {
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
               <ShieldIcon size={16} style={{ color: "var(--ok)" }} />
               <span className="eyebrow" style={{ letterSpacing: "0.14em" }}>
-                Prueba Real Liquidada · CoDi Banxico
+                Comprobante Real Liquidado · CoDi + CFDI 4.0
               </span>
             </div>
 
@@ -515,6 +551,56 @@ export default function CobrosEnVivo() {
               </div>
             </div>
 
+            {/* Acción principal en 1 clic (sin captcha) */}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+              <button
+                type="button"
+                className="btn"
+                disabled={liveVerify.loading}
+                onClick={() => void verificarEnVivo(selectedProof)}
+              >
+                <CheckIcon size={14} />
+                {liveVerify.loading ? "Verificando en vivo…" : "Verificar en vivo (pey + CFDI 4.0 + SHA-256)"}
+              </button>
+              {selectedProof.pdfUrl && (
+                <a className="btn btn-secondary" href={selectedProof.pdfUrl} target="_blank" rel="noreferrer">
+                  <ExternalLinkIcon size={13} />
+                  Ver PDF
+                </a>
+              )}
+              {selectedProof.xmlUrl && (
+                <a className="btn btn-secondary" href={selectedProof.xmlUrl} target="_blank" rel="noreferrer">
+                  <ExternalLinkIcon size={13} />
+                  Ver XML
+                </a>
+              )}
+            </div>
+
+            {liveVerify.verificado === true && (
+              <div
+                className="receipt-box"
+                style={{
+                  marginTop: 0,
+                  marginBottom: 12,
+                  padding: "10px 14px",
+                  borderColor: "rgba(52, 211, 153, 0.5)",
+                  background: "rgba(52, 211, 153, 0.12)",
+                }}
+              >
+                <strong style={{ color: "var(--ok)", fontSize: 13 }}>
+                  ✓ Verificado en vivo (pey + CFDI 4.0 + Merkle SHA-256)
+                </strong>
+                <div className="hint" style={{ fontSize: 11.5, marginTop: 3 }}>
+                  Folio CoDi confirmado contra servidor sin alteraciones · Hash íntegro en Tiempo Real.
+                </div>
+              </div>
+            )}
+            {liveVerify.err && (
+              <p className="hint" style={{ color: "var(--danger)", fontSize: 12, marginTop: 0 }}>
+                {liveVerify.err}
+              </p>
+            )}
+
             <div className="receipt-box" style={{ marginTop: 0 }}>
               <div className="kv">
                 <span>Método CoDi</span>
@@ -525,11 +611,11 @@ export default function CobrosEnVivo() {
                 <code>{formatFecha(selectedProof.pagadoEl ?? selectedProof.creadoEl)}</code>
               </div>
               <div className="kv">
-                <span>Referencia numérica CoDi</span>
+                <span>Referencia CoDi</span>
                 <code>#{selectedProof.numRef}</code>
               </div>
               <div className="kv">
-                <span>Transacción pey / Folio Banxico</span>
+                <span>Transacción pey / Folio</span>
                 <code>{selectedProof.peyTransactionId ?? selectedProof.peyChargeId ?? selectedProof.id}</code>
               </div>
               <div className="kv">
@@ -537,51 +623,74 @@ export default function CobrosEnVivo() {
                 <code>{selectedProof.uuidCfdi ?? "Timbrado / Pendiente"}</code>
               </div>
               <div className="kv">
-                <span>RFC Receptor</span>
-                <code>{selectedProof.receptorRfc ?? "XAXX010101000"}</code>
-              </div>
-              <div className="kv">
                 <span>Merkle Root SHA-256</span>
                 <code>{selectedProof.merkleRoot}</code>
               </div>
             </div>
 
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
-              <a
-                className="btn btn-sm"
-                href={selectedProof.banxicoCepUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <ExternalLinkIcon size={13} />
-                Verificar en Banxico CEP
-              </a>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={async () => {
-                  const refText = selectedProof.peyTransactionId ?? selectedProof.numRef;
-                  await navigator.clipboard.writeText(refText);
-                  setCopiedRef(true);
-                  setTimeout(() => setCopiedRef(false), 2000);
-                }}
-              >
-                <CopyIcon size={13} />
-                {copiedRef ? "Referencia copiada ✓" : "Copiar folio / ref"}
-              </button>
-              {selectedProof.pdfUrl && (
-                <a className="btn btn-secondary btn-sm" href={selectedProof.pdfUrl} target="_blank" rel="noreferrer">
-                  PDF CFDI
+            {/* Datos copiables en 1 clic */}
+            <div style={{ marginTop: 12 }}>
+              <div className="hint" style={{ fontSize: 11, marginBottom: 6 }}>
+                Datos copiables en 1 clic:
+              </div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {(
+                  [
+                    { k: "fecha", label: "Copiar fecha", val: formatFecha(selectedProof.pagadoEl ?? selectedProof.creadoEl) },
+                    { k: "ref", label: "Copiar referencia", val: selectedProof.numRef },
+                    { k: "monto", label: "Copiar monto", val: (selectedProof.montoCentavos / 100).toFixed(2) },
+                    ...(selectedProof.uuidCfdi
+                      ? [{ k: "uuid", label: "Copiar UUID", val: selectedProof.uuidCfdi }]
+                      : []),
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.k}
+                    type="button"
+                    className="chip"
+                    onClick={() => void copiarDato(item.k, item.val)}
+                  >
+                    <CopyIcon size={11} style={{ marginRight: 5, verticalAlign: "middle" }} />
+                    {copiedKey === item.k ? "Copiado ✓" : item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Enlaces externos secundarios para verificación fuera del tablero */}
+            <div
+              style={{
+                marginTop: 14,
+                paddingTop: 10,
+                borderTop: "1px solid var(--border-soft)",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 8,
+                fontSize: 11,
+                color: "var(--faint)",
+              }}
+            >
+              <span>¿Quieres validarlo manualmente fuera del tablero?</span>
+              <div style={{ display: "flex", gap: 12 }}>
+                <a
+                  href={selectedProof.banxicoCepUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ color: "var(--muted)", textDecoration: "underline" }}
+                >
+                  Verificar en Banxico CEP
                 </a>
-              )}
-              {selectedProof.xmlUrl && (
-                <a className="btn btn-secondary btn-sm" href={selectedProof.xmlUrl} target="_blank" rel="noreferrer">
-                  XML CFDI
+                <a
+                  href="https://verificacfdi.facturaelectronica.sat.gob.mx/"
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ color: "var(--muted)", textDecoration: "underline" }}
+                >
+                  Portal oficial SAT
                 </a>
-              )}
-              <a className="btn btn-secondary btn-sm" href={selectedProof.reciboUrl} target="_blank" rel="noreferrer">
-                Recibo JSON
-              </a>
+              </div>
             </div>
           </div>
         </div>

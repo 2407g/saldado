@@ -84,7 +84,28 @@ export async function GET(req: NextRequest) {
   });
 }
 
+function isAdminRequest(req: NextRequest): boolean {
+  const expected = process.env.DEMO_ADMIN_KEY?.trim();
+  const provided = req.headers.get("x-saldado-admin")?.trim();
+  if (!expected || !provided) return false;
+  const a = Buffer.from(provided, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 export async function POST(req: NextRequest) {
+  if (!isAdminRequest(req)) {
+    return NextResponse.json(
+      {
+        error: "protegido_en_demo",
+        detail:
+          "En esta demo pública las credenciales no se guardan ni se rotan secretos HMAC/MCP. Inicia sesión con cuenta de negocio o usa sincronización efímera por sesión.",
+      },
+      { status: 403 },
+    );
+  }
+
   const rl = checkRateLimit(`integraciones:${clientIp(req.headers)}`, 15, 60_000);
   if (!rl.ok) {
     return NextResponse.json(
@@ -206,6 +227,12 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  if (!isAdminRequest(req)) {
+    return NextResponse.json(
+      { error: "protegido_en_demo", detail: "Acción protegida en la demo pública." },
+      { status: 403 },
+    );
+  }
   const parsed = DeleteSchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) {
     return NextResponse.json({ error: "payload_invalido" }, { status: 422 });

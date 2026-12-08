@@ -1,11 +1,17 @@
 "use client";
 
 /**
- * Panel de conectores CRM (HubSpot/Salesforce OAuth), ERP México (Alegra/Bind),
- * Webhook HMAC (Zapier/Make) y Servidor MCP (HTTP + Claude Desktop).
+ * Panel de conectores CRM (HubSpot/Salesforce), ERP México (Alegra/Bind),
+ * Webhook HMAC (Zapier/Make) y Servidor MCP.
+ *
+ * Seguridad en demo pública sin login:
+ * - Ningún token ingresado por un visitante se persiste en la base de datos compartida.
+ * - La importación de HubSpot / Salesforce / Alegra / Bind corre en memoria efímera de la sesión.
+ * - La generación y rotación de secretos HMAC / API keys MCP está bloqueada (403) en demo pública.
  */
 import { useCallback, useEffect, useState } from "react";
-import { CopyIcon, ExternalLinkIcon, RefreshIcon } from "@/components/Icons";
+import Link from "next/link";
+import { CopyIcon, ExternalLinkIcon, RefreshIcon, ShieldIcon } from "@/components/Icons";
 import type { Cuenta } from "./types";
 
 type ProviderId = "hubspot" | "salesforce" | "alegra" | "bind" | "webhook" | "mcp";
@@ -29,17 +35,13 @@ export default function IntegracionesPanel({
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ ok?: string; err?: string }>({});
 
-  // Inputs manuales por proveedor
+  // Credenciales efímeras solo en memoria del navegador (se borran al recargar o reiniciar demo)
   const [hsToken, setHsToken] = useState("");
   const [sfUrl, setSfUrl] = useState("");
   const [sfToken, setSfToken] = useState("");
   const [alegraEmail, setAlegraEmail] = useState("");
   const [alegraToken, setAlegraToken] = useState("");
   const [bindKey, setBindKey] = useState("");
-
-  // Confirmaciones enmascaradas (nunca texto plano en demo pública)
-  const [webhookSecretInfo, setWebhookSecretInfo] = useState<{ url: string; masked: string } | null>(null);
-  const [mcpInfo, setMcpInfo] = useState<{ url: string; masked: string; configJson: string } | null>(null);
   const [copiedMcp, setCopiedMcp] = useState(false);
   const [refreshedAt, setRefreshedAt] = useState(false);
 
@@ -52,7 +54,7 @@ export default function IntegracionesPanel({
         setOauthReady(data.oauthReady ?? {});
       }
     } catch {
-      // Silencioso en carga inicial.
+      /* silencioso */
     }
   }, []);
 
@@ -62,7 +64,7 @@ export default function IntegracionesPanel({
 
   useEffect(() => {
     function onMsg(ev: MessageEvent) {
-      const payload = ev.data as { type?: string; message?: string; provider?: string } | null;
+      const payload = ev.data as { type?: string; message?: string } | null;
       if (!payload?.type) return;
       if (payload.type === "OAUTH_SUCCESS") {
         setStatusMsg({ ok: "Conexión OAuth completada." });
@@ -86,56 +88,35 @@ export default function IntegracionesPanel({
     );
   }
 
-  async function guardarConector(body: Record<string, unknown>) {
-    setLoading(true);
-    setStatusMsg({});
-    try {
-      const res = await fetch("/api/integraciones", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.detail ?? data?.error ?? "No se pudo conectar");
-
-      if (body.provider === "webhook" && data.secretMasked) {
-        setWebhookSecretInfo({ url: data.webhookUrl, masked: data.secretMasked });
-      }
-      if (body.provider === "mcp" && data.apiKeyMasked) {
-        setMcpInfo({
-          url: data.mcpUrl,
-          masked: data.apiKeyMasked,
-          configJson: JSON.stringify(data.claudeDesktopConfig, null, 2),
-        });
-      }
-      setStatusMsg({
-        ok:
-          data.nota ??
-          `Conector ${String(body.provider).toUpperCase()} guardado cifrado con AES-256-GCM.`,
-      });
-      await cargar();
-    } catch (e) {
-      setStatusMsg({ err: e instanceof Error ? e.message : "Error conectando" });
-    } finally {
-      setLoading(false);
-    }
+  function reiniciarDemo() {
+    setHsToken("");
+    setSfUrl("");
+    setSfToken("");
+    setAlegraEmail("");
+    setAlegraToken("");
+    setBindKey("");
+    setStatusMsg({ ok: "Sesión reiniciada. Todas las credenciales temporales fueron borradas de pantalla." });
+    void cargar();
   }
 
-  async function importarProveedor(provider: "hubspot" | "salesforce" | "alegra" | "bind") {
+  async function importarEfimero(
+    provider: "hubspot" | "salesforce" | "alegra" | "bind",
+    ephemeralCredentials: Record<string, string>,
+  ) {
     setLoading(true);
     setStatusMsg({});
     try {
       const res = await fetch("/api/cartera/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider }),
+        body: JSON.stringify({ provider, ephemeralCredentials }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.detail ?? data?.error ?? `Error importando ${provider}`);
       const nuevas = (data.cuentas ?? []) as Cuenta[];
       if (nuevas.length > 0) onCuentasImportadas(nuevas);
       setStatusMsg({
-        ok: `${provider.toUpperCase()}: importadas ${data.importedCount} cuentas (${data.skippedCount} duplicadas omitidas).`,
+        ok: `${provider.toUpperCase()} (sesión local): importadas ${data.importedCount} cuentas (${data.skippedCount} omitidas). Tu clave no se guardó en servidor.`,
       });
     } catch (e) {
       setStatusMsg({ err: e instanceof Error ? e.message : "Error importando" });
@@ -144,42 +125,79 @@ export default function IntegracionesPanel({
     }
   }
 
-  async function desconectar(provider: ProviderId) {
-    setLoading(true);
-    try {
-      await fetch("/api/integraciones", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider }),
-      });
-      await cargar();
-      setStatusMsg({ ok: `Conector ${provider.toUpperCase()} desconectado.` });
-    } finally {
-      setLoading(false);
-    }
-  }
+  const templateJson = JSON.stringify(
+    {
+      mcpServers: {
+        saldado: {
+          command: "npx",
+          args: ["-y", "tsx", "packages/saldado-mcp/src/index.ts"],
+          env: {
+            SALDADO_API_URL:
+              typeof window !== "undefined" ? window.location.origin : "https://saldado-zeta.vercel.app",
+            SALDADO_MCP_API_KEY: "<TU_API_KEY_MCP>",
+          },
+        },
+      },
+    },
+    null,
+    2,
+  );
 
   return (
     <div className="cc-section-card" style={{ borderColor: "var(--cc-border)" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
-        <div>
-          <div className="eyebrow" style={{ fontSize: 10 }}>Ecosistema &amp; Conectores</div>
-          <div style={{ fontWeight: 700, fontSize: 16, marginTop: 2 }}>
-            Conectores CRM, ERP México, Webhook &amp; Servidor MCP
+      {/* Banner explícito de privacidad / sesión efímera */}
+      <div
+        className="receipt-box"
+        style={{
+          marginTop: 0,
+          marginBottom: 14,
+          padding: "11px 14px",
+          background: "var(--cc-gold-soft)",
+          borderColor: "rgba(212, 175, 55, 0.35)",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 10,
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+          <ShieldIcon size={16} style={{ color: "var(--cc-gold)", flexShrink: 0 }} />
+          <div>
+            <strong style={{ fontSize: 12.5 }}>Sesión de prueba · Tus claves no se guardan</strong>
+            <div style={{ fontSize: 11.5, color: "var(--cc-muted)" }}>
+              Cada visitante prueba con su propio token solo en memoria para esta sesión. Para guardar conectores OAuth permanentes usa{" "}
+              <Link href="/login" style={{ color: "var(--cc-gold)", textDecoration: "underline" }}>
+                Iniciar sesión
+              </Link>
+              .
+            </div>
           </div>
         </div>
-        <button
-          className="btn btn-secondary btn-sm"
-          type="button"
-          onClick={() => {
-            void cargar();
-            setRefreshedAt(true);
-            setTimeout(() => setRefreshedAt(false), 2200);
-          }}
-        >
-          <RefreshIcon size={12} />
-          {refreshedAt ? "Actualizado ✓" : "Refrescar"}
-        </button>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={reiniciarDemo}>
+            Reiniciar demo
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            type="button"
+            onClick={() => {
+              void cargar();
+              setRefreshedAt(true);
+              setTimeout(() => setRefreshedAt(false), 2200);
+            }}
+          >
+            <RefreshIcon size={12} />
+            {refreshedAt ? "Actualizado ✓" : "Refrescar"}
+          </button>
+        </div>
+      </div>
+
+      <div style={{ marginBottom: 12 }}>
+        <div className="eyebrow" style={{ fontSize: 10 }}>Ecosistema &amp; Conectores</div>
+        <div style={{ fontWeight: 700, fontSize: 16, marginTop: 2 }}>
+          Conectores CRM, ERP México, Webhook &amp; Servidor MCP
+        </div>
       </div>
 
       {statusMsg.ok && (
@@ -195,39 +213,25 @@ export default function IntegracionesPanel({
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 12 }}>
         {/* HubSpot CRM */}
-        <div className="receipt-box" style={{ marginTop: 0, padding: "11px 13px" }}>
+        <div className="receipt-box" style={{ marginTop: 0, padding: "12px 14px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-            <strong style={{ fontSize: 13 }}>HubSpot CRM (OAuth 1-clic / Token)</strong>
-            <span className={`badge ${isConnected("hubspot") ? "badge-pagada" : "badge-vigente"}`}>
-              {isConnected("hubspot") ? "Conectado" : "Disponible"}
+            <strong style={{ fontSize: 13 }}>HubSpot CRM</strong>
+            <span className={`badge ${hsToken.trim() ? "badge-en_cobro" : "badge-vigente"}`}>
+              {hsToken.trim() ? "Sesión local" : "Sin guardar en demo"}
             </span>
           </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8, alignItems: "center" }}>
-            {oauthReady.hubspot ? (
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={loading}
-                onClick={() => abrirOAuth("hubspot")}
-              >
+          <p className="hint" style={{ fontSize: 11.5, margin: "6px 0 8px" }}>
+            Importa Deals abiertos y contactos directo en esta sesión sin guardar tu token en la BD.
+          </p>
+          {oauthReady.hubspot && (
+            <div style={{ marginBottom: 8 }}>
+              <button type="button" className="btn btn-sm" disabled={loading} onClick={() => abrirOAuth("hubspot")}>
                 <ExternalLinkIcon size={12} />
-                OAuth HubSpot
+                Conectar con OAuth 1-clic
               </button>
-            ) : (
-              <span className="pill">Token Private App manual</span>
-            )}
-            {isConnected("hubspot") && (
-              <>
-                <button type="button" className="btn btn-ok btn-sm" disabled={loading} onClick={() => importarProveedor("hubspot")}>
-                  Importar cartera
-                </button>
-                <button type="button" className="btn btn-secondary btn-sm" disabled={loading} onClick={() => desconectar("hubspot")}>
-                  Desconectar
-                </button>
-              </>
-            )}
-          </div>
-          <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+            </div>
+          )}
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <input
               className="input"
               type="password"
@@ -237,128 +241,101 @@ export default function IntegracionesPanel({
             />
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={loading || !hsToken.trim()}
-              onClick={() => {
-                void guardarConector({ provider: "hubspot", accessToken: hsToken });
-                setHsToken("");
-              }}
+              className="btn btn-sm"
+              disabled={loading || hsToken.trim().length < 8}
+              onClick={() => void importarEfimero("hubspot", { accessToken: hsToken.trim() })}
             >
-              Guardar
+              Probar e importar (solo esta sesión)
             </button>
           </div>
         </div>
 
         {/* Salesforce CRM */}
-        <div className="receipt-box" style={{ marginTop: 0, padding: "11px 13px" }}>
+        <div className="receipt-box" style={{ marginTop: 0, padding: "12px 14px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-            <strong style={{ fontSize: 13 }}>Salesforce CRM (SOQL + OAuth)</strong>
-            <span className={`badge ${isConnected("salesforce") ? "badge-pagada" : "badge-vigente"}`}>
-              {isConnected("salesforce") ? "Conectado" : "Disponible"}
+            <strong style={{ fontSize: 13 }}>Salesforce CRM (SOQL)</strong>
+            <span className={`badge ${sfToken.trim() ? "badge-en_cobro" : "badge-vigente"}`}>
+              {sfToken.trim() ? "Sesión local" : "Sin guardar en demo"}
             </span>
           </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8, alignItems: "center" }}>
-            {oauthReady.salesforce ? (
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={loading}
-                onClick={() => abrirOAuth("salesforce")}
-              >
+          <p className="hint" style={{ fontSize: 11.5, margin: "6px 0 8px" }}>
+            Consulta Opportunities abiertas vía SOQL con tu Access Token efímero de esta sesión.
+          </p>
+          {oauthReady.salesforce && (
+            <div style={{ marginBottom: 8 }}>
+              <button type="button" className="btn btn-sm" disabled={loading} onClick={() => abrirOAuth("salesforce")}>
                 <ExternalLinkIcon size={12} />
-                OAuth Salesforce
+                Conectar con OAuth 1-clic
               </button>
-            ) : (
-              <span className="pill">Token Salesforce manual</span>
-            )}
-            {isConnected("salesforce") && (
-              <>
-                <button type="button" className="btn btn-ok btn-sm" disabled={loading} onClick={() => importarProveedor("salesforce")}>
-                  Importar cartera
-                </button>
-                <button type="button" className="btn btn-secondary btn-sm" disabled={loading} onClick={() => desconectar("salesforce")}>
-                  Desconectar
-                </button>
-              </>
-            )}
-          </div>
-          <div className="form-grid" style={{ marginTop: 8 }}>
+            </div>
+          )}
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <input
               className="input"
-              placeholder="Instance URL (https://...salesforce.com)"
+              placeholder="Instance URL (https://mi-org.my.salesforce.com)"
               value={sfUrl}
               onChange={(e) => setSfUrl(e.target.value)}
             />
-            <div style={{ display: "flex", gap: 6 }}>
-              <input
-                className="input"
-                type="password"
-                placeholder="Access Token"
-                value={sfToken}
-                onChange={(e) => setSfToken(e.target.value)}
-              />
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={loading || !sfUrl.trim() || !sfToken.trim()}
-                onClick={() => {
-                  void guardarConector({ provider: "salesforce", instanceUrl: sfUrl, accessToken: sfToken });
-                  setSfToken("");
-                }}
-              >
-                Guardar
-              </button>
-            </div>
+            <input
+              className="input"
+              type="password"
+              placeholder="Access Token de Salesforce"
+              value={sfToken}
+              onChange={(e) => setSfToken(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={loading || !sfUrl.trim() || sfToken.trim().length < 8}
+              onClick={() =>
+                void importarEfimero("salesforce", {
+                  instanceUrl: sfUrl.trim(),
+                  accessToken: sfToken.trim(),
+                })
+              }
+            >
+              Probar e importar (solo esta sesión)
+            </button>
           </div>
         </div>
 
         {/* ERP México: Alegra + Bind */}
-        <div className="receipt-box" style={{ marginTop: 0, padding: "11px 13px" }}>
+        <div className="receipt-box" style={{ marginTop: 0, padding: "12px 14px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
             <strong style={{ fontSize: 13 }}>ERP México: Alegra &amp; Bind ERP</strong>
             <span className="pill">CFDI + RFC directo</span>
           </div>
 
-          <div className="form-grid" style={{ marginTop: 8 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }}>
             <input
               className="input"
               placeholder="Correo Alegra (admin@pyme.mx)"
               value={alegraEmail}
               onChange={(e) => setAlegraEmail(e.target.value)}
             />
-            <div style={{ display: "flex", gap: 6 }}>
-              <input
-                className="input"
-                type="password"
-                placeholder="API Token Alegra"
-                value={alegraToken}
-                onChange={(e) => setAlegraToken(e.target.value)}
-              />
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={loading || !alegraEmail.trim() || !alegraToken.trim()}
-                onClick={() => {
-                  void guardarConector({ provider: "alegra", email: alegraEmail, token: alegraToken });
-                  setAlegraToken("");
-                }}
-              >
-                Conectar
-              </button>
-            </div>
+            <input
+              className="input"
+              type="password"
+              placeholder="API Token Alegra"
+              value={alegraToken}
+              onChange={(e) => setAlegraToken(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={loading || !alegraEmail.trim() || alegraToken.trim().length < 6}
+              onClick={() =>
+                void importarEfimero("alegra", {
+                  email: alegraEmail.trim(),
+                  token: alegraToken.trim(),
+                })
+              }
+            >
+              Importar facturas abiertas de Alegra (sesión)
+            </button>
           </div>
-          {isConnected("alegra") && (
-            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-              <button type="button" className="btn btn-ok btn-sm" disabled={loading} onClick={() => importarProveedor("alegra")}>
-                Importar Alegra
-              </button>
-              <button type="button" className="btn btn-secondary btn-sm" disabled={loading} onClick={() => desconectar("alegra")}>
-                Desconectar Alegra
-              </button>
-            </div>
-          )}
 
-          <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--cc-border)" }}>
             <input
               className="input"
               type="password"
@@ -369,99 +346,62 @@ export default function IntegracionesPanel({
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              disabled={loading || !bindKey.trim()}
-              onClick={() => {
-                void guardarConector({ provider: "bind", apiKey: bindKey });
-                setBindKey("");
-              }}
+              disabled={loading || bindKey.trim().length < 8}
+              onClick={() => void importarEfimero("bind", { apiKey: bindKey.trim() })}
             >
-              Conectar Bind
+              Importar facturas de Bind ERP (sesión)
             </button>
           </div>
-          {isConnected("bind") && (
-            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-              <button type="button" className="btn btn-ok btn-sm" disabled={loading} onClick={() => importarProveedor("bind")}>
-                Importar Bind
-              </button>
-              <button type="button" className="btn btn-secondary btn-sm" disabled={loading} onClick={() => desconectar("bind")}>
-                Desconectar Bind
-              </button>
-            </div>
-          )}
         </div>
 
-        {/* Webhook Zapier / Make */}
-        <div className="receipt-box" style={{ marginTop: 0, padding: "11px 13px" }}>
+        {/* Webhook Zapier / Make — protegido en demo */}
+        <div className="receipt-box" style={{ marginTop: 0, padding: "12px 14px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
             <strong style={{ fontSize: 13 }}>Webhook Zapier / Make (HMAC-SHA256)</strong>
-            <span className={`badge ${isConnected("webhook") ? "badge-pagada" : "badge-vigente"}`}>
-              {isConnected("webhook") ? "Activo" : "Sin secreto"}
-            </span>
+            <span className="badge badge-vigente">Protegido en demo</span>
           </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={loading}
-              onClick={() => guardarConector({ provider: "webhook" })}
-            >
-              {isConnected("webhook") ? "Rotar secreto HMAC" : "Generar secreto HMAC"}
-            </button>
-            <code style={{ fontSize: 11, color: "var(--muted)", alignSelf: "center" }}>
-              POST /api/cartera/webhook
-            </code>
+          <p className="hint" style={{ fontSize: 11.5, margin: "8px 0" }}>
+            Estado del servidor:{" "}
+            <strong>{isConnected("webhook") ? "Secreto activo cifrado AES-256-GCM" : "Sin configurar"}</strong>.
+            La generación o rotación de secretos HMAC requiere cuenta de negocio autenticada.
+          </p>
+          <div className="kv">
+            <span>Endpoint receptor</span>
+            <code>POST /api/cartera/webhook</code>
           </div>
-          {webhookSecretInfo && (
-            <div style={{ marginTop: 8, fontSize: 11.5 }}>
-              <div className="kv"><span>URL</span><code>{webhookSecretInfo.url}</code></div>
-              <div className="kv"><span>Secreto HMAC (enmascarado)</span><code>{webhookSecretInfo.masked}</code></div>
-              <div style={{ fontSize: 10.5, color: "var(--cc-muted)", marginTop: 4 }}>
-                Rotado y cifrado en servidor (AES-256-GCM). Oculto en demo pública.
-              </div>
-            </div>
-          )}
+          <div className="kv">
+            <span>Firma requerida</span>
+            <code>X-Saldado-Signature (HMAC-SHA256)</code>
+          </div>
         </div>
 
-        {/* Servidor MCP */}
-        <div className="receipt-box" style={{ marginTop: 0, padding: "11px 13px" }}>
+        {/* Servidor MCP — protegido en demo */}
+        <div className="receipt-box" style={{ marginTop: 0, padding: "12px 14px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
             <strong style={{ fontSize: 13 }}>Servidor MCP de Saldado (Claude / Agentes IA)</strong>
-            <span className={`badge ${isConnected("mcp") ? "badge-pagada" : "badge-vigente"}`}>
-              {isConnected("mcp") ? "API Key Activa" : "6 tools"}
-            </span>
+            <span className="badge badge-vigente">Protegido en demo</span>
           </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={loading}
-              onClick={() => guardarConector({ provider: "mcp" })}
-            >
-              {isConnected("mcp") ? "Rotar API key MCP" : "Generar API key MCP"}
-            </button>
-            <code style={{ fontSize: 11, color: "var(--muted)", alignSelf: "center" }}>
-              POST /api/mcp (HTTP + stdio)
-            </code>
+          <p className="hint" style={{ fontSize: 11.5, margin: "8px 0" }}>
+            6 herramientas MCP productivas ({isConnected("mcp") ? "API key activa cifrada en servidor" : "requiere auth"}).
+            La rotación pública está deshabilitada para evitar sobrescribir credenciales ajenas.
+          </p>
+          <div className="kv">
+            <span>Endpoint remoto</span>
+            <code>POST /api/mcp</code>
           </div>
-          {mcpInfo && (
-            <div style={{ marginTop: 8, fontSize: 11.5 }}>
-              <div className="kv"><span>Endpoint remoto</span><code>{mcpInfo.url}</code></div>
-              <div className="kv"><span>Bearer API Key (enmascarada)</span><code>{mcpInfo.masked}</code></div>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ marginTop: 6 }}
-                onClick={async () => {
-                  await navigator.clipboard.writeText(mcpInfo.configJson);
-                  setCopiedMcp(true);
-                  setTimeout(() => setCopiedMcp(false), 2000);
-                }}
-              >
-                <CopyIcon size={12} />
-                {copiedMcp ? "Plantilla MCP copiada ✓" : "Copiar plantilla claude_desktop_config.json"}
-              </button>
-            </div>
-          )}
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ marginTop: 8 }}
+            onClick={async () => {
+              await navigator.clipboard.writeText(templateJson);
+              setCopiedMcp(true);
+              setTimeout(() => setCopiedMcp(false), 2000);
+            }}
+          >
+            <CopyIcon size={12} />
+            {copiedMcp ? "Plantilla MCP copiada ✓" : "Copiar plantilla claude_desktop_config.json"}
+          </button>
         </div>
       </div>
     </div>

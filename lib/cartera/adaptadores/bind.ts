@@ -25,11 +25,16 @@ interface BindInvoice {
 export const adaptadorBind: AdaptadorCartera = {
   provider: "bind",
 
-  async importar(sb: SupabaseClient, negocioId: string): Promise<CuentaNormalizada[]> {
-    const conn = await obtenerConexion<{ apiKey?: string }>(sb, negocioId, "bind");
-    const apiKey = conn?.credenciales?.apiKey?.trim();
+  async importar(
+    sb: SupabaseClient,
+    negocioId: string,
+    ephemeralCreds?: Record<string, string>,
+  ): Promise<CuentaNormalizada[]> {
+    const ephKey = ephemeralCreds?.apiKey?.trim();
+    const conn = ephKey ? null : await obtenerConexion<{ apiKey?: string }>(sb, negocioId, "bind");
+    const apiKey = ephKey || conn?.credenciales?.apiKey?.trim();
     if (!apiKey) {
-      throw new Error("Bind ERP no está conectado (falta API key).");
+      throw new Error("Ingresa tu API Key de Bind ERP en esta sesión.");
     }
 
     const res = await fetch("https://api.bind.com.mx/api/Invoices", {

@@ -24,7 +24,11 @@ export interface CuentaNormalizada {
 
 export interface AdaptadorCartera {
   provider: string;
-  importar(sb: SupabaseClient, negocioId: string): Promise<CuentaNormalizada[]>;
+  importar(
+    sb: SupabaseClient,
+    negocioId: string,
+    ephemeralCreds?: Record<string, string>,
+  ): Promise<CuentaNormalizada[]>;
 }
 
 export interface VinculoCuenta {

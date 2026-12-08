@@ -21,10 +21,19 @@ interface SalesforceOpportunity {
 export const adaptadorSalesforce: AdaptadorCartera = {
   provider: "salesforce",
 
-  async importar(sb: SupabaseClient, negocioId: string): Promise<CuentaNormalizada[]> {
-    const auth = await getValidOAuthToken(sb, negocioId, "salesforce");
+  async importar(
+    sb: SupabaseClient,
+    negocioId: string,
+    ephemeralCreds?: Record<string, string>,
+  ): Promise<CuentaNormalizada[]> {
+    const ephToken = ephemeralCreds?.accessToken?.trim();
+    const ephUrl = ephemeralCreds?.instanceUrl?.trim();
+    const auth =
+      ephToken && ephUrl
+        ? { accessToken: ephToken, instanceUrl: ephUrl }
+        : await getValidOAuthToken(sb, negocioId, "salesforce");
     if (!auth) {
-      throw new Error("Salesforce no está conectado para este negocio.");
+      throw new Error("Ingresa tu Instance URL y Access Token de Salesforce en esta sesión.");
     }
     if (!auth.instanceUrl) {
       throw new Error("Falta `instanceUrl` (My Domain) en la conexión de Salesforce.");

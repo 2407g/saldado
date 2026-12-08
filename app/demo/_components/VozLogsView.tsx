@@ -8,14 +8,14 @@ import { useMemo, useState } from "react";
 import { RefreshIcon } from "@/components/Icons";
 import type { AuditLogItem } from "./types";
 
-type LogFilter = "todos" | "voz" | "mensajeria" | "ia" | "codi_cfdi" | "sistema";
+type LogFilter = "cobranza" | "todos" | "voz" | "mensajeria" | "ia" | "codi_cfdi" | "sistema";
 
 export function isFailedMessageLog(item: Pick<AuditLogItem, "accion" | "detalle">): boolean {
   if (item.accion !== "mensaje.proactivo") return false;
   return /(canal=ninguno|exceeded|limit|fallo|error)/i.test(item.detalle ?? "");
 }
 
-const ETIQUETAS: Record<string, { canal: string; cat: Exclude<LogFilter, "todos">; desc: string }> = {
+const ETIQUETAS: Record<string, { canal: string; cat: Exclude<LogFilter, "todos" | "cobranza">; desc: string }> = {
   "vapi.llamada": { canal: "VOZ VAPI", cat: "voz", desc: "Llamada Voz IA iniciada" },
   "vapi.tool_cobro": { canal: "VOZ VAPI", cat: "voz", desc: "Cobro CoDi disparado durante llamada" },
   "vapi.reporte": { canal: "VOZ VAPI", cat: "voz", desc: "Reporte de cierre de llamada Vapi" },
@@ -63,7 +63,7 @@ export default function VozLogsView({
   loading: boolean;
   onRefresh: () => void;
 }) {
-  const [filter, setFilter] = useState<LogFilter>("todos");
+  const [filter, setFilter] = useState<LogFilter>("cobranza");
   const [refreshedAt, setRefreshedAt] = useState(false);
 
   const stats = useMemo(() => {
@@ -88,6 +88,7 @@ export default function VozLogsView({
 
   const filtered = useMemo(() => {
     if (filter === "todos") return logs;
+    if (filter === "cobranza") return logs.filter((l) => describe(l).cat !== "sistema");
     return logs.filter((l) => describe(l).cat === filter);
   }, [logs, filter]);
 
@@ -133,12 +134,13 @@ export default function VozLogsView({
           <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             {(
               [
-                { id: "todos", label: `Todos (${logs.length})` },
+                { id: "cobranza", label: "Cobranza en vivo" },
                 { id: "voz", label: "Voz Vapi" },
                 { id: "mensajeria", label: "WhatsApp / SMS" },
                 { id: "ia", label: "Cerebro IA" },
                 { id: "codi_cfdi", label: "CoDi & CFDI" },
-                { id: "sistema", label: "Cron / MCP" },
+                { id: "sistema", label: "Conectores / Cron" },
+                { id: "todos", label: `Todos (${logs.length})` },
               ] as const
             ).map((f) => (
               <button

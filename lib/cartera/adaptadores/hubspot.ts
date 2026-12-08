@@ -34,10 +34,17 @@ interface HubSpotContact {
 export const adaptadorHubspot: AdaptadorCartera = {
   provider: "hubspot",
 
-  async importar(sb: SupabaseClient, negocioId: string): Promise<CuentaNormalizada[]> {
-    const auth = await getValidOAuthToken(sb, negocioId, "hubspot");
+  async importar(
+    sb: SupabaseClient,
+    negocioId: string,
+    ephemeralCreds?: Record<string, string>,
+  ): Promise<CuentaNormalizada[]> {
+    const ephToken = ephemeralCreds?.accessToken?.trim();
+    const auth = ephToken
+      ? { accessToken: ephToken }
+      : await getValidOAuthToken(sb, negocioId, "hubspot");
     if (!auth) {
-      throw new Error("HubSpot no está conectado para este negocio.");
+      throw new Error("Ingresa tu token de HubSpot en esta sesión para importar.");
     }
 
     const res = await fetch(

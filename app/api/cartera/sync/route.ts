@@ -24,6 +24,7 @@ const BodySchema = z.object({
   sheetUrl: z.string().trim().url().optional(),
   csvText: z.string().trim().max(50_000).optional(),
   useDemoSheet: z.boolean().optional(),
+  ephemeralCredentials: z.record(z.string().max(400)).optional(),
 });
 
 const ADAPTADORES: Record<"hubspot" | "salesforce" | "alegra" | "bind", AdaptadorCartera> = {
@@ -50,14 +51,15 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { provider, negocioId = DEMO_NEGOCIO_ID, sheetUrl, csvText, useDemoSheet } = parsed.data;
+  const { provider, negocioId = DEMO_NEGOCIO_ID, sheetUrl, csvText, useDemoSheet, ephemeralCredentials } =
+    parsed.data;
   const sb = supabaseAdmin();
 
   // ── Ramas CRM / ERP México ──────────────────────────────────────────────
   if (provider !== "sheet") {
     try {
       const adaptador = ADAPTADORES[provider];
-      const cuentasNormalizadas = await adaptador.importar(sb, negocioId);
+      const cuentasNormalizadas = await adaptador.importar(sb, negocioId, ephemeralCredentials);
       const result = await upsertCuentas(sb, negocioId, cuentasNormalizadas);
 
       await logAction(sb, {
@@ -76,7 +78,8 @@ export async function POST(req: NextRequest) {
       });
     } catch (err) {
       const detail = err instanceof Error ? err.message : `Error sincronizando ${provider}`;
-      const status = detail.includes("no está conectado") ? 400 : 502;
+      const status =
+        detail.includes("no está conectado") || detail.includes("Ingresa tu") ? 400 : 502;
       return NextResponse.json({ error: "sync_fallido", detail }, { status });
     }
   }
