@@ -25,6 +25,7 @@ export type AuditAction =
   | "cartera.sincronizada"
   | "vapi.llamada"
   | "vapi.tool_cobro"
+  | "vapi.reporte"
   | "twilio.mensaje"
   | "piloto.iniciado"
   | "mensaje.proactivo"

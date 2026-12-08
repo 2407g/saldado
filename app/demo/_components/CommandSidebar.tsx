@@ -17,7 +17,7 @@ import {
 } from "@/components/Icons";
 
 export type NavId =
-  | "dashboard"
+  | "cobranza"
   | "pipeline"
   | "voz"
   | "codi"
@@ -30,7 +30,7 @@ const NAV_ITEMS: Array<{
   label: string;
   renderIcon: () => React.ReactNode;
 }> = [
-  { id: "dashboard", label: "Dashboard", renderIcon: () => <LayoutGridIcon size={17} /> },
+  { id: "cobranza", label: "Dashboard", renderIcon: () => <LayoutGridIcon size={17} /> },
   { id: "pipeline", label: "Pipeline", renderIcon: () => <GitBranchIcon size={17} /> },
   { id: "voz", label: "Voz IA Logs", renderIcon: () => <ActivityIcon size={17} /> },
   { id: "codi", label: "Cobros CoDi", renderIcon: () => <CreditCardIcon size={17} /> },

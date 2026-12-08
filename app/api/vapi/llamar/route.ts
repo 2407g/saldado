@@ -14,7 +14,7 @@ import { normalizeMexicanPhone } from "@/lib/vapi/phone";
 
 const BodySchema = z.object({
   cuentaId: z.string().uuid(),
-  telefono: z.string().trim().min(10, "Teléfono requerido (10 dígitos MX)").max(24),
+  telefono: z.string().trim().max(24).optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -34,19 +34,33 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const phone = normalizeMexicanPhone(parsed.data.telefono);
+  const sb = supabaseAdmin();
+  let rawTelefono = parsed.data.telefono?.trim() ?? "";
+  if (!rawTelefono) {
+    const { data: cta } = await sb
+      .from("cuentas_por_cobrar")
+      .select("cliente_tel")
+      .eq("id", parsed.data.cuentaId)
+      .maybeSingle();
+    rawTelefono = String(cta?.cliente_tel ?? "").trim();
+  }
+
+  const phone = normalizeMexicanPhone(rawTelefono);
   if (!phone) {
     return NextResponse.json(
-      { error: "telefono_invalido", detail: "Ingresa un teléfono mexicano válido de 10 dígitos (ej. 5512345678)." },
+      {
+        error: "telefono_invalido",
+        detail: "Ingresa un celular de 10 dígitos para iniciar la llamada (ej. 5512345678).",
+      },
       { status: 422 },
     );
   }
 
   try {
     const res = await iniciarLlamadaVapi({
-      sb: supabaseAdmin(),
+      sb,
       cuentaId: parsed.data.cuentaId,
-      telefono: parsed.data.telefono,
+      telefono: rawTelefono,
       origin: req.nextUrl.origin,
     });
     return NextResponse.json(res);

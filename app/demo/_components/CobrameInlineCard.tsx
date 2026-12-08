@@ -1,0 +1,263 @@
+"use client";
+
+/**
+ * Widget real "Cóbrame ($1.00 MXN)" en la franja superior de /demo.
+ * Flujo conectado a POST /api/piloto, Supabase Realtime (cuentas + logs_auditoria)
+ * y POST /api/vapi/llamar:
+ *   1. Envía WhatsApp/SMS real con cobro CoDi de $1.00 MXN.
+ *   2. Inicia cuenta regresiva visible de 35s.
+ *   3. Si el usuario paga (`pagada`) o responde por WhatsApp/SMS (`twilio.mensaje`),
+ *      cancela automáticamente el escalamiento a llamada.
+ *   4. Si pasan los 35s sin respuesta ni pago, dispara la llamada real de Voz IA (Vapi).
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { PhoneIcon, ZapIcon } from "@/components/Icons";
+import type { AuditLogItem, Cuenta } from "./types";
+
+const ESCALA_SEG = 35;
+
+type Fase = "idle" | "activando" | "persiguiendo" | "respondiendo" | "escalando" | "pagado" | "error";
+
+export default function CobrameInlineCard({
+  cuentas,
+  logs,
+  onCuentaCreada,
+}: {
+  cuentas: Cuenta[];
+  logs: AuditLogItem[];
+  onCuentaCreada: (cuenta: Cuenta) => void;
+}) {
+  const [nombre, setNombre] = useState("");
+  const [telefono, setTelefono] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [fase, setFase] = useState<Fase>("idle");
+  const [canal, setCanal] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [cuentaId, setCuentaId] = useState<string | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState<number>(ESCALA_SEG);
+
+  const faseRef = useRef<Fase>("idle");
+  faseRef.current = fase;
+  const cuentaRef = useRef<string | null>(null);
+  cuentaRef.current = cuentaId;
+  const phoneRef = useRef<string>("");
+  phoneRef.current = telefono;
+
+  const escalarAVapi = useCallback(async () => {
+    const id = cuentaRef.current;
+    if (!id || faseRef.current === "pagado" || faseRef.current === "respondiendo") return;
+    setFase("escalando");
+    try {
+      const res = await fetch("/api/vapi/llamar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cuentaId: id, telefono: phoneRef.current.trim() }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        setAviso(d?.detail ?? "Llamada Vapi en espera o límite alcanzado.");
+      }
+    } catch {
+      setAviso("No se pudo iniciar la llamada automática.");
+    }
+  }, []);
+
+  // Escucha Realtime ya presente en `cuentas` (pago liquidado)
+  useEffect(() => {
+    if (!cuentaId) return;
+    const c = cuentas.find((x) => x.id === cuentaId);
+    if (c && c.estatus === "pagada" && faseRef.current !== "pagado") {
+      setFase("pagado");
+    }
+  }, [cuentas, cuentaId]);
+
+  // Escucha Realtime ya presente en `logs` (si el cliente contestó por WhatsApp/SMS)
+  useEffect(() => {
+    if (!cuentaId || faseRef.current !== "persiguiendo") return;
+    const replied = logs.some(
+      (l) => l.accion === "twilio.mensaje" && String(l.meta?.cuentaId ?? "") === cuentaId,
+    );
+    if (replied) {
+      setFase("respondiendo");
+    }
+  }, [logs, cuentaId]);
+
+  // Cuenta regresiva real 35s → 0s mientras esté en fase "persiguiendo"
+  useEffect(() => {
+    if (fase !== "persiguiendo") return;
+    if (secondsLeft <= 0) {
+      void escalarAVapi();
+      return;
+    }
+    const id = setTimeout(() => {
+      setSecondsLeft((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => clearTimeout(id);
+  }, [fase, secondsLeft, escalarAVapi]);
+
+  async function iniciarCobro() {
+    setError(null);
+    setAviso(null);
+    setFase("activando");
+    try {
+      const res = await fetch("/api/piloto", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nombre: nombre.trim(), telefono: telefono.trim(), consent }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.detail ?? data?.error ?? "No se pudo iniciar el cobro");
+
+      const created = data.cuenta as Cuenta | undefined;
+      if (created) {
+        setCuentaId(created.id);
+        onCuentaCreada({
+          ...created,
+          cliente_tel: `••• ••• ${telefono.replace(/\D/g, "").slice(-4)}`,
+          has_phone: true,
+        });
+      }
+      setCanal(data.canal ?? "whatsapp");
+      setAviso(data.aviso ?? null);
+      setSecondsLeft(ESCALA_SEG);
+      setFase("persiguiendo");
+    } catch (e) {
+      setFase("error");
+      setError(e instanceof Error ? e.message : "Error iniciando cobro");
+    }
+  }
+
+  function reiniciar() {
+    setFase("idle");
+    setCuentaId(null);
+    setSecondsLeft(ESCALA_SEG);
+    setAviso(null);
+    setError(null);
+  }
+
+  const phoneOk = /^(\+?52)?\s*\d{10}$/.test(telefono.replace(/[\s-]/g, ""));
+  const puedeIniciar = nombre.trim().length >= 2 && phoneOk && consent && fase !== "activando";
+
+  const latestLog = cuentaId
+    ? logs.find((l) => String(l.meta?.cuentaId ?? "") === cuentaId) ?? logs[0]
+    : logs[0];
+
+  return (
+    <div className="cc-panel cc-voice-card cc-cobrame-card" id="cc-cobrame-widget">
+      <div className="cc-voice-head">
+        <span className="cc-voice-title">
+          <ZapIcon size={13} style={{ color: "var(--cc-gold)", flexShrink: 0 }} />
+          <span>PRUÉBALO EN TU CELULAR · $1.00 MXN</span>
+        </span>
+        <span className="cc-voice-status">
+          {fase === "persiguiendo"
+            ? `Llamando en ${secondsLeft}s`
+            : fase === "respondiendo"
+              ? "Contestaste · IA activa"
+              : fase === "escalando"
+                ? "Llamada Voz IA activa"
+                : fase === "pagado"
+                  ? "Pagado ✓"
+                  : "WhatsApp → 35s → Voz IA"}
+        </span>
+      </div>
+
+      {fase === "idle" || fase === "activando" || fase === "error" ? (
+        <>
+          <div className="cc-cobrame-row">
+            <input
+              className="input cc-cobrame-input"
+              placeholder="Tu nombre"
+              value={nombre}
+              onChange={(e) => setNombre(e.target.value)}
+              maxLength={60}
+              aria-label="Tu nombre para cobro de prueba"
+            />
+            <input
+              className="input cc-cobrame-input"
+              type="tel"
+              placeholder="Tu celular (10 díg.)"
+              value={telefono}
+              onChange={(e) => setTelefono(e.target.value)}
+              aria-label="Tu celular de 10 dígitos para cobro de prueba"
+            />
+            <button
+              type="button"
+              className="btn btn-sm cc-cobrame-btn"
+              disabled={!puedeIniciar}
+              onClick={iniciarCobro}
+            >
+              <ZapIcon size={13} />
+              {fase === "activando" ? "Enviando…" : "Cóbrame ($1.00)"}
+            </button>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <label className="cc-cobrame-consent">
+              <input
+                type="checkbox"
+                checked={consent}
+                onChange={(e) => setConsent(e.target.checked)}
+              />
+              <span>Autorizo WhatsApp/SMS y llamada en 35s si no contesto ($1.00 MXN real).</span>
+            </label>
+            {error && (
+              <span style={{ fontSize: 10.5, color: "var(--cc-danger)", fontWeight: 600 }}>{error}</span>
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ fontSize: 11.5, fontWeight: 600 }}>
+              {fase === "persiguiendo" && (
+                <span>
+                  {canal === "sms" ? "SMS" : "WhatsApp"} enviado con cobro CoDi · si no respondes ni pagas, llama en{" "}
+                  <strong className="tabular" style={{ color: "var(--cc-gold)" }}>{secondsLeft}s</strong>
+                </span>
+              )}
+              {fase === "respondiendo" && (
+                <span style={{ color: "var(--cc-ok)" }}>
+                  Respuesta recibida por WhatsApp/SMS · Negociación IA activa (llamada pausada)
+                </span>
+              )}
+              {fase === "escalando" && (
+                <span style={{ color: "var(--cc-gold)" }}>
+                  <PhoneIcon size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                  Escalado a llamada telefónica Voz IA (Vapi)…
+                </span>
+              )}
+              {fase === "pagado" && (
+                <span style={{ color: "var(--cc-ok)" }}>Pago de $1.00 MXN liquidado ✓</span>
+              )}
+            </div>
+
+            <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+              {fase === "persiguiendo" && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => void escalarAVapi()}
+                >
+                  <PhoneIcon size={12} />
+                  Llamar ya
+                </button>
+              )}
+              <button type="button" className="btn btn-secondary btn-sm" onClick={reiniciar}>
+                {fase === "pagado" ? "Nueva prueba" : "Cancelar"}
+              </button>
+            </div>
+          </div>
+
+          <div className="cc-voice-transcript" title={aviso ?? latestLog?.detalle ?? undefined}>
+            {aviso
+              ? aviso
+              : latestLog
+                ? `${latestLog.accion}: ${latestLog.detalle ?? "evento registrado"}`
+                : "Esperando respuesta o pago en tiempo real…"}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

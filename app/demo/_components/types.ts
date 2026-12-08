@@ -3,10 +3,18 @@
  * Extraídos de DemoClient.tsx para modularizar la UI sin cambiar comportamiento.
  */
 
+export type {
+  AuditLogItem,
+  CobroVistaItem,
+  DemoVistasSnapshot,
+  FacturaVistaItem,
+} from "@/lib/demo-vistas";
+
 export interface Cuenta {
   id: string;
   cliente_nombre: string;
   cliente_tel?: string | null;
+  has_phone?: boolean;
   concepto: string;
   monto_centavos: number;
   pagado_centavos?: number | null;

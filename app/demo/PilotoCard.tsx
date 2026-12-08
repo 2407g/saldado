@@ -10,16 +10,18 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase-browser";
+import { sanitizePhoneText } from "@/lib/privacy";
 
 const DEMO_NEGOCIO_ID = "00000000-0000-0000-0000-0000000000a1";
 const ESCALA_MS = 35_000;
 
-type Fase = "idle" | "activando" | "persiguiendo" | "escalando" | "pagado" | "error";
+type Fase = "idle" | "activando" | "persiguiendo" | "respondiendo" | "escalando" | "pagado" | "error";
 
 interface FeedItem {
   id: string;
   accion: string;
   detalle: string | null;
+  meta?: Record<string, unknown> | null;
   creado_el: string;
 }
 
@@ -65,7 +67,7 @@ export default function PilotoCard() {
   };
 
   const escalarAVapi = useCallback(async () => {
-    if (!cuentaRef.current || faseRef.current === "pagado") return;
+    if (!cuentaRef.current || faseRef.current === "pagado" || faseRef.current === "respondiendo") return;
     setFase("escalando");
     try {
       await fetch("/api/vapi/llamar", {
@@ -83,7 +85,7 @@ export default function PilotoCard() {
 
     void sb
       .from("logs_auditoria")
-      .select("id, accion, detalle, creado_el")
+      .select("id, accion, detalle, meta, creado_el")
       .eq("negocio_id", DEMO_NEGOCIO_ID)
       .order("creado_el", { ascending: false })
       .limit(8)
@@ -99,6 +101,15 @@ export default function PilotoCard() {
         (payload) => {
           const row = payload.new as FeedItem;
           setFeed((prev) => [...prev.slice(-30), row]);
+          if (
+            row.accion === "twilio.mensaje" &&
+            cuentaRef.current &&
+            String(row.meta?.cuentaId ?? "") === cuentaRef.current &&
+            faseRef.current === "persiguiendo"
+          ) {
+            limpiarTimer();
+            setFase("respondiendo");
+          }
         },
       )
       .on(
@@ -210,6 +221,11 @@ export default function PilotoCard() {
                 Persiguiendo por {canal === "sms" ? "SMS" : "WhatsApp"}…
               </span>
             )}
+            {fase === "respondiendo" && (
+              <span className="badge badge-pagada">
+                Contestaste · Negociando por WhatsApp/SMS (llamada pausada)
+              </span>
+            )}
             {fase === "escalando" && (
               <span className="badge badge-en_cobro">Escalando a llamada de voz…</span>
             )}
@@ -261,7 +277,7 @@ export default function PilotoCard() {
                 <div className="feed-item" key={`${f.id}-${i}`}>
                   <span className="feed-tag">{l.tag}</span>
                   <span className="feed-txt">{l.txt}</span>
-                  {f.detalle && <span className="feed-det">{f.detalle}</span>}
+                  {f.detalle && <span className="feed-det">{sanitizePhoneText(f.detalle)}</span>}
                   <span className="feed-time">
                     {new Date(f.creado_el).toLocaleTimeString("es-MX", {
                       hour: "2-digit",

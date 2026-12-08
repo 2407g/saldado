@@ -103,8 +103,7 @@ export default function AgendaDeudores({
       if (!q) return true;
       return (
         c.cliente_nombre.toLowerCase().includes(q) ||
-        c.concepto.toLowerCase().includes(q) ||
-        (c.cliente_tel ?? "").toLowerCase().includes(q)
+        c.concepto.toLowerCase().includes(q)
       );
     });
   }, [cuentas, searchQuery, statusFilter]);
@@ -325,7 +324,6 @@ export default function AgendaDeudores({
                     </div>
                     <div className="concepto" style={{ fontSize: 11.5 }}>
                       {c.concepto}
-                      {c.cliente_tel ? ` · ${c.cliente_tel}` : ""}
                     </div>
                   </div>
                   <div style={{ textAlign: "right", flexShrink: 0 }}>

@@ -117,6 +117,10 @@ export default function CentralCobroPanel({
   }
 
   const cobroVisible = cobroActivo && cobroActivo.montoCentavos === montoACobrar ? cobroActivo : null;
+  const canContact = Boolean(vapiPhonePreview || activeCuenta.has_phone);
+  const maskedPhoneDisplay = vapiPhonePreview
+    ? `••• ••• ${vapiPhonePreview.local10.slice(-4)}`
+    : activeCuenta.cliente_tel ?? null;
 
   return (
     <>
@@ -356,7 +360,7 @@ export default function CentralCobroPanel({
           <button
             className="btn"
             type="button"
-            disabled={vapiResult.phase === "dialing" || !vapiPhonePreview}
+            disabled={vapiResult.phase === "dialing" || !canContact}
             onClick={lanzarVapi}
             style={{ width: "100%", padding: "10px 14px" }}
           >
@@ -367,7 +371,7 @@ export default function CentralCobroPanel({
           <button
             className="btn btn-secondary"
             type="button"
-            disabled={waState.loading || !vapiPhonePreview}
+            disabled={waState.loading || !canContact}
             onClick={() => enviarRecordatorioWhatsApp(montoACobrar)}
             style={{ width: "100%", padding: "9px 14px" }}
           >
@@ -377,7 +381,7 @@ export default function CentralCobroPanel({
 
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
             <span style={{ fontSize: 11, color: "var(--cc-muted)", fontFamily: "var(--font-mono)" }}>
-              Destino: {vapiPhonePreview ? vapiPhonePreview.e164 : "Sin teléfono válido"}
+              {maskedPhoneDisplay ? `Tel registrado (${maskedPhoneDisplay})` : "Sin teléfono — ingresa uno para probar"}
             </span>
             <button
               className="btn btn-secondary btn-sm"
@@ -385,7 +389,7 @@ export default function CentralCobroPanel({
               onClick={() => setShowPhoneEdit((v) => !v)}
             >
               <EditIcon size={12} />
-              {showPhoneEdit ? "Listo" : "Editar número"}
+              {showPhoneEdit ? "Listo" : "Usar otro número"}
             </button>
           </div>
 
@@ -394,14 +398,14 @@ export default function CentralCobroPanel({
               <input
                 className="input"
                 type="tel"
-                placeholder="Número destino (10 díg. ej. 5512345678)"
+                placeholder="Celular destino (10 dígitos MX)"
                 value={vapiPhone}
                 onChange={(e) => setVapiPhone(e.target.value)}
               />
               <p className="hint" style={{ fontSize: 10.5, marginTop: 5, marginBottom: 0 }}>
                 {vapiPhonePreview
-                  ? `Normalizado → Vapi: ${vapiPhonePreview.e164} · Push CoDi: ${vapiPhonePreview.local10}`
-                  : "Ingresa un celular mexicano de 10 dígitos."}
+                  ? `Listo para llamar o enviar a ••• ••• ${vapiPhonePreview.local10.slice(-4)}`
+                  : "Ingresa un celular mexicano de 10 dígitos (nunca se muestra completo en público)."}
               </p>
             </div>
           )}

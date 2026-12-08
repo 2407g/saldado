@@ -1,0 +1,136 @@
+"use client";
+
+/**
+ * Vista "Pipeline": tablero Kanban en 4 columnas alimentado en vivo por `cuentas_por_cobrar`.
+ * Al hacer clic en cualquier tarjeta, selecciona la cuenta y abre su expediente en "Cobranza".
+ */
+import { mxn, type Cuenta } from "./types";
+
+interface ColumnSpec {
+  id: string;
+  title: string;
+  badgeClass: string;
+  items: Cuenta[];
+}
+
+export default function PipelineView({
+  cuentas,
+  onSelectCuenta,
+}: {
+  cuentas: Cuenta[];
+  onSelectCuenta: (cuentaId: string) => void;
+}) {
+  const vencidas: Cuenta[] = [];
+  const enSeguimiento: Cuenta[] = [];
+  const parciales: Cuenta[] = [];
+  const pagadas: Cuenta[] = [];
+
+  for (const c of cuentas) {
+    const abonado = Number(c.pagado_centavos ?? 0);
+    if (c.estatus === "pagada") {
+      pagadas.push(c);
+    } else if (abonado > 0) {
+      parciales.push(c);
+    } else if (c.estatus === "en_cobro") {
+      enSeguimiento.push(c);
+    } else {
+      vencidas.push(c);
+    }
+  }
+
+  const columns: ColumnSpec[] = [
+    { id: "vencidas", title: "Vencidas / Por contactar", badgeClass: "badge-vencida", items: vencidas },
+    { id: "seguimiento", title: "CoDi enviado / Seguimiento", badgeClass: "badge-en_cobro", items: enSeguimiento },
+    { id: "parciales", title: "Plan parcial activo", badgeClass: "badge-parcial", items: parciales },
+    { id: "pagadas", title: "Saldado & Timbrado", badgeClass: "badge-pagada", items: pagadas },
+  ];
+
+  const sumSaldo = (arr: Cuenta[], isPaidCol: boolean) =>
+    arr.reduce(
+      (acc, c) =>
+        acc +
+        (isPaidCol
+          ? Number(c.monto_centavos)
+          : Math.max(0, Number(c.monto_centavos) - Number(c.pagado_centavos ?? 0))),
+      0,
+    );
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div className="cc-section-card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+        <div>
+          <div className="eyebrow" style={{ fontSize: 10 }}>Pipeline de Cobranza en Vivo</div>
+          <h2 style={{ margin: "2px 0 0", fontSize: 18 }}>Embudo de recuperación ({cuentas.length} cuentas)</h2>
+        </div>
+        <span className="hint" style={{ fontSize: 12, margin: 0 }}>
+          Haz clic en cualquier cuenta para abrir su expediente y generar cobro CoDi.
+        </span>
+      </div>
+
+      <div className="cc-kanban">
+        {columns.map((col) => {
+          const isPaidCol = col.id === "pagadas";
+          const totalCentavos = sumSaldo(col.items, isPaidCol);
+          return (
+            <div className="cc-kanban-col" key={col.id}>
+              <div className="cc-kanban-head">
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <strong style={{ fontSize: 12.5 }}>{col.title}</strong>
+                  <span className={`badge ${col.badgeClass}`}>{col.items.length}</span>
+                </div>
+                <div className="tabular" style={{ fontSize: 13, fontWeight: 700, color: isPaidCol ? "var(--cc-ok)" : "var(--cc-gold)", marginTop: 4 }}>
+                  {mxn(totalCentavos)} MXN
+                </div>
+              </div>
+
+              <div className="cc-kanban-list">
+                {col.items.length === 0 ? (
+                  <p className="hint" style={{ fontSize: 11.5, margin: "8px 4px" }}>Sin cuentas en esta etapa.</p>
+                ) : (
+                  col.items.map((c) => {
+                    const abonado = Number(c.pagado_centavos ?? 0);
+                    const saldo = Math.max(0, Number(c.monto_centavos) - abonado);
+                    const pct = Math.min(100, Math.round((abonado / Math.max(1, Number(c.monto_centavos))) * 100));
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className="card cc-kanban-card"
+                        onClick={() => onSelectCuenta(c.id)}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                          <div style={{ textAlign: "left", minWidth: 0 }}>
+                            <div style={{ fontWeight: 700, fontSize: 13, color: "var(--cc-text)" }}>
+                              {c.cliente_nombre}
+                            </div>
+                            <div style={{ fontSize: 11.5, color: "var(--cc-muted)", marginTop: 2 }}>
+                              {c.concepto}
+                            </div>
+                          </div>
+                          <strong className="tabular" style={{ fontSize: 13.5, color: isPaidCol ? "var(--cc-ok)" : "var(--cc-text)" }}>
+                            {mxn(isPaidCol ? c.monto_centavos : saldo)}
+                          </strong>
+                        </div>
+
+                        {col.id === "parciales" && (
+                          <div style={{ marginTop: 8 }}>
+                            <div className="progress-track" style={{ marginTop: 0 }}>
+                              <div className="progress-fill" style={{ width: `${pct}%`, background: "var(--cc-gold)" }} />
+                            </div>
+                            <div style={{ fontSize: 10.5, color: "var(--cc-muted)", marginTop: 4, textAlign: "left" }}>
+                              Abonado {mxn(abonado)} ({pct}%)
+                            </div>
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

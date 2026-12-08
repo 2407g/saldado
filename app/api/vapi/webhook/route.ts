@@ -15,6 +15,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getNegocioConfig } from "@/lib/negocios";
 import { serverEnv } from "@/lib/env";
 import { logAction } from "@/lib/audit";
+import { sanitizePhoneText } from "@/lib/privacy";
 import { emitirCobroCodi, resolvePublicOrigin } from "@/lib/cobros";
 import { negociar } from "@/lib/cobranza/policy";
 import { getPoliticaNegocio } from "@/lib/cobranza/politica-store";
@@ -99,6 +100,10 @@ export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as {
     message?: {
       type?: string;
+      endedReason?: string;
+      durationSeconds?: number;
+      summary?: string;
+      analysis?: { summary?: string };
       call?: {
         id?: string;
         customer?: { number?: string };
@@ -111,7 +116,45 @@ export async function POST(req: NextRequest) {
   } | null;
 
   const message = body?.message;
-  if (!message || message.type !== "tool-calls") {
+  if (!message) {
+    return NextResponse.json({ ok: true });
+  }
+
+  if (message.type === "end-of-call-report") {
+    const meta = message.call?.metadata;
+    const rawNegocioId = meta?.negocioId;
+    const negocioId =
+      rawNegocioId && UuidSchema.safeParse(rawNegocioId).success
+        ? rawNegocioId
+        : "00000000-0000-0000-0000-0000000000a1";
+    const cuentaId = meta?.cuentaId && UuidSchema.safeParse(meta.cuentaId).success ? meta.cuentaId : null;
+    const durationSeconds =
+      typeof message.durationSeconds === "number" && Number.isFinite(message.durationSeconds)
+        ? Math.max(0, Math.round(message.durationSeconds))
+        : null;
+    const rawSummary = message.summary ?? message.analysis?.summary ?? "";
+    const cleanSummary = sanitizePhoneText(rawSummary.trim()) ?? "";
+    const parts = [
+      durationSeconds !== null ? `${durationSeconds}s` : null,
+      message.endedReason ? `fin=${message.endedReason}` : null,
+      cleanSummary ? cleanSummary.slice(0, 180) : null,
+    ].filter(Boolean);
+
+    await logAction(supabaseAdmin(), {
+      negocioId,
+      accion: "vapi.reporte",
+      detalle: parts.join(" · ") || "Llamada finalizada",
+      meta: {
+        callId: message.call?.id ?? null,
+        cuentaId,
+        durationSeconds,
+        endedReason: message.endedReason ?? null,
+      },
+    });
+    return NextResponse.json({ ok: true });
+  }
+
+  if (message.type !== "tool-calls") {
     return NextResponse.json({ ok: true });
   }
 

@@ -8,7 +8,14 @@ import { useState } from "react";
 import { MoonIcon, SunIcon, ZapIcon } from "@/components/Icons";
 import type { ChannelStatus } from "./types";
 
-export type TopView = "cobranza" | "integraciones" | "politica";
+export type TopView =
+  | "cobranza"
+  | "pipeline"
+  | "voz"
+  | "codi"
+  | "cfdi"
+  | "integraciones"
+  | "politica";
 
 export default function CommandTopbar({
   theme,

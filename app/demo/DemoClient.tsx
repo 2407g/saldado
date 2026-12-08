@@ -12,15 +12,20 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import QRCode from "qrcode";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 import { type PoliticaCobranza } from "@/lib/cobranza/policy";
+import { maskPhone, sanitizeAuditMeta, sanitizePhoneText } from "@/lib/privacy";
 import {
   TARJETA_FEE_RATE,
   type AbonoDetalle,
+  type AuditLogItem,
   type ChannelStatus,
   type ChatItem,
   type CobroActivo,
+  type CobroVistaItem,
   type CronReport,
   type Cuenta,
+  type DemoVistasSnapshot,
   type DetalleResponse,
+  type FacturaVistaItem,
 } from "./_components/types";
 import CommandSidebar, { type NavId } from "./_components/CommandSidebar";
 import CommandTopbar, { type TopView } from "./_components/CommandTopbar";
@@ -31,6 +36,10 @@ import AgendaDeudores, { type AgendaFilter } from "./_components/AgendaDeudores"
 import ExpedientePanel from "./_components/ExpedientePanel";
 import CentralCobroPanel from "./_components/CentralCobroPanel";
 import PilotoModal from "./_components/PilotoModal";
+import PipelineView from "./_components/PipelineView";
+import VozLogsView from "./_components/VozLogsView";
+import CobrosCodiView from "./_components/CobrosCodiView";
+import CfdiView from "./_components/CfdiView";
 
 export type { Cuenta, ChannelStatus } from "./_components/types";
 
@@ -40,6 +49,7 @@ export default function DemoClient({
   initialCuentas,
   initialFacturasCount,
   initialPolitica,
+  initialVistas,
   channels,
   configured,
   pilotoSlot,
@@ -47,6 +57,7 @@ export default function DemoClient({
   initialCuentas: Cuenta[];
   initialFacturasCount: number;
   initialPolitica: PoliticaCobranza;
+  initialVistas: DemoVistasSnapshot;
   channels: ChannelStatus;
   configured: boolean;
   pilotoSlot?: ReactNode;
@@ -54,11 +65,15 @@ export default function DemoClient({
   const [cuentas, setCuentas] = useState<Cuenta[]>(initialCuentas);
   const [facturasCount, setFacturasCount] = useState<number>(initialFacturasCount);
   const [activeId, setActiveId] = useState<string | null>(initialCuentas[0]?.id ?? null);
+  const [logs, setLogs] = useState<AuditLogItem[]>(initialVistas.logs);
+  const [cobrosVista, setCobrosVista] = useState<CobroVistaItem[]>(initialVistas.cobros);
+  const [facturasVista, setFacturasVista] = useState<FacturaVistaItem[]>(initialVistas.facturas);
+  const [vistasLoading, setVistasLoading] = useState(false);
 
   // Command Center: tema Oscuro / Claro, navegación y modal de prueba rápida
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [activeView, setActiveView] = useState<TopView>("cobranza");
-  const [activeNav, setActiveNav] = useState<NavId>("dashboard");
+  const [activeNav, setActiveNav] = useState<NavId>("cobranza");
   const [showPilotoModal, setShowPilotoModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<AgendaFilter>("todos");
@@ -221,6 +236,24 @@ export default function DemoClient({
     };
   }, [cuentas]);
 
+  const recargarVistas = useCallback(async () => {
+    setVistasLoading(true);
+    try {
+      const res = await fetch("/api/demo/vistas");
+      const data = (await res.json()) as { ok?: boolean } & Partial<DemoVistasSnapshot>;
+      if (res.ok && data.ok) {
+        if (data.logs) setLogs(data.logs);
+        if (data.cobros) setCobrosVista(data.cobros);
+        if (data.facturas) {
+          setFacturasVista(data.facturas);
+          setFacturasCount((prev) => Math.max(prev, data.facturas?.length ?? 0));
+        }
+      }
+    } finally {
+      setVistasLoading(false);
+    }
+  }, []);
+
   const cargarDetalle = useCallback(async (cuentaId: string) => {
     setDetalleLoading(true);
     try {
@@ -248,15 +281,13 @@ export default function DemoClient({
       setDetalle(null);
       return;
     }
-    const c = cuentas.find((x) => x.id === activeId);
-    const tel10 = (c?.cliente_tel ?? "").replace(/^\+52/, "");
-    setVapiPhone(tel10);
-    setPayerPhone(tel10);
+    setVapiPhone("");
+    setPayerPhone("");
     void cargarDetalle(activeId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
 
-  // Supabase Realtime: actualiza lista de cuentas, saldo y expediente en vivo.
+  // Supabase Realtime: actualiza cuentas, cobros, facturas y bitácora en un único canal.
   useEffect(() => {
     if (!configured) return;
     const sb = supabaseBrowser();
@@ -270,7 +301,13 @@ export default function DemoClient({
           setCuentas((prev) =>
             prev.map((c) =>
               c.id === row.id
-                ? { ...c, estatus: row.estatus, monto_centavos: row.monto_centavos, pagado_centavos: row.pagado_centavos }
+                ? {
+                    ...c,
+                    estatus: row.estatus,
+                    monto_centavos: row.monto_centavos,
+                    pagado_centavos: row.pagado_centavos,
+                    has_phone: c.has_phone ?? Boolean(row.cliente_tel),
+                  }
                 : c,
             ),
           );
@@ -289,7 +326,12 @@ export default function DemoClient({
         { event: "INSERT", schema: "public", table: "cuentas_por_cobrar" },
         (payload) => {
           const row = payload.new as Cuenta;
-          setCuentas((prev) => (prev.some((c) => c.id === row.id) ? prev : [row, ...prev]));
+          const sanitized: Cuenta = {
+            ...row,
+            cliente_tel: maskPhone(row.cliente_tel),
+            has_phone: Boolean(row.cliente_tel),
+          };
+          setCuentas((prev) => (prev.some((c) => c.id === sanitized.id) ? prev : [sanitized, ...prev]));
         },
       )
       .on(
@@ -306,6 +348,7 @@ export default function DemoClient({
             qr_payload?: string | null;
             payment_url?: string | null;
           };
+          void recargarVistas();
           if (row.cuenta_id !== activeId) return;
           setVapiResult((prev) =>
             prev.phase === "in_call" || prev.phase === "cobro_enviado"
@@ -337,11 +380,47 @@ export default function DemoClient({
           void cargarDetalle(row.cuenta_id);
         },
       )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "cobros" },
+        () => {
+          void recargarVistas();
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "facturas" },
+        () => {
+          setFacturasCount((n) => n + 1);
+          void recargarVistas();
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "logs_auditoria" },
+        (payload) => {
+          const row = payload.new as {
+            id: string;
+            accion: string;
+            detalle?: string | null;
+            meta?: Record<string, unknown> | null;
+            creado_el: string;
+          };
+          const cleanLog: AuditLogItem = {
+            id: String(row.id),
+            accion: String(row.accion),
+            detalle: sanitizePhoneText(row.detalle ?? null),
+            meta: sanitizeAuditMeta(row.meta ?? {}),
+            creado_el: String(row.creado_el ?? new Date().toISOString()),
+          };
+          setLogs((prev) => [cleanLog, ...prev.slice(0, 79)]);
+        },
+      )
       .subscribe();
     return () => {
       void sb.removeChannel(channel);
     };
-  }, [configured, activeId, cargarDetalle]);
+  }, [configured, activeId, cargarDetalle, recargarVistas]);
 
   function buildReceptorPayload() {
     if (!usarRfc) return undefined;
@@ -443,7 +522,12 @@ export default function DemoClient({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.detail ?? data?.error ?? "No se pudo guardar el deudor");
-      const nueva = data.cuenta as Cuenta;
+      const rawNueva = data.cuenta as Cuenta;
+      const nueva: Cuenta = {
+        ...rawNueva,
+        cliente_tel: maskPhone(rawNueva.cliente_tel),
+        has_phone: Boolean(rawNueva.cliente_tel),
+      };
       setCuentas((prev) => (prev.some((c) => c.id === nueva.id) ? prev : [nueva, ...prev]));
       setActiveId(nueva.id);
       setAgendaForm({ clienteNombre: "", telefono: "", concepto: "", montoPesos: "1.00" });
@@ -461,7 +545,12 @@ export default function DemoClient({
       const res = await fetch("/api/cuentas/demo", { method: "POST" });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error ?? "No se pudo crear la cuenta demo");
-      const nueva = data.cuenta as Cuenta;
+      const rawNueva = data.cuenta as Cuenta;
+      const nueva: Cuenta = {
+        ...rawNueva,
+        cliente_tel: maskPhone(rawNueva.cliente_tel),
+        has_phone: Boolean(rawNueva.cliente_tel),
+      };
       setCuentas((prev) => (prev.some((c) => c.id === nueva.id) ? prev : [nueva, ...prev]));
       setActiveId(nueva.id);
     } catch (e) {
@@ -481,8 +570,13 @@ export default function DemoClient({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.detail ?? data?.error ?? "Error sincronizando");
-      const nuevas = (data.cuentas ?? []) as Cuenta[];
-      if (nuevas.length) {
+      const rawNuevas = (data.cuentas ?? []) as Cuenta[];
+      if (rawNuevas.length) {
+        const nuevas = rawNuevas.map((n) => ({
+          ...n,
+          cliente_tel: maskPhone(n.cliente_tel),
+          has_phone: Boolean(n.cliente_tel),
+        }));
         setCuentas((prev) => {
           const ids = new Set(prev.map((c) => c.id));
           return [...nuevas.filter((n) => !ids.has(n.id)), ...prev];
@@ -698,7 +792,7 @@ export default function DemoClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           cuentaId: activeCuenta.id,
-          telefono: vapiPhone.trim(),
+          ...(vapiPhone.trim() ? { telefono: vapiPhone.trim() } : {}),
         }),
       });
       const data = await res.json();
@@ -731,35 +825,18 @@ export default function DemoClient({
 
   function handleSelectView(nextView: TopView) {
     setActiveView(nextView);
-    if (nextView === "integraciones") setActiveNav("integraciones");
-    else if (nextView === "politica") setActiveNav("politica");
-    else setActiveNav("dashboard");
+    setActiveNav(nextView);
   }
 
   function handleSelectNav(nav: NavId) {
     setActiveNav(nav);
-    if (nav === "integraciones") {
-      setActiveView("integraciones");
-      return;
-    }
-    if (nav === "politica") {
-      setActiveView("politica");
-      return;
-    }
+    setActiveView(nav);
+  }
+
+  function abrirCuentaDesdeVista(cuentaId: string) {
+    setActiveId(cuentaId);
     setActiveView("cobranza");
-    if (nav === "cfdi") {
-      setStatusFilter("pagados");
-    } else if (nav === "dashboard") {
-      setStatusFilter("todos");
-    } else if (nav === "pipeline") {
-      requestAnimationFrame(() => {
-        document.getElementById("cc-pipeline-stepper")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      });
-    } else if (nav === "codi") {
-      requestAnimationFrame(() => {
-        document.getElementById("cc-central-codi")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      });
-    }
+    setActiveNav("cobranza");
   }
 
   return (
@@ -784,11 +861,12 @@ export default function DemoClient({
               <KpiIntelligenceStrip
                 kpis={kpis}
                 cuentas={cuentas}
+                logs={logs}
                 facturasCount={facturasCount}
-                activeCuenta={activeCuenta}
-                detalle={detalle}
-                vapiPhase={vapiResult.phase}
-                chatHistory={chatHistory}
+                onCuentaCreada={(nueva) => {
+                  setCuentas((prev) => (prev.some((c) => c.id === nueva.id) ? prev : [nueva, ...prev]));
+                  setActiveId(nueva.id);
+                }}
               />
 
               <div className="cc-workspace">
@@ -885,17 +963,48 @@ export default function DemoClient({
             </>
           )}
 
+          {activeView === "pipeline" && (
+            <PipelineView cuentas={cuentas} onSelectCuenta={abrirCuentaDesdeVista} />
+          )}
+
+          {activeView === "voz" && (
+            <VozLogsView logs={logs} loading={vistasLoading} onRefresh={() => void recargarVistas()} />
+          )}
+
+          {activeView === "codi" && (
+            <CobrosCodiView
+              cobros={cobrosVista}
+              loading={vistasLoading}
+              onRefresh={() => void recargarVistas()}
+              onSelectCuenta={abrirCuentaDesdeVista}
+            />
+          )}
+
+          {activeView === "cfdi" && (
+            <CfdiView
+              facturas={facturasVista}
+              loading={vistasLoading}
+              onRefresh={() => void recargarVistas()}
+              onSelectCuenta={abrirCuentaDesdeVista}
+            />
+          )}
+
           {activeView === "integraciones" && (
             <IntegracionesPanel
               onCuentasImportadas={(nuevas) => {
                 if (!nuevas.length) return;
+                const masked = nuevas.map((n) => ({
+                  ...n,
+                  cliente_tel: maskPhone(n.cliente_tel),
+                  has_phone: Boolean(n.cliente_tel),
+                }));
                 setCuentas((prev) => {
                   const ids = new Set(prev.map((c) => c.id));
-                  return [...nuevas.filter((n) => !ids.has(n.id)), ...prev];
+                  return [...masked.filter((n) => !ids.has(n.id)), ...prev];
                 });
-                setActiveId(nuevas[0].id);
+                setActiveId(masked[0].id);
                 setActiveView("cobranza");
-                setActiveNav("dashboard");
+                setActiveNav("cobranza");
               }}
             />
           )}

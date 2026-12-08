@@ -163,7 +163,7 @@ export default function ExpedientePanel({
             <h2 style={{ margin: "4px 0 2px", fontSize: 18 }}>{activeCuenta.cliente_nombre}</h2>
             <div className="concepto">
               {activeCuenta.concepto}
-              {activeCuenta.cliente_tel ? ` · ${activeCuenta.cliente_tel}` : ""}
+              {activeCuenta.cliente_tel ? ` · Tel ${activeCuenta.cliente_tel}` : ""}
               {activeCuenta.origen ? ` · ${activeCuenta.origen}` : ""}
             </div>
           </div>
