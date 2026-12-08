@@ -22,10 +22,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ prov
   }
 
   if (!oauthProviderReady(provider)) {
+    const safeEsc = (v: string) =>
+      v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     const msg = `La conexión OAuth de ${p.label} requiere configurar ${provider.toUpperCase()}_CLIENT_ID y _CLIENT_SECRET en Vercel. Mientras tanto puedes pegar tu token manual en el panel.`;
     const html = `<!doctype html><meta charset="utf-8"><body style="font-family:system-ui;background:#0D0E10;color:#e5e7eb;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:24px">
-<div><p style="font-size:15px;max-width:340px;line-height:1.5">${msg}</p></div>
-<script>try{window.opener&&window.opener.postMessage({type:"OAUTH_ERROR",provider:${JSON.stringify(provider)},message:${JSON.stringify(msg)}},"*")}catch(e){}setTimeout(function(){window.close()},2800)</script>
+<div><p style="font-size:15px;max-width:340px;line-height:1.5">${safeEsc(msg)}</p></div>
+<script>try{window.opener&&window.opener.postMessage({type:"OAUTH_ERROR",provider:${JSON.stringify(provider)},message:${JSON.stringify(msg)}},window.location.origin)}catch(e){console.warn(e)}setTimeout(function(){window.close()},2800)</script>
 </body>`;
     return new Response(html, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
   }

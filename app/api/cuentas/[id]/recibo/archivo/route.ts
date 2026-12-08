@@ -6,6 +6,7 @@
  * de respaldo con los datos reales de cobro, transacción pey y Merkle SHA-256 (cero 404).
  */
 import { NextRequest, NextResponse } from "next/server";
+import { assertSafeExternalUrl } from "@/lib/net/ssrf";
 import { z } from "zod";
 import { computeReceiptMerkle } from "@/lib/audit/merkle";
 import { supabaseAdmin } from "@/lib/supabase-admin";
@@ -137,8 +138,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   if (factura && targetUrl && negocio?.facturapiKey) {
     try {
-      const upstream = await fetch(String(targetUrl), {
+      const safeTarget = assertSafeExternalUrl(String(targetUrl));
+      const upstream = await fetch(safeTarget.toString(), {
         headers: { Authorization: `Bearer ${negocio.facturapiKey}` },
+        signal: AbortSignal.timeout(10_000),
       });
       if (upstream.ok) {
         const buffer = await upstream.arrayBuffer();

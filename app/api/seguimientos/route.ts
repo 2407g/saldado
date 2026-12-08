@@ -1,8 +1,12 @@
 /**
  * GET / POST / PATCH /api/seguimientos — gestión de llamadas y recordatorios reagendados.
  */
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { formatearFechaCortaMx, sumarDiasMxIso } from "@/lib/dates-mx";
+import { isAdminRequest } from "@/lib/env";
+import { decryptPhone } from "@/lib/phone-crypto";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
@@ -41,7 +45,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const rl = checkRateLimit(`seguimientos:${clientIp(req.headers)}`, 15, 60_000);
+  const rl = await checkRateLimit(`seguimientos:${clientIp(req.headers)}`, 15, 60_000);
   if (!rl.ok) {
     return NextResponse.json(
       { error: "rate_limited" },
@@ -74,6 +78,26 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  if (!isAdminRequest(req)) {
+    const fechaIso = parsed.data.fechaIso ?? sumarDiasMxIso(parsed.data.dias ?? 2);
+    return NextResponse.json(
+      {
+        ok: true,
+        sessionOnly: true,
+        seguimiento: {
+          id: crypto.randomUUID(),
+          cuentaId: String(cuenta.id),
+          fechaIso,
+          fechaTexto: formatearFechaCortaMx(fechaIso),
+          canal: parsed.data.canal,
+          motivo: parsed.data.motivo ?? "Seguimiento programado en sesión de prueba",
+          estatus: "pendiente",
+        },
+      },
+      { status: 201 },
+    );
+  }
+
   const seguimiento = await crearSeguimiento(sb, {
     negocioId: String(cuenta.negocio_id),
     cuentaId: String(cuenta.id),
@@ -82,19 +106,28 @@ export async function POST(req: NextRequest) {
     dias: parsed.data.dias,
     fechaIso: parsed.data.fechaIso,
     motivo: parsed.data.motivo ?? "Seguimiento programado desde el tablero",
-    telefono: (cuenta.cliente_tel as string | null) ?? null,
+    telefono: decryptPhone((cuenta.cliente_tel as string | null) ?? null),
   });
 
-  return NextResponse.json({ ok: true, seguimiento }, { status: 201 });
+  return NextResponse.json({ ok: true, sessionOnly: false, seguimiento }, { status: 201 });
 }
 
 export async function PATCH(req: NextRequest) {
+  const rl = await checkRateLimit(`seguimientos-patch:${clientIp(req.headers)}`, 15, 60_000);
+  if (!rl.ok) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
+
   const parsed = PatchSchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) {
     return NextResponse.json(
       { error: "payload_invalido", detail: parsed.error.issues[0]?.message },
       { status: 422 },
     );
+  }
+
+  if (!isAdminRequest(req)) {
+    return NextResponse.json({ ok: true, sessionOnly: true });
   }
 
   const sb = supabaseAdmin();
@@ -105,5 +138,5 @@ export async function PATCH(req: NextRequest) {
     resultado: parsed.data.resultado ?? "Cancelado manualmente desde tablero",
   });
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, sessionOnly: false });
 }

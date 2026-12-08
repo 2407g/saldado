@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { computeReceiptMerkle } from "@/lib/audit/merkle";
+import { decryptPhone } from "@/lib/phone-crypto";
 import { maskPhone } from "@/lib/privacy";
 import {
   construirCalendario,
@@ -150,8 +151,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     cuenta: {
       id: cuenta.id,
       clienteNombre: cuenta.cliente_nombre,
-      clienteTel: maskPhone(cuenta.cliente_tel as string | null),
-      hasPhone: Boolean(cuenta.cliente_tel),
+      clienteTel: maskPhone(decryptPhone((cuenta.cliente_tel as string | null) ?? null)),
+      hasPhone: Boolean(decryptPhone((cuenta.cliente_tel as string | null) ?? null)),
       concepto: cuenta.concepto,
       montoCentavos: totalCentavos,
       pagadoCentavos,

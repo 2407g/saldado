@@ -82,7 +82,6 @@ export async function guardarConexion(
     meta: {
       provider: input.provider,
       tipo: input.tipo,
-      credencialesCifradas: cipher,
       instanceUrl: input.instanceUrl ?? null,
       accountLabel: input.accountLabel ?? null,
       estatus: "activa",
@@ -137,13 +136,16 @@ async function leerMapaDual(
     actualizadoEl: string;
   }>();
 
-  try {
     const { data, error } = await sb
       .from("conexiones_integraciones")
       .select("provider, tipo, credenciales_cifradas, instance_url, account_label, estatus, actualizado_el")
       .eq("negocio_id", negocioId);
 
-    if (!error && Array.isArray(data)) {
+    if (error) {
+      console.error("[integraciones/store] error leyendo conexiones_integraciones:", error.message);
+      return map;
+    }
+    if (Array.isArray(data)) {
       for (const r of data) {
         const provider = String(r.provider) as ProviderId;
         map.set(provider, {
@@ -156,44 +158,7 @@ async function leerMapaDual(
           actualizadoEl: String(r.actualizado_el),
         });
       }
-      return map;
     }
-  } catch {
-    // Fallback a logs_auditoria si la migración 005 aún no existe.
-  }
-
-  const { data: logs } = await sb
-    .from("logs_auditoria")
-    .select("accion, meta, creado_el")
-    .eq("negocio_id", negocioId)
-    .in("accion", ["integracion.conectada", "integracion.desconectada"])
-    .order("creado_el", { ascending: true })
-    .limit(200);
-
-  for (const row of logs ?? []) {
-    const meta = (row.meta ?? {}) as Record<string, unknown>;
-    const provider = typeof meta.provider === "string" ? (meta.provider as ProviderId) : null;
-    if (!provider) continue;
-
-    if (row.accion === "integracion.conectada" && typeof meta.credencialesCifradas === "string") {
-      map.set(provider, {
-        provider,
-        tipo: meta.tipo === "oauth" ? "oauth" : "apikey",
-        credencialesCifradas: meta.credencialesCifradas,
-        instanceUrl: typeof meta.instanceUrl === "string" ? meta.instanceUrl : null,
-        accountLabel: typeof meta.accountLabel === "string" ? meta.accountLabel : null,
-        estatus: "activa",
-        actualizadoEl: typeof meta.actualizadoEl === "string" ? meta.actualizadoEl : String(row.creado_el),
-      });
-    } else if (row.accion === "integracion.desconectada") {
-      const prev = map.get(provider);
-      if (prev) {
-        prev.estatus = "desconectada";
-        prev.actualizadoEl = typeof meta.actualizadoEl === "string" ? meta.actualizadoEl : String(row.creado_el);
-      }
-    }
-  }
-
   return map;
 }
 

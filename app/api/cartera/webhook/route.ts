@@ -52,7 +52,7 @@ function verifyHmac(secret: string, rawBody: string, providedHeader: string | nu
 }
 
 export async function POST(req: NextRequest) {
-  const rl = checkRateLimit(`cartera-wh:${clientIp(req.headers)}`, 30, 60_000);
+  const rl = await checkRateLimit(`cartera-wh:${clientIp(req.headers)}`, 30, 60_000);
   if (!rl.ok) {
     return NextResponse.json(
       { error: "rate_limited" },

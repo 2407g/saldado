@@ -6,6 +6,7 @@
  * herramienta forzada (`proponer_acuerdo_codi`) acotada por `POLITICA_DEFAULT`.
  * Si la llave falta o la llamada falla, cae de inmediato a `parseDeterminista`.
  */
+import { sanearParaPrompt } from "@/lib/ai/sanear";
 import { serverEnv } from "@/lib/env";
 import {
   etiquetaFrecuencia,
@@ -165,7 +166,10 @@ export async function interpretarMensaje(
       "Evalúa el mensaje del cliente y llama OBLIGATORIAMENTE a `proponer_acuerdo_codi`.",
     ].join("\n");
 
-    const userPrompt = `Cliente: ${ctx.clienteNombre}. Concepto: ${ctx.concepto}. Adeudo actual: $${ctx.montoMxn.toFixed(2)} MXN. Mensaje del cliente: "${mensaje}"`;
+    const safeMensaje = sanearParaPrompt(mensaje, 480);
+    const safeCliente = sanearParaPrompt(ctx.clienteNombre, 100);
+    const safeConcepto = sanearParaPrompt(ctx.concepto, 120);
+    const userPrompt = `Cliente: ${safeCliente}. Concepto: ${safeConcepto}. Adeudo actual: $${ctx.montoMxn.toFixed(2)} MXN. Mensaje del cliente: "${safeMensaje}"`;
 
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",

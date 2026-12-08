@@ -7,10 +7,14 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { verifyConsentToken } from "@/lib/consent-token";
+import { isAdminRequest } from "@/lib/env";
+import { decryptPhone } from "@/lib/phone-crypto";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getNegocioConfig } from "@/lib/negocios";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { emitirCobroCodi, ReceptorSchema, resolvePublicOrigin } from "@/lib/cobros";
+import { normalizeMexicanPhone } from "@/lib/vapi/phone";
 
 const BodySchema = z.object({
   cuentaId: z.string().uuid(),
@@ -18,10 +22,11 @@ const BodySchema = z.object({
   payerPhone: z.string().regex(/^\d{10}$/, "teléfono de 10 dígitos").optional(),
   montoCentavos: z.number().int().min(1).optional(),
   receptor: ReceptorSchema.optional(),
+  consentToken: z.string().trim().max(512).optional(),
 });
 
 export async function POST(req: NextRequest) {
-  const rl = checkRateLimit(`cobros:${clientIp(req.headers)}`, 15, 60_000);
+  const rl = await checkRateLimit(`cobros:${clientIp(req.headers)}`, 15, 60_000);
   if (!rl.ok) {
     return NextResponse.json(
       { error: "rate_limited" },
@@ -36,7 +41,7 @@ export async function POST(req: NextRequest) {
       { status: 422 },
     );
   }
-  const { cuentaId, metodo, payerPhone, montoCentavos: montoSolicitado, receptor } = parsed.data;
+  const { cuentaId, metodo, payerPhone, montoCentavos: montoSolicitado, receptor, consentToken } = parsed.data;
   if (metodo === "pn" && !payerPhone) {
     return NextResponse.json(
       { error: "telefono_requerido", detail: "push requiere payerPhone (10 dígitos)" },
@@ -73,6 +78,39 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "negocio_sin_pey" }, { status: 503 });
   }
 
+  const savedTel = decryptPhone((cuenta.cliente_tel as string | null) ?? null);
+  let targetPayerPhone = payerPhone;
+  if (payerPhone) {
+    const inputPhone = normalizeMexicanPhone(payerPhone);
+    if (!inputPhone) {
+      return NextResponse.json(
+        { error: "telefono_invalido", detail: "Celular de 10 dígitos inválido." },
+        { status: 422 },
+      );
+    }
+    const savedPhone = savedTel ? normalizeMexicanPhone(savedTel) : null;
+    const matchesSaved = Boolean(savedPhone && savedPhone.local10 === inputPhone.local10);
+    const tok =
+      consentToken ??
+      req.headers.get("x-consent-token") ??
+      req.cookies.get("saldado_consent")?.value ??
+      null;
+    const hasConsent = verifyConsentToken(tok, {
+      phoneE164: inputPhone.e164,
+      cuentaId: String(cuenta.id),
+    });
+    if (!matchesSaved && !hasConsent && !isAdminRequest(req)) {
+      return NextResponse.json(
+        {
+          error: "consentimiento_requerido",
+          detail: "Push CoDi a un número distinto al registrado requiere token de consentimiento firmado.",
+        },
+        { status: 403 },
+      );
+    }
+    targetPayerPhone = inputPhone.local10;
+  }
+
   try {
     const cobro = await emitirCobroCodi({
       sb,
@@ -83,8 +121,8 @@ export async function POST(req: NextRequest) {
         : `Saldo ${String(cuenta.concepto)}`,
       montoCentavos: montoACobrar,
       metodo,
-      payerPhone,
-      clienteTel: (cuenta.cliente_tel as string | null) ?? null,
+      payerPhone: targetPayerPhone,
+      clienteTel: savedTel,
       receptor,
       origin: resolvePublicOrigin(req.nextUrl.origin),
     });

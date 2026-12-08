@@ -6,6 +6,11 @@ import type { NextConfig } from "next";
  * El webhook de pey NO necesita CSP (es server-to-server), pero el tablero
  * del juez sí carga Realtime por WebSocket.
  */
+const SCRIPT_SRC =
+  process.env.NODE_ENV === "production"
+    ? "script-src 'self' 'unsafe-inline' https://vercel.live"
+    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://vercel.live";
+
 const SECURITY_HEADERS = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
@@ -16,7 +21,7 @@ const SECURITY_HEADERS = [
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://vercel.live",
+      SCRIPT_SRC,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https://*.supabase.co",
       "font-src 'self' data:",

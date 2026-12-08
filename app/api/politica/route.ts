@@ -3,6 +3,8 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { isAdminRequest } from "@/lib/env";
+import { normalizarPolitica } from "@/lib/cobranza/policy";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { DEMO_NEGOCIO_ID, getPoliticaNegocio, savePoliticaNegocio } from "@/lib/cobranza/politica-store";
@@ -29,7 +31,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
-  const rl = checkRateLimit(`politica:${clientIp(req.headers)}`, 20, 60_000);
+  const rl = await checkRateLimit(`politica:${clientIp(req.headers)}`, 20, 60_000);
   if (!rl.ok) {
     return NextResponse.json(
       { error: "rate_limited" },
@@ -47,7 +49,12 @@ export async function PUT(req: NextRequest) {
 
   const { negocioId = DEMO_NEGOCIO_ID, ...rest } = parsed.data;
   const sb = supabaseAdmin();
+  if (!isAdminRequest(req)) {
+    const actual = await getPoliticaNegocio(sb, negocioId);
+    const politica = normalizarPolitica({ ...actual, ...rest });
+    return NextResponse.json({ ok: true, sessionOnly: true, politica });
+  }
   const politica = await savePoliticaNegocio(sb, negocioId, rest);
 
-  return NextResponse.json({ ok: true, politica });
+  return NextResponse.json({ ok: true, sessionOnly: false, politica });
 }

@@ -6,6 +6,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAction } from "@/lib/audit";
+import { hoyMxIso } from "@/lib/dates-mx";
+import { decryptPhone } from "@/lib/phone-crypto";
 import { getNegocioConfig } from "@/lib/negocios";
 import { emitirCobroCodi } from "@/lib/cobros";
 import { sendProactivo } from "@/lib/messaging/twilio";
@@ -78,7 +80,7 @@ export async function ejecutarCicloAutonomo(input: {
 }): Promise<ResultadoCicloAutonomo> {
   const { sb, negocioId, origin, dryRun, onlySeguimientoId, maxAcciones = 5 } = input;
   const now = new Date();
-  const hoyIso = now.toISOString().slice(0, 10);
+  const hoyIso = hoyMxIso();
   const hace24hIso = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
 
   const [negocio, politica, seguimientosPendientes, { data: cuentasRaw }, { data: planesRaw }, { data: cobrosRecientes }] =
@@ -121,7 +123,7 @@ export async function ejecutarCicloAutonomo(input: {
     cuentasMap.set(String(c.id), {
       id: String(c.id),
       cliente_nombre: String(c.cliente_nombre),
-      cliente_tel: (c.cliente_tel as string | null) ?? null,
+      cliente_tel: decryptPhone((c.cliente_tel as string | null) ?? null),
       concepto: String(c.concepto),
       monto_centavos: Number(c.monto_centavos),
       pagado_centavos: c.pagado_centavos != null ? Number(c.pagado_centavos) : 0,

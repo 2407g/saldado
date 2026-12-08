@@ -10,11 +10,21 @@ import { resolvePublicOrigin } from "@/lib/cobros";
 import { getOAuthProvider } from "@/lib/oauth/config";
 import { saveOAuthTokens, verifyOAuthState, type OAuthTokenPayload } from "@/lib/oauth/tokens";
 
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function closeHtml(ok: boolean, msg: string) {
+  const safeMsg = escapeHtml(msg);
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${ok ? "Conectado" : "Error"}</title>
 <style>body{background:#0D0E10;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;text-align:center;padding:2rem}</style></head>
-<body><div><p style="font-size:1.5rem;color:${ok ? "#34d399" : "#f59e0b"}">${ok ? "LISTO" : "ATENCIÓN"}</p><p style="max-width:340px;line-height:1.5">${msg}</p></div>
-<script>try{window.opener&&window.opener.postMessage({type:'OAUTH_${ok ? "SUCCESS" : "ERROR"}'},window.location.origin)}catch(e){}setTimeout(()=>window.close(),${ok ? 1200 : 3000})</script>
+<body><div><p style="font-size:1.5rem;color:${ok ? "#34d399" : "#f59e0b"}">${ok ? "LISTO" : "ATENCIÓN"}</p><p style="max-width:340px;line-height:1.5">${safeMsg}</p></div>
+<script>try{window.opener&&window.opener.postMessage({type:'OAUTH_${ok ? "SUCCESS" : "ERROR"}'},window.location.origin)}catch(e){console.warn(e)}setTimeout(()=>window.close(),${ok ? 1200 : 3000})</script>
 </body></html>`;
 }
 
@@ -33,7 +43,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ prov
   if (err) return html(false, `El CRM rechazó la conexión: ${err}`);
   if (!code) return html(false, "No se recibió el código de autorización.");
 
-  const negocioId = verifyOAuthState(state);
+  const negocioId = await verifyOAuthState(state);
   if (!negocioId) return html(false, "Sesión OAuth inválida o expirada. Intenta de nuevo.");
 
   const redirectUri = `${resolvePublicOrigin(req.nextUrl.origin)}/api/integraciones/oauth/${provider}/callback`;

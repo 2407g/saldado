@@ -55,6 +55,7 @@ export async function sendSms(input: { to: string; body: string }): Promise<Send
         "Content-Type": "application/x-www-form-urlencoded",
       },
       body: params.toString(),
+      signal: AbortSignal.timeout(10_000),
     });
 
     const raw = (await res.json().catch(() => ({}))) as { sid?: string; message?: string };
@@ -128,6 +129,7 @@ export async function sendWhatsApp(input: { to: string; body: string }): Promise
       method: "POST",
       headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/x-www-form-urlencoded" },
       body: params.toString(),
+      signal: AbortSignal.timeout(10_000),
     });
     const raw = (await res.json().catch(() => ({}))) as { sid?: string; message?: string };
     if (!res.ok) {

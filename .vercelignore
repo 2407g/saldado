@@ -1,0 +1,11 @@
+.git
+.github
+.next
+node_modules
+tests
+scripts
+docs
+infra
+.env*
+public/demo referencia.jpeg
+*.log

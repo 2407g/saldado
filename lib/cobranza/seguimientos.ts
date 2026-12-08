@@ -8,6 +8,8 @@
 import crypto from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAction } from "@/lib/audit";
+import { hoyMxIso, sumarDiasMxIso } from "@/lib/dates-mx";
+import { decryptPhone, encryptPhone } from "@/lib/phone-crypto";
 import { fechaHablada } from "./calendario";
 
 export type SeguimientoTipo = "callback" | "cuota";
@@ -37,7 +39,7 @@ export function calcularFechaSeguimiento(input: {
   dias?: number;
   fechaIso?: string;
 }): { programadoPara: string; fechaIso: string; fechaTexto: string } {
-  const hoyIso = new Date().toISOString().slice(0, 10);
+  const hoyIso = hoyMxIso();
   if (input.fechaIso && /^\d{4}-\d{2}-\d{2}$/.test(input.fechaIso)) {
     const dt = new Date(`${input.fechaIso}T16:00:00.000Z`);
     if (!Number.isNaN(dt.getTime()) && input.fechaIso >= hoyIso) {
@@ -51,11 +53,10 @@ export function calcularFechaSeguimiento(input: {
 
   const rawDias = typeof input.dias === "number" && Number.isFinite(input.dias) ? Math.round(input.dias) : 7;
   const dias = Math.min(90, Math.max(1, rawDias));
-  const base = new Date(`${hoyIso}T16:00:00.000Z`);
-  base.setUTCDate(base.getUTCDate() + dias);
-  const fechaIso = base.toISOString().slice(0, 10);
+  const fechaIso = sumarDiasMxIso(dias);
+  const programadoPara = new Date(`${fechaIso}T16:00:00.000Z`).toISOString();
   return {
-    programadoPara: base.toISOString(),
+    programadoPara,
     fechaIso,
     fechaTexto: fechaHablada(fechaIso),
   };
@@ -85,7 +86,8 @@ export async function crearSeguimiento(
   });
   const creadoEl = new Date().toISOString();
   const motivo = input.motivo?.trim() ? input.motivo.trim().slice(0, 240) : null;
-  const telefono = input.telefono?.trim() ? input.telefono.trim().slice(0, 32) : null;
+  const telefonoPlain = decryptPhone(input.telefono ?? null) ?? (input.telefono?.trim() ? input.telefono.trim().slice(0, 32) : null);
+  const telefono = telefonoPlain;
 
   const seg: SeguimientoProgramado = {
     id,
@@ -117,7 +119,7 @@ export async function crearSeguimiento(
       motivo,
       cuota_numero: seg.cuotaNumero,
       monto_centavos: seg.montoCentavos,
-      telefono,
+      telefono: telefono ? encryptPhone(telefono) : null,
       estatus: "pendiente",
     });
   } catch {
@@ -179,7 +181,7 @@ export async function listarSeguimientos(
           motivo: (r.motivo as string | null) ?? null,
           cuotaNumero: r.cuota_numero != null ? Number(r.cuota_numero) : null,
           montoCentavos: r.monto_centavos != null ? Number(r.monto_centavos) : null,
-          telefono: (r.telefono as string | null) ?? null,
+          telefono: decryptPhone((r.telefono as string | null) ?? null),
           estatus: String(r.estatus) as SeguimientoEstatus,
           resultado: (r.resultado as string | null) ?? null,
           creadoEl: String(r.creado_el),

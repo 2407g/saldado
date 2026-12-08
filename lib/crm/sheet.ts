@@ -5,6 +5,7 @@
  * hosts internos para evitar SSRF y parsea CSV con soporte RFC-4180 a centavos enteros.
  */
 
+import { assertSafeExternalUrl } from "@/lib/net/ssrf";
 export interface ParsedCuentaRow {
   clienteNombre: string;
   concepto: string;
@@ -21,18 +22,11 @@ export const DEMO_SHEET_CSV = [
   '"María López","Servicio express",10.00,+525500000011,2026-10-18',
 ].join("\n");
 
-const PRIVATE_HOST_RE =
-  /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|0\.0\.0\.0|\[::1\])$/i;
-
 /** Valida URL pública HTTPS y convierte ligas de Google Sheets a export CSV. */
 export function normalizeGoogleSheetUrl(rawUrl: string): string {
-  const url = new URL(rawUrl.trim());
-  if (url.protocol !== "https:") {
-    throw new Error("Solo se permiten URLs HTTPS públicas.");
-  }
-  if (PRIVATE_HOST_RE.test(url.hostname) || url.hostname.endsWith(".local")) {
-    throw new Error("Host no permitido.");
-  }
+  const url = assertSafeExternalUrl(rawUrl, {
+    allowedHosts: ["docs.google.com", "googleusercontent.com", "drive.google.com"],
+  });
 
   if (url.hostname === "docs.google.com" && url.pathname.includes("/spreadsheets/d/")) {
     const match = url.pathname.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);

@@ -12,6 +12,7 @@
  * al centavo con el total.
  */
 
+import { fechaMxIso, sumarDiasMxIso } from "@/lib/dates-mx";
 export interface Parcialidad {
   /** 1-indexado: 1 = pago de hoy. */
   numero: number;
@@ -28,7 +29,7 @@ export interface Calendario {
 }
 
 function isoDia(d: Date): string {
-  return d.toISOString().slice(0, 10);
+  return fechaMxIso(d);
 }
 
 /**
@@ -62,10 +63,8 @@ export function construirCalendario(input: {
 
   parts.push({ numero: 1, montoCentavos: primera, venceEl: isoDia(base), esHoy: true });
   for (let k = 2; k <= n; k++) {
-    const fecha = new Date(base.getTime());
-    fecha.setUTCDate(fecha.getUTCDate() + (k - 1) * dias);
     const monto = baseResto + (k === 2 ? residuoResto : 0);
-    parts.push({ numero: k, montoCentavos: monto, venceEl: isoDia(fecha), esHoy: false });
+    parts.push({ numero: k, montoCentavos: monto, venceEl: sumarDiasMxIso((k - 1) * dias, base), esHoy: false });
   }
 
   return { parcialidades: parts, totalCentavos: total, diasEntrePagos: dias };

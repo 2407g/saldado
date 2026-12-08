@@ -13,6 +13,11 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { issueConsentToken } from "@/lib/consent-token";
+import { sumarDiasMxIso } from "@/lib/dates-mx";
+import { isProductionEnv } from "@/lib/env";
+import { encryptPhone } from "@/lib/phone-crypto";
+import { maskPhone } from "@/lib/privacy";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getNegocioConfig } from "@/lib/negocios";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
@@ -33,7 +38,7 @@ const BodySchema = z.object({
 
 export async function POST(req: NextRequest) {
   // Rate-limit fuerte: manda WhatsApp real + habilita llamada. 2 por 10 min por IP.
-  const rl = checkRateLimit(`piloto:${clientIp(req.headers)}`, 2, 600_000);
+  const rl = await checkRateLimit(`piloto:${clientIp(req.headers)}`, 2, 600_000, { failClosed: true });
   if (!rl.ok) {
     return NextResponse.json(
       { error: "rate_limited", detail: "Máximo 2 pilotos cada 10 minutos. Espera un momento." },
@@ -61,13 +66,13 @@ export async function POST(req: NextRequest) {
   const origin = resolvePublicOrigin(req.nextUrl.origin);
 
   // 1. Crear la cuenta vencida de $1.00 a su nombre/teléfono.
-  const ayer = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const ayer = sumarDiasMxIso(-1);
   const { data: cuenta, error: errCuenta } = await sb
     .from("cuentas_por_cobrar")
     .insert({
       negocio_id: DEMO_NEGOCIO_ID,
       cliente_nombre: nombre,
-      cliente_tel: phone.e164,
+      cliente_tel: encryptPhone(phone.e164),
       concepto: "Cobro de prueba Saldado",
       monto_centavos: 100,
       vence_el: ayer,
@@ -82,19 +87,41 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "no_se_pudo_crear_cuenta" }, { status: 500 });
   }
 
+  const cuentaPublica = {
+    ...cuenta,
+    cliente_tel: maskPhone(phone.e164),
+    has_phone: true,
+  };
+  const consentToken = issueConsentToken({ phoneE164: phone.e164, cuentaId: String(cuenta.id) });
+
   await logAction(sb, {
     negocioId: DEMO_NEGOCIO_ID,
     accion: "piloto.iniciado",
-    detalle: `${nombre} · ${phone.e164}`,
-    meta: { cuentaId: cuenta.id, telefono: phone.e164 },
+    detalle: `${nombre} · ${maskPhone(phone.e164) ?? "•••"}`,
+    meta: { cuentaId: cuenta.id, telefono: maskPhone(phone.e164) },
   });
 
   const negocio = await getNegocioConfig(DEMO_NEGOCIO_ID);
   if (!negocio?.peyApiKey) {
-    return NextResponse.json(
-      { ok: true, cuenta, cobro: null, canal: "ninguno", aviso: "pey no configurado: cuenta creada sin cobro." },
+    const resSinPey = NextResponse.json(
+      {
+        ok: true,
+        cuenta: cuentaPublica,
+        consentToken,
+        cobro: null,
+        canal: "ninguno",
+        aviso: "pey no configurado: cuenta creada sin cobro.",
+      },
       { status: 200 },
     );
+    resSinPey.cookies.set("saldado_consent", consentToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: isProductionEnv(),
+      path: "/api",
+      maxAge: 1800,
+    });
+    return resSinPey;
   }
 
   // 2. Emitir el cobro CoDi real (Push a su banco, con enlace de respaldo).
@@ -140,17 +167,26 @@ export async function POST(req: NextRequest) {
     meta: { cuentaId: cuenta.id, canal: envio.canal, cobroId, numRef },
   });
 
-  return NextResponse.json({
+  const res = NextResponse.json({
     ok: true,
-    cuenta,
+    cuenta: cuentaPublica,
+    consentToken,
     cobroId,
     numRef,
     paymentUrl,
     canal: envio.canal,
     canalOk: envio.ok,
-    telefono: phone,
+    telefono: { local10: maskPhone(phone.local10) },
     aviso: envio.ok
       ? null
       : "No se pudo enviar el mensaje (revisa que el teléfono se haya unido al Sandbox de WhatsApp o esté verificado en Twilio).",
   });
+  res.cookies.set("saldado_consent", consentToken, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isProductionEnv(),
+    path: "/api",
+    maxAge: 1800,
+  });
+  return res;
 }

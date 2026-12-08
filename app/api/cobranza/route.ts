@@ -7,6 +7,9 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { verifyConsentToken } from "@/lib/consent-token";
+import { isAdminRequest } from "@/lib/env";
+import { decryptPhone } from "@/lib/phone-crypto";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getNegocioConfig } from "@/lib/negocios";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
@@ -16,6 +19,7 @@ import { negociar } from "@/lib/cobranza/policy";
 import { getPoliticaNegocio } from "@/lib/cobranza/politica-store";
 import { crearSeguimiento } from "@/lib/cobranza/seguimientos";
 import { emitirCobroCodi, ReceptorSchema, resolvePublicOrigin } from "@/lib/cobros";
+import { normalizeMexicanPhone } from "@/lib/vapi/phone";
 
 const BodySchema = z.object({
   cuentaId: z.string().uuid(),
@@ -24,10 +28,11 @@ const BodySchema = z.object({
   payerPhone: z.string().regex(/^\d{10}$/, "teléfono de 10 dígitos").optional(),
   generarCobro: z.boolean().default(true),
   receptor: ReceptorSchema.optional(),
+  consentToken: z.string().trim().max(512).optional(),
 });
 
 export async function POST(req: NextRequest) {
-  const rl = checkRateLimit(`cobranza:${clientIp(req.headers)}`, 20, 60_000);
+  const rl = await checkRateLimit(`cobranza:${clientIp(req.headers)}`, 20, 60_000, { failClosed: true });
   if (!rl.ok) {
     return NextResponse.json(
       { error: "rate_limited" },
@@ -43,7 +48,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { cuentaId, mensaje, metodo: metodoExplicit, payerPhone, generarCobro, receptor } = parsed.data;
+  const { cuentaId, mensaje, metodo: metodoExplicit, payerPhone, generarCobro, receptor, consentToken } = parsed.data;
   if (metodoExplicit === "pn" && !payerPhone) {
     return NextResponse.json(
       { error: "telefono_requerido", detail: "push requiere payerPhone (10 dígitos)" },
@@ -59,6 +64,30 @@ export async function POST(req: NextRequest) {
     .maybeSingle();
 
   if (!cuenta) return NextResponse.json({ error: "cuenta_no_encontrada" }, { status: 404 });
+
+  const savedTel = decryptPhone((cuenta.cliente_tel as string | null) ?? null);
+  let targetPayerPhone = payerPhone;
+  if (payerPhone) {
+    const inputPhone = normalizeMexicanPhone(payerPhone);
+    if (!inputPhone) {
+      return NextResponse.json({ error: "telefono_invalido" }, { status: 422 });
+    }
+    const savedPhone = savedTel ? normalizeMexicanPhone(savedTel) : null;
+    const matchesSaved = Boolean(savedPhone && savedPhone.local10 === inputPhone.local10);
+    const tok =
+      consentToken ??
+      req.headers.get("x-consent-token") ??
+      req.cookies.get("saldado_consent")?.value ??
+      null;
+    const hasConsent = verifyConsentToken(tok, { phoneE164: inputPhone.e164, cuentaId });
+    if (!matchesSaved && !hasConsent && !isAdminRequest(req)) {
+      return NextResponse.json(
+        { error: "consentimiento_requerido", detail: "Push CoDi requiere teléfono registrado o consentimiento firmado." },
+        { status: 403 },
+      );
+    }
+    targetPayerPhone = inputPhone.local10;
+  }
   if (!["vencida", "en_cobro"].includes(String(cuenta.estatus))) {
     return NextResponse.json(
       { error: "estatus_invalido", detail: `la cuenta está ${cuenta.estatus}` },
@@ -111,7 +140,7 @@ export async function POST(req: NextRequest) {
       dias: intencion.dias,
       fechaIso: intencion.fechaIso,
       motivo: intencion.motivo ?? mensaje.slice(0, 140),
-      telefono: (cuenta.cliente_tel as string | null) ?? payerPhone ?? null,
+      telefono: savedTel ?? targetPayerPhone ?? null,
     });
     const resumenReagendar = `Perfecto, dejamos agendada la llamada automática para el ${seg.fechaTexto} (${seg.fechaIso}). Sin cargos hoy.`;
     await logAction(sb, {
@@ -180,8 +209,8 @@ export async function POST(req: NextRequest) {
       concepto: conceptoCobro,
       montoCentavos: resultado.montoCobroCentavos,
       metodo: metodoFinal,
-      payerPhone,
-      clienteTel: (cuenta.cliente_tel as string | null) ?? null,
+      payerPhone: targetPayerPhone,
+      clienteTel: savedTel,
       receptor,
       origin: resolvePublicOrigin(req.nextUrl.origin),
     });

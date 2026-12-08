@@ -6,7 +6,7 @@
  * cuentas; las políticas RLS limitan qué filas se ven.
  */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { publicEnv } from "./env";
+import { publicEnv } from "./public-env";
 
 let _browser: SupabaseClient | null = null;
 

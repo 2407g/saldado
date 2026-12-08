@@ -5,7 +5,12 @@
  * probar el flujo completo sin borrar jamás `eventos_webhook`, `facturas` ni
  * `logs_auditoria`.
  */
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { hoyMxIso, sumarDiasMxIso } from "@/lib/dates-mx";
+import { isAdminRequest } from "@/lib/env";
+import { encryptPhone } from "@/lib/phone-crypto";
+import { maskPhone } from "@/lib/privacy";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { logAction } from "@/lib/audit";
@@ -20,7 +25,7 @@ const PLANTILLAS_DEMO = [
 ];
 
 export async function POST(req: NextRequest) {
-  const rl = checkRateLimit(`demo-cuenta:${clientIp(req.headers)}`, 10, 60_000);
+  const rl = await checkRateLimit(`demo-cuenta:${clientIp(req.headers)}`, 10, 60_000);
   if (!rl.ok) {
     return NextResponse.json(
       { error: "rate_limited" },
@@ -28,16 +33,35 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const sb = supabaseAdmin();
   const pick = PLANTILLAS_DEMO[Math.floor(Math.random() * PLANTILLAS_DEMO.length)];
-  const ayer = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const ayer = sumarDiasMxIso(-1);
 
+  if (!isAdminRequest(req)) {
+    return NextResponse.json({
+      ok: true,
+      sessionOnly: true,
+      cuenta: {
+        id: crypto.randomUUID(),
+        cliente_nombre: pick.cliente,
+        cliente_tel: maskPhone(pick.tel),
+        has_phone: true,
+        concepto: pick.concepto,
+        monto_centavos: 100,
+        pagado_centavos: 0,
+        estatus: "vencida",
+        origen: "demo",
+        vence_el: ayer,
+      },
+    });
+  }
+
+  const sb = supabaseAdmin();
   const { data: cuenta, error } = await sb
     .from("cuentas_por_cobrar")
     .insert({
       negocio_id: DEMO_NEGOCIO_ID,
       cliente_nombre: pick.cliente,
-      cliente_tel: pick.tel,
+      cliente_tel: encryptPhone(pick.tel),
       concepto: pick.concepto,
       monto_centavos: 100,
       vence_el: ayer,
@@ -59,5 +83,9 @@ export async function POST(req: NextRequest) {
     meta: { cliente: pick.cliente, montoMxn: 1 },
   });
 
-  return NextResponse.json({ ok: true, cuenta });
+  return NextResponse.json({
+    ok: true,
+    sessionOnly: false,
+    cuenta: { ...cuenta, cliente_tel: maskPhone(pick.tel), has_phone: true },
+  });
 }

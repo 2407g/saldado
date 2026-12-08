@@ -8,6 +8,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAction } from "@/lib/audit";
+import { decryptPhone, encryptPhone } from "@/lib/phone-crypto";
+import { maskPhone } from "@/lib/privacy";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
 
 export interface CuentaNormalizada {
@@ -94,16 +96,18 @@ export async function upsertCuentas(
       const nom = String(r.cliente_nombre ?? "").toLowerCase();
       const con = String(r.concepto ?? "").toLowerCase();
       const org = String(r.origen ?? "").toLowerCase();
+      const decTel = decryptPhone((r.cliente_tel as string | null) ?? null);
       keyVistos.add(`${org}::${nom}::${con}`);
-      if (r.cliente_tel) keyVistos.add(`${org}::${String(r.cliente_tel)}::${con}`);
+      if (decTel) keyVistos.add(`${org}::${decTel}::${con}`);
     }
   } else {
     for (const r of existentesExt ?? []) {
       const nom = String(r.cliente_nombre ?? "").toLowerCase();
       const con = String(r.concepto ?? "").toLowerCase();
       const org = String(r.origen ?? "").toLowerCase();
+      const decTel = decryptPhone((r.cliente_tel as string | null) ?? null);
       keyVistos.add(`${org}::${nom}::${con}`);
-      if (r.cliente_tel) keyVistos.add(`${org}::${String(r.cliente_tel)}::${con}`);
+      if (decTel) keyVistos.add(`${org}::${decTel}::${con}`);
       if (r.external_id) extVistos.add(`${String(r.fuente ?? org).toLowerCase()}::${String(r.external_id)}`);
     }
   }
@@ -148,7 +152,7 @@ export async function upsertCuentas(
           nuevos.map((r) => ({
             negocio_id: negocioId,
             cliente_nombre: r.clienteNombre,
-            cliente_tel: r.telefono,
+            cliente_tel: r.telefono ? encryptPhone(r.telefono) : null,
             concepto: r.concepto,
             monto_centavos: r.montoCentavos,
             vence_el: r.venceEl,
@@ -161,7 +165,10 @@ export async function upsertCuentas(
         .select("id, cliente_nombre, cliente_tel, concepto, monto_centavos, estatus, origen, vence_el");
 
       if (!error && data) {
-        inserted = data as Array<Record<string, unknown>>;
+        inserted = data.map((c) => ({
+          ...c,
+          cliente_tel: maskPhone(decryptPhone((c.cliente_tel as string | null) ?? null)),
+        })) as Array<Record<string, unknown>>;
       } else {
         hasExternalCols = false;
       }
@@ -174,7 +181,7 @@ export async function upsertCuentas(
           nuevos.map((r) => ({
             negocio_id: negocioId,
             cliente_nombre: r.clienteNombre,
-            cliente_tel: r.telefono,
+            cliente_tel: r.telefono ? encryptPhone(r.telefono) : null,
             concepto: r.concepto,
             monto_centavos: r.montoCentavos,
             vence_el: r.venceEl,
@@ -187,7 +194,10 @@ export async function upsertCuentas(
       if (error) {
         throw new Error(`Error guardando cuentas: ${error.message}`);
       }
-      inserted = (data ?? []) as Array<Record<string, unknown>>;
+      inserted = (data ?? []).map((c) => ({
+        ...c,
+        cliente_tel: maskPhone(decryptPhone((c.cliente_tel as string | null) ?? null)),
+      })) as Array<Record<string, unknown>>;
     }
 
     // Registrar vínculos externos (para sync bidireccional y deduplicación dual).

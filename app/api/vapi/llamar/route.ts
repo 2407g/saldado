@@ -7,6 +7,9 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { verifyConsentToken } from "@/lib/consent-token";
+import { isAdminRequest } from "@/lib/env";
+import { decryptPhone } from "@/lib/phone-crypto";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { iniciarLlamadaVapi } from "@/lib/vapi/call";
@@ -15,10 +18,11 @@ import { normalizeMexicanPhone } from "@/lib/vapi/phone";
 const BodySchema = z.object({
   cuentaId: z.string().uuid(),
   telefono: z.string().trim().max(24).optional(),
+  consentToken: z.string().trim().max(512).optional(),
 });
 
 export async function POST(req: NextRequest) {
-  const rl = checkRateLimit(`vapi:${clientIp(req.headers)}`, 3, 300_000);
+  const rl = await checkRateLimit(`vapi:${clientIp(req.headers)}`, 3, 300_000, { failClosed: true });
   if (!rl.ok) {
     return NextResponse.json(
       { error: "rate_limited", detail: "Máximo 3 llamadas cada 5 minutos en la demo." },
@@ -35,14 +39,47 @@ export async function POST(req: NextRequest) {
   }
 
   const sb = supabaseAdmin();
-  let rawTelefono = parsed.data.telefono?.trim() ?? "";
-  if (!rawTelefono) {
-    const { data: cta } = await sb
-      .from("cuentas_por_cobrar")
-      .select("cliente_tel")
-      .eq("id", parsed.data.cuentaId)
-      .maybeSingle();
-    rawTelefono = String(cta?.cliente_tel ?? "").trim();
+  const { data: cta } = await sb
+    .from("cuentas_por_cobrar")
+    .select("cliente_tel")
+    .eq("id", parsed.data.cuentaId)
+    .maybeSingle();
+  const savedTel = decryptPhone((cta?.cliente_tel as string | null) ?? null);
+  const inputTel = parsed.data.telefono?.trim() ?? "";
+
+  let rawTelefono = savedTel ?? "";
+  if (inputTel) {
+    const inputPhone = normalizeMexicanPhone(inputTel);
+    if (!inputPhone) {
+      return NextResponse.json(
+        {
+          error: "telefono_invalido",
+          detail: "Ingresa un celular de 10 dígitos para iniciar la llamada (ej. 5512345678).",
+        },
+        { status: 422 }
+      );
+    }
+    const savedPhone = savedTel ? normalizeMexicanPhone(savedTel) : null;
+    const matchesSaved = Boolean(savedPhone && savedPhone.local10 === inputPhone.local10);
+    const consentTok =
+      parsed.data.consentToken ??
+      req.headers.get("x-consent-token") ??
+      req.cookies.get("saldado_consent")?.value ??
+      null;
+    const hasConsent = verifyConsentToken(consentTok, {
+      phoneE164: inputPhone.e164,
+      cuentaId: parsed.data.cuentaId,
+    });
+    if (!matchesSaved && !hasConsent && !isAdminRequest(req)) {
+      return NextResponse.json(
+        {
+          error: "consentimiento_requerido",
+          detail: "Por seguridad y LFPDPPP solo se puede marcar al celular registrado en la cuenta o con consentimiento firmado.",
+        },
+        { status: 403 }
+      );
+    }
+    rawTelefono = inputPhone.e164;
   }
 
   const phone = normalizeMexicanPhone(rawTelefono);

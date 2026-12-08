@@ -7,17 +7,21 @@
  * el saldo de Anthropic y JAMÁS inserta registros en Supabase sin confirmación humana.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { signSessionCookieValue, verifySessionCookieValue } from "@/lib/consent-token";
+import { isProductionEnv } from "@/lib/env";
 import { extractTicketFieldsFromDataUrl } from "@/lib/ocr/ticket";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 
 export const maxDuration = 30;
+const OCR_COOKIE_NAME = "saldado_ocr_sid";
 
 export async function POST(req: NextRequest) {
   const ip = clientIp(req.headers);
-  const rawSid = (req.headers.get("x-ocr-session-id") ?? "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
-  const sessionKey = rawSid ? `${ip}:${rawSid}` : ip;
+  const existingSid = verifySessionCookieValue(req.cookies.get(OCR_COOKIE_NAME)?.value);
+  const sid = existingSid ?? signSessionCookieValue().split(".")[0];
+  const sessionKey = `${ip}:${sid}`;
 
-  const rlSession = checkRateLimit(`ocr-session:${sessionKey}`, 5, 3_600_000);
+  const rlSession = await checkRateLimit(`ocr-session:${sessionKey}`, 5, 3_600_000, { failClosed: true });
   if (!rlSession.ok) {
     return NextResponse.json(
       {
@@ -30,7 +34,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const rlIp = checkRateLimit(`ocr-ip:${ip}`, 15, 600_000);
+  const rlIp = await checkRateLimit(`ocr-ip:${ip}`, 15, 600_000, { failClosed: true });
   if (!rlIp.ok) {
     return NextResponse.json(
       {
@@ -42,6 +46,19 @@ export async function POST(req: NextRequest) {
       { status: 429, headers: { "Retry-After": String(Math.ceil(rlIp.retryAfterMs / 1000)) } },
     );
   }
+
+  const withCookie = (res: NextResponse) => {
+    if (!existingSid) {
+      res.cookies.set(OCR_COOKIE_NAME, signSessionCookieValue(sid), {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: isProductionEnv(),
+        path: "/api/ocr",
+        maxAge: 3600,
+      });
+    }
+    return res;
+  };
 
   let body: { image?: string };
   try {
@@ -62,22 +79,26 @@ export async function POST(req: NextRequest) {
 
   const outcome = await extractTicketFieldsFromDataUrl(body.image);
   if (!outcome.ok) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: outcome.error,
-        detail: outcome.detail,
-        remaining: rlSession.remaining,
-      },
-      { status: outcome.status },
+    return withCookie(
+      NextResponse.json(
+        {
+          ok: false,
+          error: outcome.error,
+          detail: outcome.detail,
+          remaining: rlSession.remaining,
+        },
+        { status: outcome.status },
+      ),
     );
   }
 
-  return NextResponse.json({
-    ok: true,
-    datos: outcome.datos,
-    campos: outcome.campos,
-    modelo: outcome.modelo,
-    remaining: rlSession.remaining,
-  });
+  return withCookie(
+    NextResponse.json({
+      ok: true,
+      datos: outcome.datos,
+      campos: outcome.campos,
+      modelo: outcome.modelo,
+      remaining: rlSession.remaining,
+    }),
+  );
 }

@@ -1,0 +1,99 @@
+/**
+ * Tokens HMAC de consentimiento telefónico (LFPDPPP / anti-acoso, Regla AURBIT 13, 18, 19)
+ * y cookies de sesión firmadas para cuotas de OCR.
+ * Usa exclusivamente `OAUTH_STATE_SECRET` (segregado de AES `SALDADO_ENCRYPTION_KEY`).
+ */
+import "server-only";
+import crypto from "node:crypto";
+
+export interface ConsentTokenPayload {
+  phoneE164: string;
+  cuentaId?: string;
+  exp: number;
+  nonce: string;
+}
+
+function getHmacKey(purpose: "consent" | "ocr-session"): Buffer {
+  const secret = process.env.OAUTH_STATE_SECRET?.trim();
+  const isProd = process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
+  if (!secret) {
+    if (isProd) {
+      throw new Error("[consent-token] falta OAUTH_STATE_SECRET en producción");
+    }
+    return crypto.createHmac("sha256", "saldado-dev-ephemeral-secret").update(purpose).digest();
+  }
+  return crypto.createHmac("sha256", secret).update(`saldado:${purpose}:v1`).digest();
+}
+
+function timingSafeB64Match(a: string, b: string): boolean {
+  const ab = Buffer.from(a, "utf8");
+  const bb = Buffer.from(b, "utf8");
+  if (ab.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ab, bb);
+}
+
+/** Emite un token firmado con TTL corto (default 30 min) ligado al celular autorizado. */
+export function issueConsentToken(input: {
+  phoneE164: string;
+  cuentaId?: string;
+  ttlSeconds?: number;
+}): string {
+  const payload: ConsentTokenPayload = {
+    phoneE164: input.phoneE164.trim(),
+    ...(input.cuentaId ? { cuentaId: input.cuentaId } : {}),
+    exp: Math.floor(Date.now() / 1000) + (input.ttlSeconds ?? 1800),
+    nonce: crypto.randomBytes(12).toString("hex"),
+  };
+  const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto.createHmac("sha256", getHmacKey("consent")).update(body).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+/** Verifica firma HMAC, vigencia `exp` y coincidencia exacta del teléfono autorizado. */
+export function verifyConsentToken(
+  token: string | undefined | null,
+  expected: { phoneE164: string; cuentaId?: string }
+): boolean {
+  if (!token || typeof token !== "string") return false;
+  const dot = token.indexOf(".");
+  if (dot <= 0) return false;
+  const body = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  if (!body || !sig) return false;
+
+  const expectedSig = crypto.createHmac("sha256", getHmacKey("consent")).update(body).digest("base64url");
+  if (!timingSafeB64Match(sig, expectedSig)) return false;
+
+  try {
+    const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Partial<ConsentTokenPayload>;
+    if (!parsed.phoneE164 || typeof parsed.exp !== "number" || !parsed.nonce) return false;
+    if (parsed.exp < Math.floor(Date.now() / 1000)) return false;
+    if (parsed.phoneE164 !== expected.phoneE164.trim()) return false;
+    if (expected.cuentaId && parsed.cuentaId && parsed.cuentaId !== expected.cuentaId) return false;
+    return true;
+  } catch (err) {
+    console.error("[consent-token] payload inválido:", err instanceof Error ? err.message : "error");
+    return false;
+  }
+}
+
+/** Genera un ID de sesión firmado `sid.sig` para cookie httpOnly de cuota OCR/Demo. */
+export function signSessionCookieValue(rawSessionId?: string): string {
+  const sid = rawSessionId && /^[a-zA-Z0-9_-]{8,48}$/.test(rawSessionId)
+    ? rawSessionId
+    : crypto.randomBytes(16).toString("hex");
+  const sig = crypto.createHmac("sha256", getHmacKey("ocr-session")).update(sid).digest("base64url");
+  return `${sid}.${sig}`;
+}
+
+/** Valida cookie firmada `sid.sig` y devuelve el `sid` limpio o null si fue alterada. */
+export function verifySessionCookieValue(cookieVal?: string | null): string | null {
+  if (!cookieVal || typeof cookieVal !== "string") return null;
+  const dot = cookieVal.indexOf(".");
+  if (dot <= 0) return null;
+  const sid = cookieVal.slice(0, dot);
+  const sig = cookieVal.slice(dot + 1);
+  if (!/^[a-zA-Z0-9_-]{8,48}$/.test(sid)) return null;
+  const expected = crypto.createHmac("sha256", getHmacKey("ocr-session")).update(sid).digest("base64url");
+  return timingSafeB64Match(sig, expected) ? sid : null;
+}

@@ -6,6 +6,7 @@
  * Toda autorización por tenant (negocio_id) se aplica explícitamente en cada
  * query — no confiamos solo en RLS para la lógica de negocio.
  */
+import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { publicEnv, serverEnv } from "./env";
 

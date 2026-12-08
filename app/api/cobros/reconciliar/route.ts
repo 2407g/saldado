@@ -15,6 +15,7 @@ import { getTransaction } from "@/lib/pey/adapter";
 import { timbrarCfdi } from "@/lib/cfdi/facturapi";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { logAction } from "@/lib/audit";
+import { broadcastDemoUpdate } from "@/lib/realtime-broadcast";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ const BodySchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const rl = checkRateLimit(`reconciliar:${clientIp(req.headers)}`, 10, 300_000);
+  const rl = await checkRateLimit(`reconciliar:${clientIp(req.headers)}`, 10, 300_000);
   if (!rl.ok) {
     return NextResponse.json(
       { error: "rate_limited", detail: "Máximo 10 reconciliaciones cada 5 minutos." },
@@ -78,12 +79,29 @@ export async function POST(req: NextRequest) {
       continue;
     }
 
-    // ── Reacción (espejo del webhook pey) ──
+    // ── Reacción atómica (previene doble abono / doble timbrado CFDI por carrera) ──
     const nowIso = new Date().toISOString();
-    await sb
+    const { data: claimed } = await sb
       .from("cobros")
       .update({ estatus: "pagado", pey_transaction_id: transactionId, pagado_el: nowIso })
-      .eq("id", cobro.id);
+      .eq("id", cobro.id)
+      .neq("estatus", "pagado")
+      .select("id")
+      .maybeSingle();
+
+    if (!claimed) {
+      detalle.push({ cobroId: String(cobro.id), numRef: String(cobro.num_ref), status: "YA_PROCESADO", reconciliado: false });
+      continue;
+    }
+
+    const { error: evErr } = await sb.from("eventos_webhook").insert({
+      pey_event_id: `reconcile_${cobro.id}_${transactionId}`,
+      tipo: "payment.reconciled",
+      payload: { cobroId: cobro.id, transactionId, montoCentavos: cobro.monto_centavos },
+    });
+    if (evErr && !/duplicate|unique/i.test(evErr.message)) {
+      console.error("[reconciliar] aviso registrando eventos_webhook:", evErr.message);
+    }
 
     const { data: cuentaRow } = await sb
       .from("cuentas_por_cobrar")
@@ -110,6 +128,13 @@ export async function POST(req: NextRequest) {
       accion: liquidada ? "cobro.pagado" : "cobro.parcial",
       detalle: `reconciliado tx=${transactionId} ${liquidada ? "liquidada" : `abono=${(Number(cobro.monto_centavos) / 100).toFixed(2)} saldo=${(saldoCentavos / 100).toFixed(2)}`}`,
       meta: { cobroId: String(cobro.id), pagadoAcum, totalCuenta, liquidada, reconciliado: true },
+    });
+
+    await broadcastDemoUpdate(sb, {
+      type: "cobro_actualizado",
+      cobroId: String(cobro.id),
+      cuentaId: String(cobro.cuenta_id),
+      estatus: liquidada ? "pagada" : "en_cobro",
     });
 
     // CFDI (solo si este cobro aún no tiene factura).

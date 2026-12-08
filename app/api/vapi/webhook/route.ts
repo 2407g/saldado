@@ -13,7 +13,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getNegocioConfig } from "@/lib/negocios";
-import { serverEnv } from "@/lib/env";
+import { isProductionEnv, serverEnv } from "@/lib/env";
 import { logAction } from "@/lib/audit";
 import { sanitizePhoneText } from "@/lib/privacy";
 import { emitirCobroCodi, resolvePublicOrigin } from "@/lib/cobros";
@@ -93,7 +93,11 @@ function describirCalendario(cal: Calendario, pagadoCentavos: number, soloFuturo
 
 export async function POST(req: NextRequest) {
   const secret = serverEnv.vapiWebhookSecret;
-  if (secret && !timingSafeSecretMatch(req.headers.get("x-vapi-secret"), secret)) {
+  if (!secret) {
+    if (isProductionEnv()) {
+      return NextResponse.json({ error: "vapi_webhook_secret_missing" }, { status: 500 });
+    }
+  } else if (!timingSafeSecretMatch(req.headers.get("x-vapi-secret"), secret)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 

@@ -1,11 +1,13 @@
 /**
- * Gestión de tokens OAuth cifrados por negocio + state HMAC firmado.
- * Adaptado de `aurbit-ads/lib/oauth/tokens.ts` sobre `lib/integraciones/store.ts`.
+ * Gestión de tokens OAuth cifrados por negocio + state HMAC firmado con expiración y nonce.
+ * Regla AURBIT 13, 30: secreto OAuth separado (`OAUTH_STATE_SECRET`), TTL de 10 min y anti-replay.
  */
+import "server-only";
 import crypto from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { serverEnv } from "@/lib/env";
+import { isProductionEnv, serverEnv, timingSafeSecretMatch } from "@/lib/env";
 import { guardarConexion, obtenerConexion } from "@/lib/integraciones/store";
+import { consumeOAuthNonceOnce } from "@/lib/rate-limit";
 import { getOAuthProvider, type OAuthProviderId } from "./config";
 
 export interface OAuthTokenPayload {
@@ -17,38 +19,65 @@ export interface OAuthTokenPayload {
   scope?: string;
 }
 
+interface OAuthStateEnvelope {
+  negocioId: string;
+  exp: number;
+  nonce: string;
+}
+
 function stateSecret(): string {
-  const key = serverEnv.encryptionKey;
-  if (!key) throw new Error("[oauth] falta SALDADO_ENCRYPTION_KEY para firmar state");
-  return key;
+  const secret = serverEnv.oauthStateSecret;
+  if (!secret) {
+    if (isProductionEnv()) {
+      throw new Error("[oauth] falta OAUTH_STATE_SECRET en producción");
+    }
+    return "saldado-dev-oauth-state-secret";
+  }
+  return secret;
 }
 
-export function signOAuthState(negocioId: string): string {
-  const sig = crypto.createHmac("sha256", stateSecret()).update(negocioId).digest("hex").slice(0, 32);
-  return Buffer.from(`${negocioId}.${sig}`).toString("base64url");
+/** Firma un state OAuth con expiración (10 min) y nonce de un solo uso. */
+export function signOAuthState(negocioId: string, ttlSeconds = 600): string {
+  const payload: OAuthStateEnvelope = {
+    negocioId,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+    nonce: crypto.randomBytes(12).toString("hex"),
+  };
+  const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto.createHmac("sha256", stateSecret()).update(body).digest("base64url");
+  return `${body}.${sig}`;
 }
 
-export function verifyOAuthState(state: string): string | null {
+/** Verifica firma HMAC, vigencia `exp` y unicidad del `nonce` en `state`. */
+export async function verifyOAuthState(state: string): Promise<string | null> {
   try {
-    const decoded = Buffer.from(state, "base64url").toString("utf8");
-    const [negocioId, sig] = decoded.split(".");
-    if (!negocioId || !sig) return null;
-    const expected = crypto.createHmac("sha256", stateSecret()).update(negocioId).digest("hex").slice(0, 32);
-    const a = Buffer.from(sig, "utf8");
-    const b = Buffer.from(expected, "utf8");
-    if (a.length !== b.length) return null;
-    return crypto.timingSafeEqual(a, b) ? negocioId : null;
-  } catch {
+    const dot = state.indexOf(".");
+    if (dot <= 0) return null;
+    const body = state.slice(0, dot);
+    const sig = state.slice(dot + 1);
+    const expected = crypto.createHmac("sha256", stateSecret()).update(body).digest("base64url");
+    if (!timingSafeSecretMatch(sig, expected)) return null;
+
+    const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Partial<OAuthStateEnvelope>;
+    if (!parsed.negocioId || typeof parsed.exp !== "number" || !parsed.nonce) return null;
+    if (parsed.exp < Math.floor(Date.now() / 1000)) return null;
+
+    const fresh = await consumeOAuthNonceOnce(parsed.nonce, 600);
+    if (!fresh) return null;
+    return parsed.negocioId;
+  } catch (err) {
+    console.error("[oauth] fallo al validar state:", err instanceof Error ? err.message : "error");
     return null;
   }
 }
 
+/** Guarda tokens OAuth cifrados con AES-256-GCM en `conexiones_integraciones`. */
 export async function saveOAuthTokens(
   sb: SupabaseClient,
   negocioId: string,
   provider: OAuthProviderId,
   tokens: OAuthTokenPayload,
-  label?: string,
+  label?: string
 ): Promise<void> {
   const expiresAt = tokens.expires_in
     ? new Date(Date.now() + tokens.expires_in * 1000).toISOString()
@@ -72,7 +101,7 @@ export async function saveOAuthTokens(
 async function refreshAccessToken(
   provider: OAuthProviderId,
   refreshToken: string,
-  instanceUrl: string | null,
+  instanceUrl: string | null
 ): Promise<OAuthTokenPayload | null> {
   const p = getOAuthProvider(provider);
   if (!p?.clientId || !p?.clientSecret) return null;
@@ -92,46 +121,48 @@ async function refreshAccessToken(
     });
     if (!res.ok) return null;
     return (await res.json()) as OAuthTokenPayload;
-  } catch {
+  } catch (err) {
+    console.error("[oauth] error refrescando access_token:", provider, err instanceof Error ? err.message : "error");
     return null;
   }
 }
 
+/** Obtiene token vigente de un proveedor OAuth, renovándolo automáticamente si está por expirar. */
 export async function getValidOAuthToken(
   sb: SupabaseClient,
   negocioId: string,
-  provider: OAuthProviderId,
+  provider: OAuthProviderId
 ): Promise<{ accessToken: string; instanceUrl: string | null } | null> {
   const conn = await obtenerConexion<{
     accessToken?: string;
     refreshToken?: string | null;
     expiresAt?: string | null;
   }>(sb, negocioId, provider);
+  if (!conn?.credenciales.accessToken) return null;
 
-  if (!conn?.credenciales?.accessToken) return null;
-
-  let accessToken = conn.credenciales.accessToken;
-  const expiresAtMs = conn.credenciales.expiresAt ? new Date(conn.credenciales.expiresAt).getTime() : 0;
-  const expired = expiresAtMs > 0 && Date.now() >= expiresAtMs - 60_000;
-
-  if (expired && conn.credenciales.refreshToken) {
-    const refreshed = await refreshAccessToken(provider, conn.credenciales.refreshToken, conn.instanceUrl);
-    if (refreshed?.access_token) {
-      accessToken = refreshed.access_token;
-      await saveOAuthTokens(
-        sb,
-        negocioId,
-        provider,
-        {
-          access_token: refreshed.access_token,
-          refresh_token: refreshed.refresh_token ?? conn.credenciales.refreshToken,
-          instance_url: refreshed.instance_url ?? conn.instanceUrl ?? undefined,
-          expires_in: refreshed.expires_in,
-        },
-        conn.accountLabel ?? undefined,
-      );
-    }
+  const exp = conn.credenciales.expiresAt ? Date.parse(conn.credenciales.expiresAt) : NaN;
+  const aboutToExpire = Number.isFinite(exp) && exp - Date.now() < 120_000;
+  if (!aboutToExpire) {
+    return { accessToken: conn.credenciales.accessToken, instanceUrl: conn.instanceUrl };
   }
 
-  return { accessToken, instanceUrl: conn.instanceUrl };
+  if (!conn.credenciales.refreshToken) {
+    return { accessToken: conn.credenciales.accessToken, instanceUrl: conn.instanceUrl };
+  }
+
+  const refreshed = await refreshAccessToken(provider, conn.credenciales.refreshToken, conn.instanceUrl);
+  if (!refreshed?.access_token) {
+    return { accessToken: conn.credenciales.accessToken, instanceUrl: conn.instanceUrl };
+  }
+
+  await saveOAuthTokens(sb, negocioId, provider, {
+    ...refreshed,
+    refresh_token: refreshed.refresh_token ?? conn.credenciales.refreshToken,
+    instance_url: refreshed.instance_url ?? conn.instanceUrl ?? undefined,
+  });
+
+  return {
+    accessToken: refreshed.access_token,
+    instanceUrl: refreshed.instance_url ?? conn.instanceUrl,
+  };
 }

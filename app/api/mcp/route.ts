@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const rl = checkRateLimit(`mcp:${clientIp(req.headers)}`, 30, 60_000);
+  const rl = await checkRateLimit(`mcp:${clientIp(req.headers)}`, 30, 60_000);
   if (!rl.ok) {
     return NextResponse.json(
       { jsonrpc: "2.0", error: { code: -32029, message: "Rate limit excedido" }, id: null },

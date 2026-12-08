@@ -386,6 +386,27 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
     };
   }
 
+  const head = Buffer.from(base64Data.slice(0, 24), "base64");
+  const isJpeg = head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  const isPng = head.length >= 4 && head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47;
+  const isWebp =
+    head.length >= 12 &&
+    head.subarray(0, 4).toString("ascii") === "RIFF" &&
+    head.subarray(8, 12).toString("ascii") === "WEBP";
+  const validMagic =
+    (mediaType === "image/jpeg" && isJpeg) ||
+    (mediaType === "image/png" && isPng) ||
+    (mediaType === "image/webp" && isWebp);
+
+  if (!validMagic) {
+    return {
+      ok: false,
+      status: 422,
+      error: "archivo_corrupto",
+      detail: "El archivo no corresponde a una imagen JPG, PNG o WebP válida.",
+    };
+  }
+
   const apiKey = serverEnv.anthropicKey;
   if (!apiKey) {
     return {

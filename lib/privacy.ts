@@ -1,11 +1,33 @@
 /**
- * Helpers de privacidad para no exponer números telefónicos completos en el cliente (/demo).
+ * Utilidades de privacidad y enmascaramiento PII (LFPDPPP / Regla AURBIT 1, 3).
+ * Garantiza que teléfonos, llaves y secretos nunca salgan a logs ni respuestas públicas.
  */
 
-/**
- * Enmascara un teléfono mostrando solo los últimos 4 dígitos (`••• ••• 2387`).
- * Si el texto ya está enmascarado o no tiene al menos 4 dígitos, devuelve null.
- */
+const SENSITIVE_META_KEYS = new Set([
+  "credencialesCifradas",
+  "credenciales_cifradas",
+  "cipher",
+  "token",
+  "access_token",
+  "refresh_token",
+  "apiKey",
+  "api_key",
+  "secret",
+  "password",
+  "privateKey",
+]);
+
+const PHONE_META_KEYS = new Set([
+  "telefono",
+  "tel",
+  "phone",
+  "to",
+  "from",
+  "payerPhone",
+  "cliente_tel",
+]);
+
+/** Enmascara un teléfono dejando visibles solo los últimos 4 dígitos. */
 export function maskPhone(raw?: string | null): string | null {
   if (!raw) return null;
   const digits = raw.replace(/\D/g, "");
@@ -13,49 +35,47 @@ export function maskPhone(raw?: string | null): string | null {
   return `••• ••• ${digits.slice(-4)}`;
 }
 
-/**
- * Reemplaza teléfonos y SIDs de Twilio dentro de textos libres (ej. logs_auditoria.detalle)
- * para nunca exponer PII ni identificadores de cuenta en la demo pública.
- */
+/** Reemplaza cualquier secuencia telefónica de 10+ dígitos embebida en texto libre. */
 export function sanitizePhoneText(text?: string | null): string | null {
-  if (!text) return null;
-  return text
-    .replace(/\b(?:AC|SM|MM|CA|MG|VA)[a-f0-9]{10,}\b/gi, "[SID-OCULTO]")
-    .replace(/\bsid=[A-Za-z0-9_-]{6,}/gi, "sid=[oculto]")
-    .replace(/(?:\+?\d[\d\s-]{8,15}\d)/g, (match) => {
-      const digits = match.replace(/\D/g, "");
-      if (digits.length < 10) return match;
-      return `••• ••• ${digits.slice(-4)}`;
-    });
+  if (!text) return text ?? null;
+  return text.replace(/(?:\+?52[\s-]*)?(?:\d[\s-]?){9,13}\d/g, (match) => {
+    const digits = match.replace(/\D/g, "");
+    if (digits.length < 10) return match;
+    return `••• ••• ${digits.slice(-4)}`;
+  });
 }
 
-/**
- * Enmascara secretos o API keys para confirmaciones de demo pública (`sld_mcp_••••••••a1b2`).
- */
+/** Enmascara credenciales o API keys dejando solo prefijo y sufijo. */
 export function maskSecret(raw: string, prefixLen = 8, suffixLen = 4): string {
-  const clean = raw.trim();
-  if (clean.length <= prefixLen + suffixLen) {
-    return "••••••••";
-  }
-  return `${clean.slice(0, prefixLen)}••••••••${clean.slice(-suffixLen)}`;
+  if (!raw) return "";
+  if (raw.length <= prefixLen + suffixLen + 2) return "••••••••";
+  return `${raw.slice(0, prefixLen)}••••${raw.slice(-suffixLen)}`;
 }
 
-/**
- * Limpia un objeto meta de auditoría eliminando o enmascarando campos telefónicos.
- */
+/** Purga llaves de credenciales/tokens y enmascara teléfonos en objetos `meta` antes de auditar. */
 export function sanitizeAuditMeta(
-  meta: Record<string, unknown> | null | undefined,
+  meta?: Record<string, unknown> | null
 ): Record<string, unknown> {
-  if (!meta || typeof meta !== "object") return {};
-  const out: Record<string, unknown> = {};
-  for (const [key, val] of Object.entries(meta)) {
-    if (typeof val === "string" && /tel|phone|celular|from|to/i.test(key)) {
-      out[key] = maskPhone(val) ?? "••• ••• ••••";
-    } else if (typeof val === "string") {
-      out[key] = sanitizePhoneText(val) ?? val;
-    } else {
-      out[key] = val;
+  if (!meta) return {};
+
+  const cleanValue = (val: unknown): unknown => {
+    if (val === null || val === undefined) return val;
+    if (typeof val === "string") return sanitizePhoneText(val) ?? val;
+    if (Array.isArray(val)) return val.map(cleanValue);
+    if (typeof val === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+        if (SENSITIVE_META_KEYS.has(k)) continue;
+        if (PHONE_META_KEYS.has(k) && typeof v === "string") {
+          out[k] = maskPhone(v);
+          continue;
+        }
+        out[k] = cleanValue(v);
+      }
+      return out;
     }
-  }
-  return out;
+    return val;
+  };
+
+  return cleanValue(meta) as Record<string, unknown>;
 }

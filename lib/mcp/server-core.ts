@@ -8,6 +8,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { logAction } from "@/lib/audit";
+import { decryptPhone, encryptPhone } from "@/lib/phone-crypto";
 import { computeReceiptMerkle } from "@/lib/audit/merkle";
 import { emitirCobroCodi } from "@/lib/cobros";
 import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
@@ -174,7 +175,7 @@ export async function executeMcpTool(
           .insert({
             negocio_id: negocioId,
             cliente_nombre: clienteNombre.slice(0, 120),
-            cliente_tel: phone?.e164 ?? null,
+            cliente_tel: phone?.e164 ? encryptPhone(phone.e164) : null,
             concepto: concepto.slice(0, 120),
             monto_centavos: Math.round(montoPesos * 100),
             estatus: "vencida",
@@ -205,8 +206,9 @@ export async function executeMcpTool(
       const montoCentavos =
         Number.isFinite(montoReq) && montoReq > 0 ? Math.min(saldo, Math.round(montoReq * 100)) : saldo;
 
+      const savedTel = decryptPhone((cuenta.cliente_tel as string | null) ?? null);
       const phone = normalizeMexicanPhone(
-        typeof rawArgs.telefono === "string" ? rawArgs.telefono : String(cuenta.cliente_tel ?? ""),
+        typeof rawArgs.telefono === "string" ? rawArgs.telefono : String(savedTel ?? ""),
       );
       if (metodo === "pn" && !phone?.local10) {
         throw new Error("Push CoDi (pn) requiere un teléfono mexicano válido de 10 dígitos.");
@@ -220,7 +222,7 @@ export async function executeMcpTool(
         montoCentavos,
         metodo,
         payerPhone: phone?.local10,
-        clienteTel: phone?.e164 ?? (cuenta.cliente_tel as string | null) ?? null,
+        clienteTel: phone?.e164 ?? savedTel ?? null,
         origin,
       });
 
@@ -322,9 +324,10 @@ export async function executeMcpTool(
 
       const dias = typeof rawArgs.dias === "number" && rawArgs.dias >= 1 ? Math.round(rawArgs.dias) : null;
       const motivo = typeof rawArgs.motivo === "string" ? rawArgs.motivo : null;
+      const savedTel = decryptPhone((cuenta.cliente_tel as string | null) ?? null);
       const tel = typeof rawArgs.telefono === "string" && rawArgs.telefono.trim()
         ? rawArgs.telefono.trim()
-        : String(cuenta.cliente_tel ?? "");
+        : String(savedTel ?? "");
 
       if (dias) {
         const seg = await crearSeguimiento(sb, {

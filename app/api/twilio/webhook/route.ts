@@ -9,7 +9,10 @@
  *   5. Si hay acuerdo, genera el cobro CoDi real (Push si hay 10 díg., o Enlace)
  *      y responde TwiML con la referencia y el enlace `/pagar/[cobroId]`.
  */
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { isProductionEnv, serverEnv, timingSafeSecretMatch } from "@/lib/env";
+import { decryptPhone, encryptPhone } from "@/lib/phone-crypto";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getNegocioConfig } from "@/lib/negocios";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -33,9 +36,32 @@ function twiml(message: string, status = 200): NextResponse {
   });
 }
 
+/** Calcula y verifica `X-Twilio-Signature` según especificación HMAC-SHA1 de Twilio. */
+function verifyTwilioRequest(req: NextRequest, params: URLSearchParams, authToken: string): boolean {
+  const sigHeader = req.headers.get("x-twilio-signature")?.trim();
+  if (!sigHeader) return false;
+  const proto = req.headers.get("x-forwarded-proto") ?? req.nextUrl.protocol.replace(":", "") ?? "https";
+  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? req.nextUrl.host;
+  const canonicalUrl = `${proto}://${host}${req.nextUrl.pathname}${req.nextUrl.search}`;
+
+  const sortedEntries = [...params.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const data = canonicalUrl + sortedEntries.map(([k, v]) => `${k}${v}`).join("");
+  const computed = crypto.createHmac("sha1", authToken).update(data, "utf8").digest("base64");
+  return timingSafeSecretMatch(sigHeader, computed);
+}
+
 export async function POST(req: NextRequest) {
   const rawForm = await req.text();
   const params = new URLSearchParams(rawForm);
+
+  const twilioToken = serverEnv.twilioAuthToken;
+  if (!twilioToken) {
+    if (isProductionEnv()) {
+      return twiml("Servicio temporalmente no disponible.", 500);
+    }
+  } else if (!verifyTwilioRequest(req, params, twilioToken)) {
+    return twiml("Firma Twilio inválida.", 401);
+  }
 
   const rawFrom = (params.get("From") ?? "").replace(/^whatsapp:/i, "").trim();
   const rawBody = (params.get("Body") ?? "").trim();
@@ -47,14 +73,14 @@ export async function POST(req: NextRequest) {
 
   const phone = normalizeMexicanPhone(rawFrom);
   const rlKey = phone?.local10 ?? (rawFrom || "anon");
-  const rl = checkRateLimit(`twilio-in:${rlKey}`, 15, 60_000);
+  const rl = await checkRateLimit(`twilio-in:${rlKey}`, 15, 60_000, { failClosed: true });
   if (!rl.ok) {
     return twiml("Recibimos demasiados mensajes seguidos. Intenta de nuevo en un minuto.", 429);
   }
 
   const sb = supabaseAdmin();
 
-  // Buscar cuenta pendiente asociada al teléfono; si no coincide, tomar la vencida más reciente del negocio demo.
+  // Buscar únicamente la cuenta pendiente asociada exactamente al teléfono remitente (cero fuga cruzada).
   type CuentaRow = {
     id: string;
     negocio_id: string;
@@ -73,27 +99,20 @@ export async function POST(req: NextRequest) {
       .select("id, negocio_id, cliente_nombre, cliente_tel, concepto, monto_centavos, pagado_centavos, estatus")
       .eq("negocio_id", DEMO_NEGOCIO_ID)
       .in("estatus", ["vencida", "en_cobro"])
-      .ilike("cliente_tel", `%${phone.local10}`)
       .order("creado_el", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    cuenta = (data as CuentaRow | null) ?? null;
+      .limit(200);
+    for (const row of (data as CuentaRow[] | null) ?? []) {
+      const dec = decryptPhone(row.cliente_tel);
+      const parsedTel = dec ? normalizeMexicanPhone(dec) : null;
+      if (parsedTel && parsedTel.local10 === phone.local10) {
+        cuenta = row;
+        break;
+      }
+    }
   }
 
   if (!cuenta) {
-    const { data } = await sb
-      .from("cuentas_por_cobrar")
-      .select("id, negocio_id, cliente_nombre, cliente_tel, concepto, monto_centavos, pagado_centavos, estatus")
-      .eq("negocio_id", DEMO_NEGOCIO_ID)
-      .in("estatus", ["vencida", "en_cobro"])
-      .order("creado_el", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    cuenta = (data as CuentaRow | null) ?? null;
-  }
-
-  if (!cuenta) {
-    return twiml("No encontramos cuentas pendientes por cobrar en este momento. ¡Gracias!");
+    return twiml("No encontramos un saldo pendiente asociado a tu número en este momento. ¡Gracias!");
   }
 
   const negocio = await getNegocioConfig(cuenta.negocio_id);
@@ -128,7 +147,7 @@ export async function POST(req: NextRequest) {
       dias: intencion.dias,
       fechaIso: intencion.fechaIso,
       motivo: intencion.motivo ?? rawBody.slice(0, 140),
-      telefono: phone?.e164 ?? cuenta.cliente_tel ?? null,
+      telefono: phone?.e164 ?? decryptPhone(cuenta.cliente_tel) ?? null,
     });
     await logAction(sb, {
       negocioId: negocio.id,

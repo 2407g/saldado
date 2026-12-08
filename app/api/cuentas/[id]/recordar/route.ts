@@ -6,6 +6,9 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { verifyConsentToken } from "@/lib/consent-token";
+import { isAdminRequest } from "@/lib/env";
+import { decryptPhone } from "@/lib/phone-crypto";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getNegocioConfig } from "@/lib/negocios";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
@@ -20,6 +23,7 @@ const BodySchema = z.object({
   montoCentavos: z.number().int().min(1).optional(),
   telefono: z.string().trim().max(24).optional(),
   nota: z.string().trim().max(120).optional(),
+  consentToken: z.string().trim().max(512).optional(),
 });
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -28,7 +32,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "id_invalido" }, { status: 400 });
   }
 
-  const rl = checkRateLimit(`recordar:${clientIp(req.headers)}`, 5, 300_000);
+  const rl = await checkRateLimit(`recordar:${clientIp(req.headers)}`, 5, 300_000, { failClosed: true });
   if (!rl.ok) {
     return NextResponse.json(
       { error: "rate_limited", detail: "Máximo 5 recordatorios cada 5 minutos." },
@@ -60,12 +64,33 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "cuenta_saldada", detail: "La cuenta ya está liquidada." }, { status: 409 });
   }
 
-  const phone = normalizeMexicanPhone(parsed.data.telefono ?? String(cuenta.cliente_tel ?? ""));
+  const savedTel = decryptPhone((cuenta.cliente_tel as string | null) ?? null);
+  const inputTel = parsed.data.telefono?.trim() ?? "";
+  const phone = normalizeMexicanPhone(inputTel || savedTel || "");
   if (!phone) {
     return NextResponse.json(
       { error: "telefono_requerido", detail: "La cuenta no tiene un celular mexicano válido de 10 dígitos." },
       { status: 422 },
     );
+  }
+  if (inputTel) {
+    const savedPhone = savedTel ? normalizeMexicanPhone(savedTel) : null;
+    const matchesSaved = Boolean(savedPhone && savedPhone.local10 === phone.local10);
+    const consentTok =
+      parsed.data.consentToken ??
+      req.headers.get("x-consent-token") ??
+      req.cookies.get("saldado_consent")?.value ??
+      null;
+    const hasConsent = verifyConsentToken(consentTok, { phoneE164: phone.e164, cuentaId: id });
+    if (!matchesSaved && !hasConsent && !isAdminRequest(req)) {
+      return NextResponse.json(
+        {
+          error: "consentimiento_requerido",
+          detail: "Por seguridad solo se puede enviar recordatorio al celular registrado o con consentimiento firmado.",
+        },
+        { status: 403 },
+      );
+    }
   }
 
   const negocio = await getNegocioConfig(String(cuenta.negocio_id));

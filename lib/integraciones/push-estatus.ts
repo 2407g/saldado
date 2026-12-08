@@ -8,6 +8,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAction } from "@/lib/audit";
+import { assertSafeExternalUrl } from "@/lib/net/ssrf";
 import { obtenerVinculoCuenta } from "@/lib/cartera/normalizador";
 import { obtenerConexion } from "./store";
 import { getValidOAuthToken } from "@/lib/oauth/tokens";
@@ -80,9 +81,9 @@ export async function empujarEstatusPagado(
     } else if (fuente === "salesforce") {
       const auth = await getValidOAuthToken(sb, negocioId, "salesforce");
       if (!auth?.instanceUrl) throw new Error("Salesforce desconectado o sin instanceUrl");
-      const base = auth.instanceUrl.replace(/\/+$/, "");
+      const safeBase = assertSafeExternalUrl(auth.instanceUrl).toString().replace(/\/+$/, "");
       const res = await fetch(
-        `${base}/services/data/v60.0/sobjects/Opportunity/${encodeURIComponent(externalId)}`,
+        `${safeBase}/services/data/v60.0/sobjects/Opportunity/${encodeURIComponent(externalId)}`,
         {
           method: "PATCH",
           headers: {

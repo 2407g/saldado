@@ -4,8 +4,13 @@
  * Permite registrar un cliente moroso con nombre, celular (10 dígitos MX),
  * concepto y monto en pesos MXN para cobrarlo por CoDi, WhatsApp o Voz IA.
  */
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { sumarDiasMxIso } from "@/lib/dates-mx";
+import { isAdminRequest } from "@/lib/env";
+import { encryptPhone } from "@/lib/phone-crypto";
+import { maskPhone } from "@/lib/privacy";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { logAction } from "@/lib/audit";
@@ -30,7 +35,7 @@ const BodySchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const rl = checkRateLimit(`cuentas-alta:${clientIp(req.headers)}`, 15, 60_000);
+  const rl = await checkRateLimit(`cuentas-alta:${clientIp(req.headers)}`, 15, 60_000);
   if (!rl.ok) {
     return NextResponse.json(
       { error: "rate_limited" },
@@ -47,7 +52,7 @@ export async function POST(req: NextRequest) {
   }
 
   const { clienteNombre, telefono, concepto, montoPesos, venceEl } = parsed.data;
-  let clienteTel: string | null = null;
+  let plainTel: string | null = null;
   if (telefono && telefono.trim()) {
     const phone = normalizeMexicanPhone(telefono);
     if (!phone) {
@@ -56,23 +61,43 @@ export async function POST(req: NextRequest) {
         { status: 422 },
       );
     }
-    clienteTel = phone.e164;
+    plainTel = phone.e164;
   }
 
   const montoCentavos = Math.round(montoPesos * 100);
-  const ayer = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-  const sb = supabaseAdmin();
+  const ayer = sumarDiasMxIso(-1);
+  const fechaVence = venceEl && venceEl.trim() ? venceEl.trim() : ayer;
 
+  if (!isAdminRequest(req)) {
+    return NextResponse.json({
+      ok: true,
+      sessionOnly: true,
+      cuenta: {
+        id: crypto.randomUUID(),
+        cliente_nombre: clienteNombre,
+        cliente_tel: maskPhone(plainTel),
+        has_phone: Boolean(plainTel),
+        concepto,
+        monto_centavos: montoCentavos,
+        pagado_centavos: 0,
+        estatus: "vencida",
+        origen: "agenda",
+        vence_el: fechaVence,
+      },
+    });
+  }
+
+  const sb = supabaseAdmin();
   const { data: cuenta, error } = await sb
     .from("cuentas_por_cobrar")
     .insert({
       negocio_id: DEMO_NEGOCIO_ID,
       cliente_nombre: clienteNombre,
-      cliente_tel: clienteTel,
+      cliente_tel: plainTel ? encryptPhone(plainTel) : null,
       concepto,
       monto_centavos: montoCentavos,
       pagado_centavos: 0,
-      vence_el: venceEl && venceEl.trim() ? venceEl.trim() : ayer,
+      vence_el: fechaVence,
       estatus: "vencida",
       origen: "agenda",
     })
@@ -91,5 +116,9 @@ export async function POST(req: NextRequest) {
     meta: { cuentaId: cuenta.id, montoCentavos, origen: "agenda" },
   });
 
-  return NextResponse.json({ ok: true, cuenta });
+  return NextResponse.json({
+    ok: true,
+    sessionOnly: false,
+    cuenta: { ...cuenta, cliente_tel: maskPhone(plainTel), has_phone: Boolean(plainTel) },
+  });
 }

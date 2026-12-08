@@ -3,6 +3,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { isAdminRequest } from "@/lib/env";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { logAction } from "@/lib/audit";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
@@ -15,7 +16,7 @@ const BodySchema = z.object({
 });
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const rl = checkRateLimit(`plan:${clientIp(req.headers)}`, 25, 60_000);
+  const rl = await checkRateLimit(`plan:${clientIp(req.headers)}`, 25, 60_000);
   if (!rl.ok) {
     return NextResponse.json({ error: "rate_limited" }, { status: 429 });
   }
@@ -52,6 +53,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const { parcialidades } = parsed.data;
+  const montoCuotaCentavos =
+    parcialidades === 1 ? saldoCentavos : Math.max(100, Math.round(totalCentavos / parcialidades));
+
+  if (!isAdminRequest(req)) {
+    return NextResponse.json({
+      ok: true,
+      sessionOnly: true,
+      parcialidades,
+      montoCuotaCentavos,
+    });
+  }
+
   await sb.from("planes_pago").delete().eq("cuenta_id", id);
 
   if (parcialidades === 1) {
@@ -63,12 +76,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     });
     return NextResponse.json({
       ok: true,
+      sessionOnly: false,
       parcialidades: 1,
       montoCuotaCentavos: saldoCentavos,
     });
   }
 
-  const montoCuotaCentavos = Math.max(100, Math.round(totalCentavos / parcialidades));
   const { error } = await sb.from("planes_pago").insert({
     cuenta_id: id,
     parcialidades,
@@ -88,6 +101,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   return NextResponse.json({
     ok: true,
+    sessionOnly: false,
     parcialidades,
     montoCuotaCentavos,
   });

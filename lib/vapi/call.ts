@@ -4,6 +4,7 @@
  * cuando se cumple la fecha de un callback reagendado o escala una cuota vencida.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { sanearParaPrompt } from "@/lib/ai/sanear";
 import { serverEnv } from "@/lib/env";
 import { logAction } from "@/lib/audit";
 import { resolvePublicOrigin } from "@/lib/cobros";
@@ -134,15 +135,20 @@ export async function iniciarLlamadaVapi(
       ...(vapiSecret ? { secret: vapiSecret } : {}),
     };
 
+    const safeNegocio = sanearParaPrompt(negocioNombre, 80);
+    const safeCliente = sanearParaPrompt(cuenta.cliente_nombre, 100);
+    const safeConcepto = sanearParaPrompt(cuenta.concepto, 120);
+    const safeMotivo = input.motivoSeguimiento ? sanearParaPrompt(input.motivoSeguimiento, 200) : null;
+
     const systemPrompt = [
-      `Eres el asistente virtual de cobranza de ${negocioNombre} en México. Hablas español mexicano natural, breve, amable y resolutivo (máximo 2 oraciones por turno).`,
+      `Eres el asistente virtual de cobranza de ${safeNegocio} en México. Hablas español mexicano natural, breve, amable y resolutivo (máximo 2 oraciones por turno).`,
       `Datos reales de la cuenta por cobrar (NUNCA inventes montos ni IDs):`,
       `- cuentaId: "${cuentaId}"`,
-      `- Cliente: "${cuenta.cliente_nombre}"`,
-      `- Concepto: "${cuenta.concepto}"`,
+      `- Cliente: "${safeCliente}"`,
+      `- Concepto: "${safeConcepto}"`,
       `- Saldo pendiente actual: $${montoMxn} MXN (${montoPalabras})${pagadoCentavos > 0 ? ` — ya abonó previamente ${pesosEnPalabras(pagadoCentavos)} de un total de ${pesosEnPalabras(totalOriginalCentavos)}` : ""}`,
       ...(resumenPlanExistente ? [`- Plan de pagos vigente pendiente: ${resumenPlanExistente}`] : []),
-      ...(input.motivoSeguimiento ? [`- Contexto del seguimiento agendado: ${input.motivoSeguimiento}`] : []),
+      ...(safeMotivo ? [`- Contexto del seguimiento agendado: ${safeMotivo}`] : []),
       `- Teléfono del cliente (10 dígitos): "${phone.local10}"`,
       `Política de negociación vigente:`,
       `1. Pago total hoy: $${montoMxn} MXN.`,
@@ -328,6 +334,7 @@ export async function iniciarLlamadaVapi(
         "Content-Type": "application/json",
       },
       body: JSON.stringify(callBody),
+      signal: AbortSignal.timeout(12_000),
     });
     const raw = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
     if (!res.ok) {

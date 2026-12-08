@@ -11,7 +11,7 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { serverEnv } from "@/lib/env";
+import { isAdminRequest, isProductionEnv, serverEnv } from "@/lib/env";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { resolvePublicOrigin } from "@/lib/cobros";
 import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
@@ -34,14 +34,19 @@ function timingSafeMatch(a: string, b: string): boolean {
 
 export async function GET(req: NextRequest) {
   const secret = serverEnv.cronSecret;
-  if (secret) {
+  if (!secret) {
+    if (isProductionEnv()) {
+      return NextResponse.json({ error: "cron_secret_missing" }, { status: 500 });
+    }
+    if (req.headers.get("x-vercel-cron") !== "1") {
+      return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+    }
+  } else {
     const auth = req.headers.get("authorization") ?? "";
     const expected = `Bearer ${secret}`;
     if (!timingSafeMatch(auth, expected)) {
       return NextResponse.json({ error: "unauthorized" }, { status: 401 });
     }
-  } else if (req.headers.get("x-vercel-cron") !== "1") {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
   const res = await ejecutarCicloAutonomo({
@@ -55,11 +60,11 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const rl = checkRateLimit(`cron-manual:${clientIp(req.headers)}`, 6, 300_000);
+  const rl = await checkRateLimit(`cron-manual:${clientIp(req.headers)}`, 6, 300_000, { failClosed: true });
   if (!rl.ok) {
     return NextResponse.json(
       { error: "rate_limited", detail: "Máximo 6 ejecuciones cada 5 minutos." },
-      { status: 429, headers: { "Retry-After": String(Math.ceil(rl.retryAfterMs / 1000)) } },
+      { status: 429, headers: { "Retry-After": String(Math.ceil(rl.retryAfterMs / 1000)) } }
     );
   }
 
@@ -67,17 +72,19 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json(
       { error: "payload_invalido", detail: parsed.error.issues[0]?.message },
-      { status: 422 },
+      { status: 422 }
     );
   }
 
+  const isAdmin = isAdminRequest(req);
+  const dryRun = isAdmin ? parsed.data.dryRun : true;
   const res = await ejecutarCicloAutonomo({
     sb: supabaseAdmin(),
     negocioId: parsed.data.negocioId ?? DEMO_NEGOCIO_ID,
     origin: resolvePublicOrigin(req.nextUrl.origin),
-    dryRun: parsed.data.dryRun,
+    dryRun,
     onlySeguimientoId: parsed.data.seguimientoId,
   });
 
-  return NextResponse.json(res);
+  return NextResponse.json({ ...res, sessionOnly: !isAdmin });
 }

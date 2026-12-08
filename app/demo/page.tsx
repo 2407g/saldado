@@ -4,6 +4,7 @@ import { isTwilioConfigured } from "@/lib/messaging/twilio";
 import { POLITICA_DEFAULT, type PoliticaCobranza } from "@/lib/cobranza/policy";
 import { DEMO_NEGOCIO_ID, getPoliticaNegocio } from "@/lib/cobranza/politica-store";
 import { cargarVistasDemo, type DemoVistasSnapshot } from "@/lib/demo-vistas";
+import { decryptPhone } from "@/lib/phone-crypto";
 import { maskPhone } from "@/lib/privacy";
 import DemoClient, { type ChannelStatus, type Cuenta } from "./DemoClient";
 import type { PlanResumen } from "./_components/types";
@@ -40,18 +41,23 @@ export default async function DemoPage() {
       cargarVistasDemo(sb, DEMO_NEGOCIO_ID),
     ]);
 
-    cuentas = (data ?? []).map((row) => ({
-      id: String(row.id),
-      cliente_nombre: String(row.cliente_nombre ?? ""),
-      cliente_tel: maskPhone((row.cliente_tel as string | null) ?? null),
-      has_phone: Boolean(row.cliente_tel),
-      concepto: String(row.concepto ?? ""),
-      monto_centavos: Number(row.monto_centavos ?? 0),
-      pagado_centavos: row.pagado_centavos !== null ? Number(row.pagado_centavos) : null,
-      estatus: row.estatus as Cuenta["estatus"],
-      origen: (row.origen as string | null) ?? null,
-      vence_el: (row.vence_el as string | null) ?? null,
-    }));
+    cuentas = (data ?? [])
+      .filter((row) => row.origen !== "piloto")
+      .map((row) => {
+        const decTel = decryptPhone((row.cliente_tel as string | null) ?? null);
+        return {
+          id: String(row.id),
+          cliente_nombre: String(row.cliente_nombre ?? ""),
+          cliente_tel: maskPhone(decTel),
+          has_phone: Boolean(decTel),
+          concepto: String(row.concepto ?? ""),
+          monto_centavos: Number(row.monto_centavos ?? 0),
+          pagado_centavos: row.pagado_centavos !== null ? Number(row.pagado_centavos) : null,
+          estatus: row.estatus as Cuenta["estatus"],
+          origen: (row.origen as string | null) ?? null,
+          vence_el: (row.vence_el as string | null) ?? null,
+        };
+      });
 
     const cuentaIds = cuentas.map((c) => c.id);
     if (cuentaIds.length > 0) {

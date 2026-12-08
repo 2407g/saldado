@@ -5,8 +5,12 @@
  * compatible) y los conectores multi-tenant `hubspot`, `salesforce`, `alegra` y
  * `bind`, pasando todo por el normalizador común (`upsertCuentas`).
  */
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { isAdminRequest } from "@/lib/env";
+import { assertSafeExternalUrl } from "@/lib/net/ssrf";
+import { maskPhone } from "@/lib/privacy";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { logAction } from "@/lib/audit";
@@ -35,7 +39,7 @@ const ADAPTADORES: Record<"hubspot" | "salesforce" | "alegra" | "bind", Adaptado
 };
 
 export async function POST(req: NextRequest) {
-  const rl = checkRateLimit(`cartera-sync:${clientIp(req.headers)}`, 12, 60_000);
+  const rl = await checkRateLimit(`cartera-sync:${clientIp(req.headers)}`, 12, 60_000);
   if (!rl.ok) {
     return NextResponse.json(
       { error: "rate_limited" },
@@ -60,6 +64,28 @@ export async function POST(req: NextRequest) {
     try {
       const adaptador = ADAPTADORES[provider];
       const cuentasNormalizadas = await adaptador.importar(sb, negocioId, ephemeralCredentials);
+      if (!isAdminRequest(req)) {
+        const ephemeralCuentas = cuentasNormalizadas.map((r) => ({
+          id: crypto.randomUUID(),
+          cliente_nombre: r.clienteNombre,
+          cliente_tel: maskPhone(r.telefono ?? null),
+          has_phone: Boolean(r.telefono),
+          concepto: r.concepto,
+          monto_centavos: r.montoCentavos,
+          pagado_centavos: 0,
+          estatus: "vencida" as const,
+          origen: r.origen,
+          vence_el: r.venceEl,
+        }));
+        return NextResponse.json({
+          ok: true,
+          sessionOnly: true,
+          provider,
+          importedCount: ephemeralCuentas.length,
+          skippedCount: 0,
+          cuentas: ephemeralCuentas,
+        });
+      }
       const result = await upsertCuentas(sb, negocioId, cuentasNormalizadas);
 
       await logAction(sb, {
@@ -71,6 +97,7 @@ export async function POST(req: NextRequest) {
 
       return NextResponse.json({
         ok: true,
+        sessionOnly: false,
         provider,
         importedCount: result.importedCount,
         skippedCount: result.skippedCount,
@@ -91,7 +118,13 @@ export async function POST(req: NextRequest) {
   try {
     if (sheetUrl) {
       const normalized = normalizeGoogleSheetUrl(sheetUrl);
-      const res = await fetch(normalized, { headers: { Accept: "text/csv,text/plain" } });
+      const safeUrl = assertSafeExternalUrl(normalized, {
+        allowedHosts: ["docs.google.com", "googleusercontent.com", "drive.google.com"],
+      });
+      const res = await fetch(safeUrl.toString(), {
+        headers: { Accept: "text/csv,text/plain" },
+        signal: AbortSignal.timeout(10_000),
+      });
       if (!res.ok) {
         return NextResponse.json(
           { error: "sheet_inaccebible", detail: `El sheet respondió ${res.status}` },
@@ -149,6 +182,29 @@ export async function POST(req: NextRequest) {
       origen: "sheet",
     }));
 
+    if (!isAdminRequest(req)) {
+      const ephemeralCuentas = cuentasNorm.map((r) => ({
+        id: crypto.randomUUID(),
+        cliente_nombre: r.clienteNombre,
+        cliente_tel: maskPhone(r.telefono ?? null),
+        has_phone: Boolean(r.telefono),
+        concepto: r.concepto,
+        monto_centavos: r.montoCentavos,
+        pagado_centavos: 0,
+        estatus: "vencida" as const,
+        origen: "sheet",
+        vence_el: r.venceEl,
+      }));
+      return NextResponse.json({
+        ok: true,
+        sessionOnly: true,
+        provider: "sheet",
+        importedCount: ephemeralCuentas.length,
+        skippedCount: 0,
+        cuentas: ephemeralCuentas,
+      });
+    }
+
     const result = await upsertCuentas(sb, negocioId, cuentasNorm);
     await logAction(sb, {
       negocioId,
@@ -159,6 +215,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
+      sessionOnly: false,
       provider: "sheet",
       importedCount: result.importedCount,
       skippedCount: result.skippedCount,
