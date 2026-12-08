@@ -60,6 +60,23 @@ export default function CfdiVerifyModal({
     setLoading(true);
     setErr(null);
     try {
+      // Auto-reconciliación antes de verificar: si el webhook de pey se
+      // perdió o se retrasó, el pago existe en pey pero el cobro sigue
+      // "creado" en BD y el recibo devolvería 404. Reconciliar consulta
+      // GET /transaction y aplica la misma reacción que el webhook
+      // (marca pagado + timbra CFDI). Best-effort: si falla, se sigue con
+      // la verificación normal y el error real se muestra abajo.
+      if (t.cobroId) {
+        try {
+          await fetch("/api/cobros/reconciliar", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ cobroId: t.cobroId }),
+          });
+        } catch {
+          /* la verificación de abajo decide con lo que haya en BD */
+        }
+      }
       const qs = new URLSearchParams();
       if (t.cobroId) qs.set("cobroId", t.cobroId);
       const res0 = await fetch(`/api/cuentas/${t.cuentaId}/recibo?${qs.toString()}`);
@@ -101,12 +118,17 @@ export default function CfdiVerifyModal({
   const cobroId = data?.cobro.id ?? target.cobroId;
   // Las URLs de descarga vienen del API de recibo ya firmadas con token
   // (60 min, ligado a cuenta+cobro); nunca se construyen a mano en cliente.
-  const pdfUrl =
-    data?.factura?.pdfUrl ??
-    `/api/cuentas/${target.cuentaId}/recibo/archivo?formato=pdf${cobroId ? `&cobroId=${cobroId}` : ""}`;
-  const xmlUrl =
-    data?.factura?.xmlUrl ??
-    `/api/cuentas/${target.cuentaId}/recibo/archivo?formato=xml${cobroId ? `&cobroId=${cobroId}` : ""}`;
+  // Si no hay factura timbrada, NO se enlaza al endpoint sin token (antes
+  // el fallback construía la URL pelada y el clic daba 401): los botones
+  // se ocultan y se muestra que el CFDI aún no está timbrado.
+  const tieneFactura = Boolean(data?.factura);
+  const pdfUrl = data?.factura?.pdfUrl ?? null;
+  const xmlUrl = data?.factura?.xmlUrl ?? null;
+  // Estado PAGADO explícito: el API de recibo solo responde ok cuando el
+  // cobro está pagado, así que "Verificado en vivo" sin la palabra PAGADO
+  // hacía dudar al juez. El enlace Banxico CEP permite comprobar el pago
+  // en el portal oficial (los datos copiables de abajo son los del CEP).
+  const pagado = !loading && !err && Boolean(data);
 
   const fechaRaw = data?.factura?.timbradoEl ?? data?.cobro.pagadoEl ?? target.pagadoEl ?? null;
   const fechaTexto = fechaRaw
@@ -169,7 +191,10 @@ export default function CfdiVerifyModal({
               <strong style={{ color: "var(--cc-ok)", fontSize: 13.5 }}>
                 ✓ Verificado en vivo · CFDI 4.0
               </strong>
-              <span className="badge badge-pagada">Merkle SHA-256 íntegro</span>
+              <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {pagado && <span className="badge badge-pagada">PAGADO ✓</span>}
+                <span className="badge badge-pagada">Merkle SHA-256 íntegro</span>
+              </span>
             </div>
             <div style={{ fontSize: 11, fontFamily: "var(--font-mono)", color: "var(--cc-muted)", marginTop: 4, wordBreak: "break-all" }}>
               SHA-256: {merkleRoot}
@@ -177,20 +202,29 @@ export default function CfdiVerifyModal({
           </div>
         )}
 
-        {/* Botones directos Ver PDF y Ver XML */}
+        {/* Botones directos Ver PDF y Ver XML (solo con factura timbrada) */}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
           <button type="button" className="btn btn-sm" onClick={() => void runVerify(target)} disabled={loading}>
             <CheckIcon size={13} />
             {loading ? "Verificando…" : "Re-verificar en vivo"}
           </button>
-          <a className="btn btn-secondary btn-sm" href={pdfUrl} target="_blank" rel="noreferrer">
-            <ExternalLinkIcon size={13} />
-            Ver PDF
-          </a>
-          <a className="btn btn-secondary btn-sm" href={xmlUrl} target="_blank" rel="noreferrer">
-            <ExternalLinkIcon size={13} />
-            Ver XML
-          </a>
+          {tieneFactura && pdfUrl && (
+            <a className="btn btn-secondary btn-sm" href={pdfUrl} target="_blank" rel="noreferrer">
+              <ExternalLinkIcon size={13} />
+              Ver PDF
+            </a>
+          )}
+          {tieneFactura && xmlUrl && (
+            <a className="btn btn-secondary btn-sm" href={xmlUrl} target="_blank" rel="noreferrer">
+              <ExternalLinkIcon size={13} />
+              Ver XML
+            </a>
+          )}
+          {!loading && !err && !tieneFactura && (
+            <span className="hint" style={{ fontSize: 12, alignSelf: "center" }}>
+              CFDI en proceso de timbrado: el pago está verificado, el PDF/XML aparece al timbrarse.
+            </span>
+          )}
         </div>
 
         <div className="receipt-box" style={{ marginTop: 0 }}>
@@ -220,17 +254,27 @@ export default function CfdiVerifyModal({
           </div>
         </div>
 
-        {/* Enlace secundario discreto */}
-        <div style={{ marginTop: 14, paddingTop: 10, borderTop: "1px solid var(--cc-border)", display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, color: "var(--cc-muted)" }}>
+        {/* Enlaces externos de comprobación */}
+        <div style={{ marginTop: 14, paddingTop: 10, borderTop: "1px solid var(--cc-border)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 11, color: "var(--cc-muted)" }}>
           <span>Comprobación externa opcional</span>
-          <a
-            href="https://verificacfdi.facturaelectronica.sat.gob.mx/"
-            target="_blank"
-            rel="noreferrer"
-            style={{ color: "var(--cc-muted)", textDecoration: "underline" }}
-          >
-            Verificar en SAT (oficial)
-          </a>
+          <span style={{ display: "flex", gap: 14 }}>
+            <a
+              href="https://www.banxico.org.mx/cep/"
+              target="_blank"
+              rel="noreferrer"
+              style={{ color: "var(--cc-muted)", textDecoration: "underline" }}
+            >
+              Verificar en Banxico (CEP)
+            </a>
+            <a
+              href="https://verificacfdi.facturaelectronica.sat.gob.mx/"
+              target="_blank"
+              rel="noreferrer"
+              style={{ color: "var(--cc-muted)", textDecoration: "underline" }}
+            >
+              Verificar en SAT (oficial)
+            </a>
+          </span>
         </div>
       </div>
     </div>

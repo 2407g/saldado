@@ -18,24 +18,25 @@ REGLAS ESTRICTAS DE TRANSCRIPCIÓN (0 ALUCINACIONES):
    - \`iva\`: Monto numérico exacto de IVA/impuesto (0 si no desglosa IVA).
    - \`descuento\`: Monto positivo de descuento total (0 si no hay descuento).
    - \`total\`: El \`TOTAL\` FINAL a pagar impreso en el ticket/factura. NO uses "EFECTIVO", "RECIBIDO", "CAMBIO", "PROPINA", "SUBTOTAL" ni puntos de lealtad.
+   - \`total_linea_texto\`: ANTES de poner \`total\`, transcribe literalmente, dígito por dígito, el texto de la línea del TOTAL tal como está impreso (p. ej. "$4,398.65"). El campo \`total\` debe ser IDÉNTICO a esa transcripción: nunca lo calcules como subtotal + IVA, nunca lo "corrijas" para que cuadre con el desglose. Si la línea del TOTAL no es legible, pon "" y baja \`confianza_monto\` a 50 o menos.
 7. \`celular\`: Devuelve "" vacío salvo que aparezca explícitamente un número **celular** (etiquetado como \`Cel\`, \`Celular\`, \`Móvil\`, \`WhatsApp\`) completo de 10 dígitos sin enmascarar. Si solo aparece un \`Tel:\` / \`Ph:\` comercial de sucursal o viene enmascarado (\`****\`), pon "".
 8. \`confianza_general\`, \`confianza_monto\`, \`confianza_referencia\`: Enteros de 0 a 100 según nitidez real. SÉ ESTRICTO: si un logotipo, marca de agua, doblez, sombra o desenfoque toca o cruza algún dígito/letra de \`numero_ticket\`, pon \`confianza_referencia\` ESTRICTAMENTE MENOR A 95 (ej. 70-89).
 9. Si la imagen está en blanco, borrosa o NO es un ticket/factura/recibo, pon \`es_ticket_valido: false\`, importes en 0 y confianzas en 0.`;
 
-export function buildPass2Prompt(pass1Summary: {
-  subtotal: number;
-  iva: number;
-  descuento: number;
-  total: number;
-  numero_ticket: string;
-}): string {
-  return `SEGUNDA LECTURA QUIRÚRGICA DE VERIFICACIÓN.
-La primera pasada reportó subtotal=${pass1Summary.subtotal}, iva=${pass1Summary.iva}, descuento=${pass1Summary.descuento}, total=${pass1Summary.total}, numero_ticket="${pass1Summary.numero_ticket}".
-
+/**
+ * Segunda lectura CIEGA de verificación: NO recibe los valores de la primera
+ * pasada. La versión anterior le pasaba subtotal/IVA/total/folio y el modelo
+ * simplemente los confirmaba (anclaje): en el ticket CLIKSTORE ambas pasadas
+ * leyeron $4,418.05 y 0040CCA1872 y se "verificaron" entre sí. Una segunda
+ * pasada solo sirve si es independiente; la comparación la hace el código
+ * (`lib/ocr/disputa.ts`), no el modelo.
+ */
+export function buildPass2Prompt(): string {
+  return `SEGUNDA LECTURA INDEPENDIENTE DE VERIFICACIÓN (no sabes qué leyó la primera pasada).
 Tu ÚNICA misión es verificar la imagen con lupa y llamar a \`verificar_total_y_folio\`:
-1. Re-lee dígito por dígito la línea del **TOTAL FINAL A PAGAR** (diferenciándolo de EFECTIVO, TARJETA, CAMBIO o PUNTOS). El TOTAL impreso manda: NUNCA calcules total = subtotal + IVA; si la suma del desglose no cuadra con el TOTAL impreso, reporta el TOTAL impreso tal cual y baja tu confianza. Re-lee también la línea de \`SUBTOTAL\` / \`BASE\`, la línea de \`IVA\` / \`IMPUESTO\` (sumando si hay más de un impuesto explícito) y la línea de \`DESCUENTO\` (si existe), solo como desglose informativo. NO promedies ni ajustes dígitos para que "cuadre": reporta exactamente lo que está impreso.
+1. Transcribe PRIMERO, dígito por dígito, la línea del **TOTAL FINAL A PAGAR** en \`total_linea_texto\` (diferenciándolo de EFECTIVO, TARJETA, CAMBIO o PUNTOS) y pon en \`total\` exactamente ese mismo número. El TOTAL impreso manda: NUNCA calcules total = subtotal + IVA; si la suma del desglose no cuadra con el TOTAL impreso, reporta el TOTAL impreso tal cual y baja tu confianza. Re-lee también la línea de \`SUBTOTAL\` / \`BASE\`, la línea de \`IVA\` / \`IMPUESTO\` (sumando si hay más de un impuesto explícito) y la línea de \`DESCUENTO\` (si existe), solo como desglose informativo. NO promedies ni ajustes dígitos para que "cuadre": reporta exactamente lo que está impreso.
 2. Re-lee carácter por carácter el **NÚMERO DE TICKET / FOLIO / ORDEN**, prestando atención extrema a caracteres semi-tapados por logos/marcas de agua y a \`0\` vs \`O\`, \`1\` vs \`I\`, \`8\` vs \`B\`, \`6\` vs \`G\`, \`2\` vs \`Z\`. Ignora prefijos de etiqueta como "Ticket:", "Folio:", "Orden #", "No.".
-3. Asigna \`confianza_monto\` (0-100) y \`confianza_referencia\` (0-100) según tu certeza visual real carácter por carácter (si algún carácter está tocado por un logo o doblez, baja \`confianza_referencia\` por debajo de 95). Si el TOTAL que lees difiere del reportado en la primera pasada, pon \`confianza_monto\` en 50 o menos.`;
+3. Asigna \`confianza_monto\` (0-100) y \`confianza_referencia\` (0-100) según tu certeza visual real carácter por carácter (si algún carácter está tocado por un logo o doblez, baja \`confianza_referencia\` por debajo de 95). Si no estás seguro del TOTAL o del folio, pon la confianza en 50 o menos: es mejor pedir revisión manual que inventar un dato.`;
 }
 
 export const PASS1_SCHEMA = {
@@ -52,6 +53,7 @@ export const PASS1_SCHEMA = {
     iva: { type: "number" },
     descuento: { type: "number" },
     total: { type: "number" },
+    total_linea_texto: { type: "string" },
     celular: { type: "string" },
     confianza_general: { type: "integer", minimum: 0, maximum: 100 },
     confianza_monto: { type: "integer", minimum: 0, maximum: 100 },
@@ -84,6 +86,7 @@ export const PASS2_SCHEMA = {
     iva: { type: "number" },
     descuento: { type: "number" },
     total: { type: "number" },
+    total_linea_texto: { type: "string" },
     numero_ticket: { type: "string" },
     confianza_monto: { type: "integer", minimum: 0, maximum: 100 },
     confianza_referencia: { type: "integer", minimum: 0, maximum: 100 },

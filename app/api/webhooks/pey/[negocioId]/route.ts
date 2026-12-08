@@ -107,8 +107,25 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ neg
 
   // 6. Reacción autónoma. Soporta PAGOS PARCIALES: acumula abonos y solo marca
   //    'pagada' cuando cubren el total; si no, la cuenta sigue activa con su saldo.
+  //    La reclamación es atómica (solo si aún no está pagado): si el mismo pago
+  //    llega dos veces por rutas distintas (webhook + reconciliación), la
+  //    segunda no vuelve a timbrar CFDI ni a re-acumular el abono.
   const nowIso = new Date().toISOString();
-  await sb.from("cobros").update({ estatus: "pagado", pey_transaction_id: payload.transactionId, pagado_el: nowIso }).eq("id", cobro.id);
+  const { data: claimed } = await sb
+    .from("cobros")
+    .update({ estatus: "pagado", pey_transaction_id: payload.transactionId, pagado_el: nowIso })
+    .eq("id", cobro.id)
+    .neq("estatus", "pagado")
+    .select("id")
+    .maybeSingle();
+  if (!claimed) {
+    await logAction(sb, {
+      negocioId,
+      accion: "webhook.duplicado",
+      detalle: `tx=${payload.transactionId} cobro ya pagado`,
+    });
+    return NextResponse.json({ ok: true, idempotent: true });
+  }
 
   const { data: cuentaRow } = await sb
     .from("cuentas_por_cobrar")
@@ -154,34 +171,42 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ neg
   });
 
   // CFDI (default Público en General). Best-effort: no revierte el pago.
+  // Solo si este cobro aún no tiene factura: sin este guard, una entrega
+  // duplicada del webhook con otro transactionId timbraba el CFDI dos veces.
   if (negocio.facturapiKey) {
-    try {
-      const ext = payload.metadata?.externalMetadata;
-      const receptor =
-        ext?.cfdi_rfc && ext?.cfdi_nombre && ext?.cfdi_regimen && ext?.cfdi_cp
-          ? {
-              tax_id: ext.cfdi_rfc,
-              legal_name: ext.cfdi_nombre,
-              tax_system: ext.cfdi_regimen,
-              zip: ext.cfdi_cp,
-            }
-          : undefined;
-      const factura = await timbrarCfdi({
-        facturapiKey: negocio.facturapiKey,
-        concepto: `Pago cuenta ${String(cobro.cuenta_id).slice(0, 8)}`,
-        montoMxn: Number(cobro.monto_centavos) / 100,
-        receptor,
-      });
-      await sb.from("facturas").insert({
-        cobro_id: cobro.id,
-        uuid_cfdi: factura.uuid,
-        pdf_url: factura.pdfUrl,
-        xml_url: factura.xmlUrl,
-        receptor_rfc: factura.receptorRfc,
-      });
+    const { count: facturasExistentes } = await sb
+      .from("facturas")
+      .select("id", { count: "exact", head: true })
+      .eq("cobro_id", cobro.id);
+    if (!facturasExistentes) {
+      try {
+        const ext = payload.metadata?.externalMetadata;
+        const receptor =
+          ext?.cfdi_rfc && ext?.cfdi_nombre && ext?.cfdi_regimen && ext?.cfdi_cp
+            ? {
+                tax_id: ext.cfdi_rfc,
+                legal_name: ext.cfdi_nombre,
+                tax_system: ext.cfdi_regimen,
+                zip: ext.cfdi_cp,
+              }
+            : undefined;
+        const factura = await timbrarCfdi({
+          facturapiKey: negocio.facturapiKey,
+          concepto: `Pago cuenta ${String(cobro.cuenta_id).slice(0, 8)}`,
+          montoMxn: Number(cobro.monto_centavos) / 100,
+          receptor,
+        });
+        await sb.from("facturas").insert({
+          cobro_id: cobro.id,
+          uuid_cfdi: factura.uuid,
+          pdf_url: factura.pdfUrl,
+          xml_url: factura.xmlUrl,
+          receptor_rfc: factura.receptorRfc,
+        });
       await logAction(sb, { negocioId, accion: "cfdi.timbrado", detalle: `uuid=${factura.uuid}` });
-    } catch (err) {
-      await logAction(sb, { negocioId, accion: "cfdi.error", detalle: err instanceof Error ? err.message : "error" });
+      } catch (err) {
+        await logAction(sb, { negocioId, accion: "cfdi.error", detalle: err instanceof Error ? err.message : "error" });
+      }
     }
   }
 

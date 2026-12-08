@@ -122,6 +122,42 @@ export async function emitirCobroCodi(input: EmitirCobroInput): Promise<EmitirCo
     metadata.cfdi_cp = input.receptor.zip.trim();
   }
 
+  // Segunda comprobación justo antes de llamar a pey: dos POST paralelos
+  // (doble clic) pueden pasar la primera consulta a la vez y crear dos
+  // cargos reales. Si entretanto apareció un cobro vigente, se reutiliza.
+  const { data: pendienteTardio } = await input.sb
+    .from("cobros")
+    .select("id, pey_charge_id, num_ref, qr_payload, payment_url, creado_el")
+    .eq("cuenta_id", input.cuentaId)
+    .eq("negocio_id", input.negocio.id)
+    .eq("metodo", input.metodo)
+    .eq("monto_centavos", input.montoCentavos)
+    .eq("estatus", "creado")
+    .gte("creado_el", vigenteDesde)
+    .order("creado_el", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (pendienteTardio) {
+    await logAction(input.sb, {
+      negocioId: input.negocio.id,
+      accion: "cobro.reutilizado",
+      detalle: `charge=${String(pendienteTardio.pey_charge_id)} ref=${String(pendienteTardio.num_ref)}`,
+      meta: { metodo: input.metodo, montoMxn, cobroId: String(pendienteTardio.id), carrera: true },
+    });
+    return {
+      cobroId: String(pendienteTardio.id),
+      chargeId: String(pendienteTardio.pey_charge_id),
+      metodo: input.metodo,
+      numRef: String(pendienteTardio.num_ref),
+      montoCentavos: input.montoCentavos,
+      qrPayload: (pendienteTardio.qr_payload as string | null) ?? null,
+      codiId: String(pendienteTardio.pey_charge_id),
+      paymentUrl: String(pendienteTardio.payment_url ?? ""),
+      smsEnviado: false,
+    };
+  }
+
   const charge =
     input.metodo === "pn"
       ? await createPushCharge(
@@ -160,6 +196,35 @@ export async function emitirCobroCodi(input: EmitirCobroInput): Promise<EmitirCo
     payment_url: paymentUrl,
   });
   if (insertErr) {
+    // 23505 = el índice único parcial `idx_cobros_un_creado_vigente`
+    // (migración 007) detectó un cobro creado concurrente: reutilizarlo
+    // en vez de fallar; el cargo de pey ya existe y es el vigente.
+    if (String((insertErr as { code?: string }).code ?? "") === "23505") {
+      const { data: concurrente } = await input.sb
+        .from("cobros")
+        .select("id, pey_charge_id, num_ref, qr_payload, payment_url")
+        .eq("cuenta_id", input.cuentaId)
+        .eq("negocio_id", input.negocio.id)
+        .eq("metodo", input.metodo)
+        .eq("monto_centavos", input.montoCentavos)
+        .eq("estatus", "creado")
+        .order("creado_el", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (concurrente) {
+        return {
+          cobroId: String(concurrente.id),
+          chargeId: String(concurrente.pey_charge_id),
+          metodo: input.metodo,
+          numRef: String(concurrente.num_ref),
+          montoCentavos: input.montoCentavos,
+          qrPayload: (concurrente.qr_payload as string | null) ?? null,
+          codiId: String(concurrente.pey_charge_id),
+          paymentUrl: String(concurrente.payment_url ?? ""),
+          smsEnviado: false,
+        };
+      }
+    }
     throw new Error(`insert_cobro: ${insertErr.message}`);
   }
 

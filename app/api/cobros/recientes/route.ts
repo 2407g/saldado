@@ -6,6 +6,7 @@
  */
 import { NextResponse } from "next/server";
 import { computeReceiptMerkle } from "@/lib/audit/merkle";
+import { issueArchivoToken } from "@/lib/consent-token";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 
 export const dynamic = "force-dynamic";
@@ -117,8 +118,8 @@ export async function GET() {
         tieneCfdi: Boolean(fac),
         uuidCfdi: fac?.uuidCfdi ?? null,
         receptorRfc: fac?.receptorRfc ?? null,
-        pdfUrl: fac ? `/api/cuentas/${cuentaId}/recibo/archivo?formato=pdf&cobroId=${cobroId}` : null,
-        xmlUrl: fac ? `/api/cuentas/${cuentaId}/recibo/archivo?formato=xml&cobroId=${cobroId}` : null,
+        pdfUrl: fac ? `/api/cuentas/${cuentaId}/recibo/archivo?formato=pdf&cobroId=${cobroId}&token=${issueArchivoToken(cuentaId, cobroId)}` : null,
+        xmlUrl: fac ? `/api/cuentas/${cuentaId}/recibo/archivo?formato=xml&cobroId=${cobroId}&token=${issueArchivoToken(cuentaId, cobroId)}` : null,
         reciboUrl: `/api/cuentas/${cuentaId}/recibo?cobroId=${cobroId}`,
         merkleRoot: merkle.root,
         banxicoCepUrl: "https://www.banxico.org.mx/cep/",

@@ -151,6 +151,9 @@ export interface CobroActivo {
   codiId: string | null;
   paymentUrl: string | null;
   smsEnviado?: boolean;
+  /** Cuenta a la que pertenece: permite reutilizar el QR activo en cliente
+   * sin volver a llamar a /api/cobros al pulsar "QR CoDi" otra vez. */
+  cuentaId?: string;
 }
 
 export const mxn = (centavos: number) =>

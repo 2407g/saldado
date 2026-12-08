@@ -31,6 +31,29 @@ export function sanitizeTwilioError(raw?: string | null): string {
   return "envio_fallido";
 }
 
+/**
+ * Mensaje humano para un código de fallo de envío (nunca el mensaje crudo
+ * del proveedor). El fallo debe verse como error, no como éxito: antes un
+ * envío fallido se mostraba en verde ("Cobro generado…") porque la ruta
+ * respondía 200 con `okEnvio: false` y el cliente lo trataba como ok.
+ */
+export function mensajeErrorEnvioHumano(codigo?: string | null): string {
+  switch ((codigo ?? "").trim()) {
+    case "limite_diario_twilio":
+      return "No se envió el mensaje: se alcanzó el límite diario de Twilio (5 mensajes). El cobro CoDi sí quedó generado; reintenta mañana o usa el enlace de pago.";
+    case "destinatario_invalido":
+      return "No se envió el mensaje: el número de destino no es válido o no está verificado. Revisa el celular e inténtalo de nuevo.";
+    case "destinatario_no_alcanzable":
+      return "No se envió el mensaje: el número de destino no es alcanzable por WhatsApp/SMS en este momento.";
+    case "telefono_invalido":
+      return "No se envió el mensaje: falta un celular mexicano válido de 10 dígitos.";
+    case "rate_limited":
+      return "Demasiados recordatorios seguidos: espera unos minutos antes de reintentar.";
+    default:
+      return "No se pudo enviar el mensaje por WhatsApp/SMS. El cobro CoDi sí quedó generado; usa el enlace de pago.";
+  }
+}
+
 export interface SendSmsResult {
   ok: boolean;
   sid?: string;

@@ -63,6 +63,7 @@ export default function DemoClient({
     setCuentas: s.setCuentas,
     setPlanesByCuenta: s.setPlanesByCuenta,
     setMontoElegidoCentavos: s.setMontoElegidoCentavos,
+    cobroActivo: s.cobroActivo,
     setCobroActivo: s.setCobroActivo,
     setLoadingCobro: s.setLoadingCobro,
     setCobroError: s.setCobroError,

@@ -4,6 +4,7 @@
  */
 import { serverEnv } from "@/lib/env";
 import { PASS1_PROMPT, PASS1_SCHEMA, PASS2_SCHEMA, buildPass2Prompt } from "./ticket-prompts";
+import { resolverDisputaOcr } from "./disputa";
 import {
   callClaudeTool,
   clampPct,
@@ -42,6 +43,10 @@ export interface TicketOcrDatos {
   alerta_matematica: boolean;
   alerta_referencia: boolean;
   segunda_pasada: boolean;
+  /** Las pasadas difieren (o el total no cuadra con su transcripción literal):
+   *  el dato queda marcado para revisión manual obligatoria en la UI. */
+  total_en_disputa: boolean;
+  referencia_en_disputa: boolean;
 }
 
 export interface TicketOcrFields {
@@ -71,6 +76,7 @@ interface Pass1ToolInput {
   iva?: number;
   descuento?: number;
   total?: number;
+  total_linea_texto?: string;
   celular?: string;
   confianza_general?: number;
   confianza_monto?: number;
@@ -83,6 +89,7 @@ interface Pass2ToolInput {
   iva?: number;
   descuento?: number;
   total?: number;
+  total_linea_texto?: string;
   numero_ticket?: string;
   confianza_monto?: number;
   confianza_referencia?: number;
@@ -251,81 +258,76 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
     subtotal = total;
   }
 
-  const calc1 = Number((subtotal + iva - descuento).toFixed(2));
-  const mathMismatch1 = desglosaImpuestos ? Math.abs(calc1 - total) > 0.01 : false;
-  const needsPass2 = mathMismatch1 || confianzaReferencia < 95 || !numeroTicket;
+  // Segunda pasada SIEMPRE (antes solo corría si el desglose no cuadraba o
+  // la confianza era baja — y en el caso CLIKSTORE no corría con fuerza:
+  // el desglose mal leído sumaba exactamente el total malo). La pasada 2 es
+  // CIEGA (no recibe los valores de la 1) y la comparación la hace el
+  // código en `resolverDisputaOcr`, nunca el modelo confirmándose a sí mismo.
   let segundaPasada = false;
+  let totalEnDisputa = false;
+  let referenciaEnDisputa = false;
+  const pass2 = await callClaudeTool<Pass2ToolInput>({
+    apiKey,
+    model: modelUsed,
+    mediaType,
+    base64Data,
+    prompt: buildPass2Prompt(),
+    toolName: "verificar_total_y_folio",
+    toolDescription: "Re-lee TOTAL impreso, subtotal/IVA/descuento y número de ticket carácter por carácter.",
+    inputSchema: PASS2_SCHEMA,
+    maxTokens: 350,
+  });
 
-  if (needsPass2) {
-    const pass2 = await callClaudeTool<Pass2ToolInput>({
-      apiKey,
-      model: modelUsed,
-      mediaType,
-      base64Data,
-      prompt: buildPass2Prompt({ subtotal, iva, descuento, total, numero_ticket: numeroTicket }),
-      toolName: "verificar_total_y_folio",
-      toolDescription: "Re-lee TOTAL impreso, subtotal/IVA/descuento y número de ticket carácter por carácter.",
-      inputSchema: PASS2_SCHEMA,
-      maxTokens: 350,
-    });
-
-    if (pass2.ok) {
-      segundaPasada = true;
-      const p2 = pass2.input;
+  if (pass2.ok) {
+    segundaPasada = true;
+    const p2 = pass2.input;
+    const resuelta = resolverDisputaOcr(
+      {
+        total,
+        totalLineaTexto: typeof p1.total_linea_texto === "string" ? p1.total_linea_texto : "",
+        numeroTicket,
+        confianzaMonto,
+        confianzaReferencia,
+      },
+      {
+        total: roundMoney(p2.total),
+        totalLineaTexto: typeof p2.total_linea_texto === "string" ? p2.total_linea_texto : "",
+        numeroTicket: sanitizeAlphanumericRef(p2.numero_ticket),
+        confianzaMonto: clampPct(p2.confianza_monto, confianzaMonto),
+        confianzaReferencia: clampPct(p2.confianza_referencia, confianzaReferencia),
+      },
+    );
+    total = resuelta.total;
+    numeroTicket = resuelta.numeroTicket;
+    confianzaMonto = resuelta.confianzaMonto;
+    confianzaReferencia = resuelta.confianzaReferencia;
+    totalEnDisputa = resuelta.totalEnDisputa;
+    referenciaEnDisputa = resuelta.referenciaEnDisputa;
+    // El desglose de la segunda pasada solo se adopta si no hay disputa
+    // de total: si el total está en disputa, el desglose no es fiable y
+    // se conserva el de la primera pasada como referencia informativa.
+    if (!totalEnDisputa) {
       const sub2 = roundMoney(p2.subtotal);
       const iva2 = roundMoney(p2.iva);
       const desc2 = roundMoney(p2.descuento);
-      const tot2 = roundMoney(p2.total);
-      const desglosa2 = Boolean(p2.desglosa_impuestos);
-      const confM2 = clampPct(p2.confianza_monto, confianzaMonto);
-      const confR2 = clampPct(p2.confianza_referencia, confianzaReferencia);
-      const ref2 = sanitizeAlphanumericRef(p2.numero_ticket);
-
-      // El TOTAL impreso manda: nunca se deriva de subtotal+IVA. La suma
-      // subtotal+IVA solo sirve como ALARMA, nunca como validación: en el
-      // ticket CLIKSTORE ambas pasadas leyeron mal subtotal ($3,751.34) e
-      // IVA ($666.71) y su suma daba exactamente el total malo ($4,418.05),
-      // así que la "validación matemática" pasaba con el total incorrecto.
-      // Si las dos pasadas difieren en el total, el monto queda en disputa:
-      // se conserva el de mayor confianza y se capa la confianza a ≤50.
-      if (tot2 > 0) {
-        if (Math.abs(tot2 - total) > 0.01) {
-          if (confM2 > confianzaMonto) {
-            total = tot2;
-            confianzaMonto = confM2;
-          }
-          confianzaMonto = Math.min(confianzaMonto, 50);
-        } else if (confM2 > confianzaMonto) {
-          subtotal = desglosa2 || sub2 > 0 ? sub2 : tot2;
-          iva = iva2;
-          descuento = desc2;
-          total = tot2;
-          desglosaImpuestos = desglosa2;
-          confianzaMonto = confM2;
-        }
-      }
-
-      if (ref2 && ref2 !== numeroTicket) {
-        // Folio en disputa entre pasadas: se conserva el de mayor confianza
-        // y se capa la confianza de referencia a ≤50 para obligar revisión.
-        if (confR2 > confianzaReferencia) numeroTicket = ref2;
-        confianzaReferencia = Math.min(Math.max(confR2, confianzaReferencia), 50);
-      } else if (ref2 && confR2 >= confianzaReferencia) {
-        numeroTicket = ref2;
-        confianzaReferencia = confR2;
-      } else if (!ref2 && !numeroTicket) {
-        confianzaReferencia = confR2;
+      if (sub2 > 0 || iva2 > 0 || desc2 > 0) {
+        subtotal = sub2;
+        iva = iva2;
+        descuento = desc2;
+        desglosaImpuestos = Boolean(p2.desglosa_impuestos);
       }
     }
   }
 
   const calculado = Number((subtotal + iva - descuento).toFixed(2));
   const alertaMatematica = desglosaImpuestos ? Math.abs(calculado - total) > 0.01 : false;
-  const alertaReferencia = confianzaReferencia < 95 || !numeroTicket;
+  const alertaReferencia = confianzaReferencia < 95 || !numeroTicket || referenciaEnDisputa;
   // Si el desglose no cuadra con el TOTAL impreso, el monto no es fiable:
   // confianza del monto capada a ≤50 (el TOTAL impreso se conserva, nunca
   // se recalcula desde el desglose).
   if (alertaMatematica) confianzaMonto = Math.min(confianzaMonto, 50);
+  if (totalEnDisputa) confianzaMonto = Math.min(confianzaMonto, 50);
+  if (referenciaEnDisputa) confianzaReferencia = Math.min(confianzaReferencia, 50);
   // La confianza general nunca puede ser mayor que la del campo con menos
   // confianza: un 92% general con el total mal leído está prohibido.
   const confianzaGeneralFinal = Math.min(confianzaGeneral, confianzaMonto, confianzaReferencia);
@@ -352,6 +354,8 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
       alerta_matematica: alertaMatematica,
       alerta_referencia: alertaReferencia,
       segunda_pasada: segundaPasada,
+      total_en_disputa: totalEnDisputa,
+      referencia_en_disputa: referenciaEnDisputa,
     },
     campos: {
       nombre: negocio || null,

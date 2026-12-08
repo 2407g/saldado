@@ -9,7 +9,7 @@ import type { PoliticaCobranza } from "@/lib/cobranza/policy";
 import type { VerifyModalTarget } from "../_components/CfdiVerifyModal";
 import type { NavId } from "../_components/CommandSidebar";
 import type { TopView } from "../_components/CommandTopbar";
-import { computeDemoKpis, isHistoricalSeedRow, parseMxPhonePreview, recuperadoFromCobrosPagados } from "../_components/demo-kpis";
+import { computeDemoKpis, isHistoricalSeedRow, parseMxPhonePreview } from "../_components/demo-kpis";
 import type {
   AuditLogItem,
   ChatItem,
@@ -209,18 +209,23 @@ export function useDemoState(params: {
   }, [saldoCuentaActiva, montoElegidoCentavos, activeProntoPagoPct, cuotaActivaCentavos]);
 
   // Recuperado: UNA sola fuente — los cobros CoDi pagados (misma tabla que
-  // alimenta la vista CoDi). Si aún no cargaron las vistas, se usa el cálculo
-  // por cuentas como respaldo transitorio.
+  // alimenta la vista CoDi). El snapshot lo calcula el servidor en
+  // `cargarVistasDemo` sobre la lista SIN filtrar (el filtro de pendientes
+  // por cuenta de la vista no debe cambiar el total). Si el snapshot aún no
+  // llegó (vistas vacías), se usa el cálculo por cuentas como respaldo
+  // transitorio y NUNCA se mezcla con el snapshot.
+  const [recuperadoSnapshot, setRecuperadoSnapshot] = useState<number | null>(
+    () => params.initialVistas.recuperadoCobrosCentavos,
+  );
   const kpis = useMemo(() => {
     const base = computeDemoKpis(cuentas, descuentoPctByCuenta);
-    const recuperadoVivo = recuperadoFromCobrosPagados(cobrosVista);
-    if (cobrosVista.length === 0) return base;
+    if (recuperadoSnapshot === null) return base;
     return {
       ...base,
-      recuperadoCentavos: recuperadoVivo,
-      ahorroCodiCentavos: Math.round(recuperadoVivo * TARJETA_FEE_RATE),
+      recuperadoCentavos: recuperadoSnapshot,
+      ahorroCodiCentavos: Math.round(recuperadoSnapshot * TARJETA_FEE_RATE),
     };
-  }, [cuentas, descuentoPctByCuenta, cobrosVista]);
+  }, [cuentas, descuentoPctByCuenta, recuperadoSnapshot]);
 
   const recargarVistas = useCallback(async () => {
     setVistasLoading(true);
@@ -231,6 +236,9 @@ export function useDemoState(params: {
         if (data.logs) setLogs(data.logs);
         if (data.cobros) setCobrosVista(data.cobros);
         if (data.facturas) setFacturasVista(data.facturas);
+        if (typeof data.recuperadoCobrosCentavos === "number") {
+          setRecuperadoSnapshot(data.recuperadoCobrosCentavos);
+        }
       }
     } finally {
       setVistasLoading(false);
@@ -286,6 +294,7 @@ export function useDemoState(params: {
         codiId?: string | null;
         paymentUrl?: string | null;
         smsEnviado?: boolean;
+        cuentaId?: string;
       },
       fallbackMontoCentavos: number,
     ) => {
@@ -300,6 +309,7 @@ export function useDemoState(params: {
         codiId: data.codiId ?? null,
         paymentUrl: data.paymentUrl ?? null,
         smsEnviado: data.smsEnviado ?? false,
+        cuentaId: data.cuentaId,
       });
     },
     [],

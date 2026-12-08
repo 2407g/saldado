@@ -139,9 +139,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     const envio = await sendProactivo({ to: phone.e164, body: mensaje });
 
+    // El fallo de envío queda registrado como FALLIDO en la bitácora (antes
+    // solo quedaba como "mensaje.proactivo canal=ninguno", indistinguible
+    // en la vista de actividad). El detalle nunca lleva el SID de Twilio:
+    // `sendProactivo` ya devuelve solo códigos genéricos sanitizados.
     await logAction(sb, {
       negocioId: negocio.id,
-      accion: "mensaje.proactivo",
+      accion: envio.ok ? "mensaje.proactivo" : "mensaje.fallido",
       detalle: `canal=${envio.canal} ${envio.ok ? "ok" : envio.error ?? "fallo"}`,
       meta: { cuentaId: id, canal: envio.canal, cobroId: cobro.cobroId, montoMxn },
     });
@@ -150,6 +154,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       ok: true,
       canal: envio.canal,
       okEnvio: envio.ok,
+      errorCodigo: envio.ok ? null : envio.error ?? "envio_fallido",
       aviso: envio.ok ? null : envio.error ?? "No se pudo entregar el mensaje.",
       cobro: {
         id: cobro.cobroId,

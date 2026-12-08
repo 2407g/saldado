@@ -11,6 +11,7 @@ import type { AuditLogItem } from "./types";
 type LogFilter = "cobranza" | "todos" | "voz" | "mensajeria" | "ia" | "codi_cfdi" | "sistema";
 
 export function isFailedMessageLog(item: Pick<AuditLogItem, "accion" | "detalle">): boolean {
+  if (item.accion === "mensaje.fallido") return true;
   if (item.accion !== "mensaje.proactivo") return false;
   return /(canal=ninguno|exceeded|limit|fallo|error)/i.test(item.detalle ?? "");
 }
@@ -21,6 +22,7 @@ const ETIQUETAS: Record<string, { canal: string; cat: Exclude<LogFilter, "todos"
   "vapi.reporte": { canal: "VOZ VAPI", cat: "voz", desc: "Reporte de cierre de llamada Vapi" },
   "twilio.mensaje": { canal: "WA / SMS", cat: "mensajeria", desc: "Respuesta entrante del cliente" },
   "mensaje.proactivo": { canal: "WA / SMS", cat: "mensajeria", desc: "Recordatorio proactivo enviado" },
+  "mensaje.fallido": { canal: "WA / SMS", cat: "mensajeria", desc: "Envío WA / SMS fallido" },
   "piloto.iniciado": { canal: "WA / SMS", cat: "mensajeria", desc: "Flujo prueba real ($1.00 MXN) iniciado" },
   "agente.decision": { canal: "CEREBRO IA", cat: "ia", desc: "Decisión de negociación IA" },
   "agente.negociacion": { canal: "CEREBRO IA", cat: "ia", desc: "Negociación procesada por Claude" },
@@ -82,7 +84,7 @@ export default function VozLogsView({
       if (l.accion === "vapi.tool_cobro") cobrosVoz += 1;
       if (l.accion === "twilio.mensaje") {
         mensajesOk += 1;
-      } else if (l.accion === "mensaje.proactivo") {
+      } else if (l.accion === "mensaje.proactivo" || l.accion === "mensaje.fallido") {
         if (isFailedMessageLog(l)) mensajesFallidos += 1;
         else mensajesOk += 1;
       }

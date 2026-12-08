@@ -10,6 +10,7 @@ import { z } from "zod";
 import { logAction } from "@/lib/audit";
 import { decryptPhone, encryptPhone } from "@/lib/phone-crypto";
 import { computeReceiptMerkle } from "@/lib/audit/merkle";
+import { issueArchivoToken } from "@/lib/consent-token";
 import { emitirCobroCodi } from "@/lib/cobros";
 import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
 import { crearSeguimiento } from "@/lib/cobranza/seguimientos";
@@ -306,8 +307,8 @@ export async function executeMcpTool(
         numRef: cobro.num_ref,
         uuidCfdi: factura?.uuid_cfdi ?? null,
         receptorRfc: factura?.receptor_rfc ?? "XAXX010101000",
-        pdfUrl: `${origin}/api/cuentas/${cId}/recibo/archivo?formato=pdf&cobroId=${cobro.id}`,
-        xmlUrl: `${origin}/api/cuentas/${cId}/recibo/archivo?formato=xml&cobroId=${cobro.id}`,
+        pdfUrl: `${origin}/api/cuentas/${cId}/recibo/archivo?formato=pdf&cobroId=${cobro.id}&token=${issueArchivoToken(cId, cobro.id)}`,
+        xmlUrl: `${origin}/api/cuentas/${cId}/recibo/archivo?formato=xml&cobroId=${cobro.id}&token=${issueArchivoToken(cId, cobro.id)}`,
         merkle,
       };
       break;

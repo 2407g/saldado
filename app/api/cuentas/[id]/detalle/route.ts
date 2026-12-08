@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { computeReceiptMerkle } from "@/lib/audit/merkle";
+import { issueArchivoToken } from "@/lib/consent-token";
 import { decryptPhone } from "@/lib/phone-crypto";
 import { maskPhone } from "@/lib/privacy";
 import {
@@ -138,8 +139,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
             uuidCfdi: fac.uuid_cfdi,
             receptorRfc: fac.receptor_rfc,
             timbradoEl: fac.timbrado_el,
-            pdfUrl: `/api/cuentas/${id}/recibo/archivo?formato=pdf&cobroId=${c.id}`,
-            xmlUrl: `/api/cuentas/${id}/recibo/archivo?formato=xml&cobroId=${c.id}`,
+            pdfUrl: `/api/cuentas/${id}/recibo/archivo?formato=pdf&cobroId=${c.id}&token=${issueArchivoToken(id, c.id)}`,
+            xmlUrl: `/api/cuentas/${id}/recibo/archivo?formato=xml&cobroId=${c.id}&token=${issueArchivoToken(id, c.id)}`,
           }
         : null,
       merkle,

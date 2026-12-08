@@ -94,12 +94,18 @@ export async function POST(req: NextRequest) {
       continue;
     }
 
+    // Registro en `eventos_webhook` (columnas reales de la migración 001:
+    // `transaction_id` PK, `tipo_evento`, `payload`, `recibido_el`). Antes se
+    // insertaba con columnas inexistentes (`pey_event_id`, `tipo`) y el
+    // registro fallaba siempre en silencio. Si el webhook ya registró esta
+    // transacción, el choque 23505 se ignora: el pago ya quedó registrado.
     const { error: evErr } = await sb.from("eventos_webhook").insert({
-      pey_event_id: `reconcile_${cobro.id}_${transactionId}`,
-      tipo: "payment.reconciled",
+      transaction_id: transactionId,
+      tipo_evento: "payment.reconciled",
       payload: { cobroId: cobro.id, transactionId, montoCentavos: cobro.monto_centavos },
+      recibido_el: nowIso,
     });
-    if (evErr && !/duplicate|unique/i.test(evErr.message)) {
+    if (evErr && String((evErr as { code?: string }).code ?? "") !== "23505") {
       console.error("[reconciliar] aviso registrando eventos_webhook:", evErr.message);
     }
 

@@ -1,12 +1,12 @@
 # Reglas Hackatón México + Checklist anti-descalificación
 
-> Fuente: hackatonmexico.com/reglas (verificado 2026-12-07). Esta es la lista que blinda a Saldado.
+> Fuente: hackatonmexico.com/reglas (verificado 2026-12-08; el cierre se
+> amplió del 12 al 15 dic). Esta es la lista que blinda a Saldado.
 
 ## Fechas (hora CDMX)
 
-- **10 dic 23:59** — cierre de registro (crear proyecto + vincular equipo). No se registran proyectos nuevos después.
-- **12 dic 23:59** — cierre de entrega (demo pública + video + textos).
-- **14 dic** — resultados.
+- **15 dic 23:59** — cierre de registro Y de entrega (postulación + demo pública + video + textos). No se registran proyectos nuevos después.
+- **19 dic** — resultados.
 
 ## Requisitos obligatorios (si faltan → descalifica)
 
@@ -38,7 +38,7 @@ Saldado es **cobranza autónoma B2B con voz/IA + CFDI** → categoría distinta.
 - [ ] Declarar qué se recicló y qué es nuevo → [COMPONENTES_PREVIOS.md](COMPONENTES_PREVIOS.md). Lo no declarado se presume nuevo; si es falso → descalifica.
 - [x] La integración pey/CoDi y el webhook son **100% nuevos** para este evento.
 
-## Entregables (antes del 12 dic)
+## Entregables (antes del 15 dic)
 
 - [ ] **Demo pública** funcional (URL sin invitación; si pide login, incluir user/pass de prueba). → `/demo` split-screen.
 - [ ] **Video ≤3 min** mostrando el flujo CoDi completo en vivo.

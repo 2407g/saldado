@@ -1,6 +1,6 @@
 # Plan de trabajo — Saldado
 
-> Dev solo. Registro 10 dic · Entrega 12 dic (23:59 CDMX).
+> Dev solo. Registro y entrega 15 dic (23:59 CDMX) · Resultados 19 dic.
 
 ## Regla de oro
 
@@ -56,5 +56,5 @@ El mínimo que **califica y ya es ganador**:
 
 1. [x] **Alta productiva de pey**: resuelta vinculando `sk_live_...8s52` con la cuenta de prueba oficial de `docs.pey.mx` (CLABE `012180015826225713`, activación inmediata en producción).
 2. [x] **Llaves cargadas en producción (Vercel + `.env.local`)**: `PEY_API_KEY`, `PEY_WEBHOOK_SECRET`, `FACTURAPI_KEY`, Supabase y `SALDADO_ENCRYPTION_KEY`.
-3. [ ] **Registrar el proyecto en `pey.build`** (antes del **10 dic 23:59 CDMX**).
-4. [ ] **Grabar video demo ≤3 min y enviar entrega final** (antes del **12 dic 23:59 CDMX**). Ver [`ENTREGA_HACKATON.md`](../ENTREGA_HACKATON.md).
+3. [ ] **Registrar el proyecto en `pey.build`** (antes del **15 dic 23:59 CDMX**).
+4. [ ] **Grabar video demo ≤3 min y enviar entrega final** (antes del **15 dic 23:59 CDMX**). Ver [`ENTREGA_HACKATON.md`](../ENTREGA_HACKATON.md).

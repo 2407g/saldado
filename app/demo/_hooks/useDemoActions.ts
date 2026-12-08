@@ -6,6 +6,7 @@
  */
 import { useRef, type Dispatch, type SetStateAction } from "react";
 import type { PoliticaCobranza } from "@/lib/cobranza/policy";
+import { mensajeErrorEnvioHumano } from "@/lib/messaging/twilio";
 import type { ChatItem, CobroActivo, Cuenta, PlanResumen } from "../_components/types";
 
 export function useDemoActions(deps: {
@@ -21,6 +22,7 @@ export function useDemoActions(deps: {
   setCuentas: Dispatch<SetStateAction<Cuenta[]>>;
   setPlanesByCuenta: Dispatch<SetStateAction<Record<string, PlanResumen>>>;
   setMontoElegidoCentavos: Dispatch<SetStateAction<number | null>>;
+  cobroActivo: CobroActivo | null;
   setCobroActivo: Dispatch<SetStateAction<CobroActivo | null>>;
   setLoadingCobro: Dispatch<SetStateAction<boolean>>;
   setCobroError: Dispatch<SetStateAction<string | null>>;
@@ -62,6 +64,7 @@ export function useDemoActions(deps: {
       codiId?: string | null;
       paymentUrl?: string | null;
       smsEnviado?: boolean;
+      cuentaId?: string;
     },
     fallbackMontoCentavos: number,
   ) => Promise<void>;
@@ -85,6 +88,20 @@ export function useDemoActions(deps: {
     if (!deps.activeCuenta || inFlightRef.current.has("cobro")) return;
     const montoFinal = montoOverride ?? deps.montoACobrar;
     if (montoFinal <= 0) return;
+
+    // Reutilización en cliente: si ya hay un cobro activo del mismo método,
+    // cuenta y monto, se reabre su modal en vez de pedir otro cargo a pey.
+    // Es la primera línea de defensa contra el doble clic; el servidor
+    // (`emitirCobroCodi` + índice único parcial 007) es la segunda.
+    if (
+      metodoSel === "qr" &&
+      deps.cobroActivo?.metodo === "qr" &&
+      deps.cobroActivo.cuentaId === deps.activeCuenta.id &&
+      deps.cobroActivo.montoCentavos === montoFinal
+    ) {
+      deps.setShowQrModal(true);
+      return;
+    }
 
     inFlightRef.current.add("cobro");
     deps.setLoadingCobro(true);
@@ -111,7 +128,7 @@ export function useDemoActions(deps: {
       const data = await res.json();
       if (!res.ok) throw new Error(data?.detail ?? data?.error ?? "No se pudo generar el cobro");
 
-      await deps.renderCobroVisual(data, montoFinal);
+      await deps.renderCobroVisual({ ...data, cuentaId: deps.activeCuenta.id }, montoFinal);
       deps.setCuentas((prev) =>
         prev.map((c) => (c.id === deps.activeCuenta!.id ? { ...c, estatus: "en_cobro" } : c)),
       );
@@ -172,16 +189,31 @@ export function useDemoActions(deps: {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.detail ?? data?.error ?? "No se pudo enviar el recordatorio");
-      deps.setWaState({
-        loading: false,
-        ok: data.okEnvio
-          ? `Cobro CoDi enviado vía ${data.canal === "whatsapp" ? "WhatsApp" : "SMS"} (Ref. #${data.cobro?.numRef}).`
-          : `Cobro generado (Ref. #${data.cobro?.numRef}). ${data.aviso ?? ""}`,
-      });
-      if (data.cobro) await deps.renderCobroVisual(data.cobro, data.cobro.montoCentavos);
+      // Un envío fallido NO es un éxito: la ruta responde 200 con
+      // `okEnvio: false` (el cobro CoDi sí se generó). Antes se mostraba en
+      // verde ("Cobro generado…") y el fallo pasaba desapercibido; ahora se
+      // muestra como error visible, sin exponer jamás el SID de Twilio.
+      if (data.okEnvio === false) {
+        deps.setWaState({
+          loading: false,
+          err: mensajeErrorEnvioHumano(data.errorCodigo ?? data.aviso ?? "envio_fallido"),
+        });
+      } else {
+        deps.setWaState({
+          loading: false,
+          ok: data.okEnvio
+            ? `Cobro CoDi enviado vía ${data.canal === "whatsapp" ? "WhatsApp" : "SMS"} (Ref. #${data.cobro?.numRef}).`
+            : `Cobro generado (Ref. #${data.cobro?.numRef}). ${data.aviso ?? ""}`,
+        });
+      }
+      if (data.cobro) await deps.renderCobroVisual({ ...data.cobro, cuentaId: deps.activeCuenta.id }, data.cobro.montoCentavos);
       void deps.recargarVistas();
     } catch (e) {
-      deps.setWaState({ loading: false, err: e instanceof Error ? e.message : "Error enviando mensaje" });
+      const rawMsg = e instanceof Error ? e.message : "Error enviando mensaje";
+      // Los códigos genéricos del servidor se traducen a humano; cualquier
+      // otro mensaje ya viene sanitizado por la ruta (nunca trae el SID).
+      const known = ["limite_diario_twilio", "destinatario_invalido", "destinatario_no_alcanzable", "telefono_invalido", "rate_limited", "envio_fallido"];
+      deps.setWaState({ loading: false, err: known.includes(rawMsg) ? mensajeErrorEnvioHumano(rawMsg) : rawMsg });
     } finally {
       inFlightRef.current.delete("wa");
     }
@@ -229,7 +261,7 @@ export function useDemoActions(deps: {
       }
 
       if (data.cobro) {
-        await deps.renderCobroVisual({ ...data.cobro, smsEnviado: Boolean(data.smsEnviado) }, data.cobro.montoCentavos);
+        await deps.renderCobroVisual({ ...data.cobro, smsEnviado: Boolean(data.smsEnviado), cuentaId: targetCuentaId }, data.cobro.montoCentavos);
         deps.setCuentas((prev) => prev.map((c) => (c.id === targetCuentaId ? { ...c, estatus: "en_cobro" } : c)));
         void deps.cargarDetalle(targetCuentaId);
       } else if (data.seguimiento) {

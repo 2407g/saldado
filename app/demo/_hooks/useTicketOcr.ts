@@ -31,6 +31,8 @@ export interface OcrAssistState {
   alertaMatematica?: boolean;
   alertaReferencia?: boolean;
   segundaPasada?: boolean;
+  totalEnDisputa?: boolean;
+  referenciaEnDisputa?: boolean;
   warn?: string;
 }
 
@@ -159,6 +161,8 @@ export function useTicketOcr(opts: {
           alerta_matematica: boolean;
           alerta_referencia: boolean;
           segunda_pasada: boolean;
+          total_en_disputa?: boolean;
+          referencia_en_disputa?: boolean;
         };
       };
 
@@ -189,6 +193,28 @@ export function useTicketOcr(opts: {
           `El desglose calculado ($${d.calculado.toFixed(2)}) difiere del TOTAL impreso ($${d.total.toFixed(2)}). Revisa el monto antes de guardar.`,
         );
       }
+      // Disputa entre las dos lecturas o confianza baja: el dato NO es
+      // fiable aunque venga prellenado. Antes solo se avisaba si el
+      // desglose no cuadraba; el caso CLIKSTORE (total y folio mal leídos
+      // con 92% de confianza) no mostraba ninguna advertencia.
+      if (d.total_en_disputa) {
+        warnParts.push(
+          "El TOTAL quedó en disputa entre las dos lecturas del ticket: revisa el monto en la foto y corrígelo antes de guardar.",
+        );
+      }
+      if (d.referencia_en_disputa) {
+        warnParts.push(
+          "El folio quedó en disputa entre las dos lecturas del ticket: revisa el número en la foto y corrígelo antes de guardar.",
+        );
+      }
+      if (!d.total_en_disputa && !d.referencia_en_disputa && d.confianza_general < 50) {
+        warnParts.push(
+          "Lectura con baja confianza: revisa monto y folio en la foto antes de guardar.",
+        );
+      }
+      if (d.alerta_referencia && !d.referencia_en_disputa) {
+        warnParts.push("El folio no se leyó con certeza: revísalo antes de guardar.");
+      }
       if (!d.negocio || d.total < 0.01) {
         warnParts.push("Faltó leer algún dato obligatorio en el ticket. Complétalo antes de guardar.");
       }
@@ -210,6 +236,8 @@ export function useTicketOcr(opts: {
         alertaMatematica: d.alerta_matematica,
         alertaReferencia: d.alerta_referencia,
         segundaPasada: d.segunda_pasada,
+        totalEnDisputa: d.total_en_disputa ?? false,
+        referenciaEnDisputa: d.referencia_en_disputa ?? false,
         warn: warnParts.length > 0 ? warnParts.join(" ") : undefined,
       });
     } catch (err) {

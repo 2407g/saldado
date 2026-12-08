@@ -143,7 +143,7 @@ export default function NuevoDeudorForm({
 
             <div style={{ display: "flex", flexDirection: "column" }}>
               <input
-                className={`input ${ocrState.alertaMatematica ? "cc-input-amber" : ""}`}
+                className={`input ${ocrState.alertaMatematica || ocrState.totalEnDisputa ? "cc-input-amber" : ""}`}
                 type="number"
                 step="0.01"
                 min="0.01"
@@ -153,6 +153,9 @@ export default function NuevoDeudorForm({
               />
               {ocrState.fromOcr && ocrState.alertaMatematica && (
                 <span className="cc-amber-hint">Desglose no cuadra · revisa el total</span>
+              )}
+              {ocrState.fromOcr && !ocrState.alertaMatematica && ocrState.totalEnDisputa && (
+                <span className="cc-amber-hint">Total en disputa · revisa el monto en la foto</span>
               )}
             </div>
 
