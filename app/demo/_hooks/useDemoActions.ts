@@ -6,7 +6,7 @@
  */
 import { useRef, type Dispatch, type SetStateAction } from "react";
 import type { PoliticaCobranza } from "@/lib/cobranza/policy";
-import { mensajeErrorEnvioHumano } from "@/lib/messaging/twilio";
+import { mensajeErrorEnvioHumano } from "@/lib/messaging/mensajes";
 import type { ChatItem, CobroActivo, Cuenta, PlanResumen } from "../_components/types";
 
 export function useDemoActions(deps: {
