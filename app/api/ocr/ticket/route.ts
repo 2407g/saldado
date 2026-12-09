@@ -61,9 +61,9 @@ export async function POST(req: NextRequest) {
     return res;
   };
 
-  let body: { image?: string };
+  let body: { image?: string; folioImage?: string };
   try {
-    body = (await req.json()) as { image?: string };
+    body = (await req.json()) as { image?: string; folioImage?: string };
   } catch {
     return NextResponse.json(
       { ok: false, error: "payload_invalido", detail: "Solicitud JSON inválida." },
@@ -78,7 +78,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const outcome = await extractTicketFieldsFromDataUrl(body.image);
+  // folioImage es opcional: acercamiento del top del ticket para leer el
+  // folio a mayor resolución. Si viene mal formado, se ignora sin fallar.
+  const folioImage = typeof body.folioImage === "string" && body.folioImage.startsWith("data:image/") ? body.folioImage : undefined;
+  const outcome = await extractTicketFieldsFromDataUrl(body.image, folioImage);
   if (!outcome.ok) {
     return withCookie(
       NextResponse.json(

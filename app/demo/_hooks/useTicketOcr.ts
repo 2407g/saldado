@@ -119,7 +119,56 @@ function enhanceForOcr(rawDataUrl: string): Promise<string> {
   });
 }
 
-async function prepareTicketDataUrl(file: File): Promise<string> {
+/**
+ * Acercamiento del folio: el folio va impreso chiquito en una sola línea
+ * cerca del top del ticket ("Ticket: 0041BC1A1872"), y a resolución de
+ * ticket completo el modelo se come letras (la "B") y confunde 1 con I.
+ * Recorta el 32% superior del ticket ya mejorado y lo amplía hasta ~1700 px
+ * de lado largo, para que el modelo lea esa línea a ~3x de resolución
+ * efectiva. Devuelve null si algo falla (el flujo sigue con la imagen
+ * completa). Técnica estándar de OCR por líneas: detectar, recortar la
+ * línea y reconocerla por separado (así trabajan PaddleOCR/Tesseract).
+ */
+function cropFolioZoom(enhancedDataUrl: string): Promise<string | null> {
+  return new Promise<string | null>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const W = img.width, H = img.height;
+        // Top 32% del ticket, con un poco de margen abajo por si el folio
+        // viene más abajo en otros formatos.
+        const sh = Math.max(40, Math.round(H * 0.32));
+        const scale = Math.min(3, 1700 / Math.max(W, sh, 1));
+        const ow = Math.max(1, Math.round(W * scale)), oh = Math.max(1, Math.round(sh * scale));
+        const oc = document.createElement("canvas");
+        oc.width = ow;
+        oc.height = oh;
+        const ox = oc.getContext("2d");
+        if (!ox) return resolve(null);
+        ox.imageSmoothingEnabled = true;
+        ox.imageSmoothingQuality = "high";
+        ox.drawImage(img, 0, 0, W, sh, 0, 0, ow, oh);
+        const id = ox.getImageData(0, 0, ow, oh);
+        const d = id.data;
+        const contrast = 1.18;
+        for (let i = 0; i < d.length; i += 4) {
+          let y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          y = (y - 128) * contrast + 128;
+          y = y < 0 ? 0 : y > 255 ? 255 : y;
+          d[i] = d[i + 1] = d[i + 2] = y;
+        }
+        ox.putImageData(id, 0, 0);
+        resolve(oc.toDataURL("image/jpeg", 0.92));
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = enhancedDataUrl;
+  });
+}
+
+async function prepareTicketDataUrl(file: File): Promise<{ image: string; folioImage?: string }> {
   const type = file.type.toLowerCase();
   // Aceptamos cualquier imagen (incluye HEIC/HEIF sin `type` fiable en iOS);
   // solo rechazamos lo que claramente NO es imagen (PDF, etc.).
@@ -136,11 +185,15 @@ async function prepareTicketDataUrl(file: File): Promise<string> {
 
   // Siempre mejoramos para OCR (recorte + escala + realce). Garantiza JPEG con
   // magic bytes válidos y sube la legibilidad de fotos reales de baja calidad.
+  let image: string;
   try {
-    return await enhanceForOcr(rawDataUrl);
+    image = await enhanceForOcr(rawDataUrl);
   } catch {
-    return rawDataUrl;
+    image = rawDataUrl;
   }
+  // Acercamiento del folio (opcional, no bloquea si falla).
+  const folioImage = await cropFolioZoom(image).catch(() => null);
+  return folioImage ? { image, folioImage } : { image };
 }
 
 export function useTicketOcr(opts: {
@@ -200,11 +253,11 @@ export function useTicketOcr(opts: {
     setOcrState({ loading: true, fromOcr: false, fileName: file.name });
 
     try {
-      const image = await prepareTicketDataUrl(file);
+      const { image, folioImage } = await prepareTicketDataUrl(file);
       const res = await fetch("/api/ocr/ticket", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image }),
+        body: JSON.stringify({ image, folioImage }),
       });
 
       const data = (await res.json().catch(() => ({}))) as {

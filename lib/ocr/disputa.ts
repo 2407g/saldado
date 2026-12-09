@@ -30,6 +30,8 @@ export interface LecturaOcr {
   /** Importe en palabras tal como lo transcribe el modelo (puede venir vacío). */
   totalEnLetra?: string;
   numeroTicket: string;
+  /** Transcripción literal de la línea completa del folio ("Ticket: 0041BC1A1872"). */
+  folioLineaTexto?: string;
   confianzaMonto: number;
   confianzaReferencia: number;
 }
@@ -118,6 +120,21 @@ export function parseTotalEnLetra(texto: string | undefined | null): number | nu
   total += actual;
   if (!visto || total <= 0) return null;
   return Math.round((total + centavos / 100) * 100) / 100;
+}
+
+/**
+ * Extrae el código del folio de la transcripción literal de su línea
+ * ("Ticket: 0041BC1A1872" -> "0041BC1A1872"). Toma el token alfanumérico
+ * más largo (≥6 caracteres) tras quitar la etiqueta. null si no hay token.
+ * Es una segunda evidencia del MISMO modelo, no un carácter inventado.
+ */
+export function parseFolioLineaTexto(texto: string | undefined | null): string | null {
+  if (!texto) return null;
+  const sinEtiqueta = texto.replace(/ticket|folio|orden|no\.?|nro\.?|#/gi, " ");
+  const tokens = sinEtiqueta.split(/[^a-zA-Z0-9]+/).filter((t) => t.length >= 6);
+  if (tokens.length === 0) return null;
+  tokens.sort((a, b) => b.length - a.length);
+  return tokens[0].toUpperCase();
 }
 
 /**
@@ -232,21 +249,56 @@ export function resolverDisputaOcr(pass1: LecturaOcr, pass2: LecturaOcr | null):
     confianzaMonto = Math.max(confianzaMonto, pass2.confianzaMonto);
   }
 
+  // Folio: la línea literal es una segunda evidencia de la misma pasada.
+  // Si las dos pasadas difieren pero la línea literal de una coincide con
+  // el folio de la otra, ese folio gana 2 a 1. Si las dos líneas literales
+  // coinciden entre sí y difieren de ambos folios, ese token gana 2 a 0.
+  // En ambos casos el folio queda en disputa (confianza ≤50): la
+  // discrepancia existió y el usuario debe revisarlo, pero el valor
+  // prellenado es el de mayor evidencia, no el de mayor confianza a ciegas.
+  const token1 = parseFolioLineaTexto(pass1.folioLineaTexto);
+  const token2 = parseFolioLineaTexto(pass2.folioLineaTexto);
+  let folioResueltoPorLiteral = false;
+  if (token1 && token1 === token2 && token1 !== pass1.numeroTicket && token1 !== pass2.numeroTicket) {
+    // Las dos líneas literales coinciden entre sí pero difieren de ambos
+    // folios estructurados: el modelo transcribió bien la línea y mal el
+    // campo. Gana la línea literal (2 a 0), con disputa y confianza ≤50.
+    numeroTicket = token1;
+    folioResueltoPorLiteral = true;
+  } else if (pass1.numeroTicket !== pass2.numeroTicket) {
+    if (token1 && token1 === pass2.numeroTicket) {
+      numeroTicket = pass2.numeroTicket;
+      folioResueltoPorLiteral = true;
+    } else if (token2 && token2 === pass1.numeroTicket) {
+      numeroTicket = pass1.numeroTicket;
+      folioResueltoPorLiteral = true;
+    } else if (token1 && token1 === token2) {
+      numeroTicket = token1;
+      folioResueltoPorLiteral = true;
+    }
+  }
+  if (folioResueltoPorLiteral) {
+    referenciaEnDisputa = true;
+    confianzaReferencia = cap50(Math.max(confianzaReferencia, pass2.confianzaReferencia));
+  }
+
   // Folio: si las dos lecturas difieren SOLO por confusión 1<->I, se adopta
   // la versión con "1" (con disputa y confianza capada); cualquier otra
   // diferencia queda en disputa con el valor de mayor confianza.
-  const folioCorregido = corregirFolioConfusion(pass1.numeroTicket, pass2.numeroTicket);
+  const folioCorregido = folioResueltoPorLiteral
+    ? null
+    : corregirFolioConfusion(pass1.numeroTicket, pass2.numeroTicket);
   if (folioCorregido) {
     numeroTicket = folioCorregido;
     referenciaEnDisputa = true;
     confianzaReferencia = cap50(Math.max(confianzaReferencia, pass2.confianzaReferencia));
-  } else if (pass2.numeroTicket && pass2.numeroTicket !== numeroTicket) {
+  } else if (!folioResueltoPorLiteral && pass2.numeroTicket && pass2.numeroTicket !== numeroTicket) {
     referenciaEnDisputa = true;
     if (pass2.confianzaReferencia > confianzaReferencia) {
       numeroTicket = pass2.numeroTicket;
     }
     confianzaReferencia = cap50(Math.max(confianzaReferencia, pass2.confianzaReferencia));
-  } else if (pass2.numeroTicket) {
+  } else if (!folioResueltoPorLiteral && pass2.numeroTicket) {
     confianzaReferencia = Math.max(confianzaReferencia, pass2.confianzaReferencia);
   }
 

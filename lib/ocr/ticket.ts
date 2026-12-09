@@ -3,8 +3,9 @@
  * Valida magic bytes reales (`JPEG`, `PNG`, `WEBP`) y coherencia aritmética (`subtotal + iva - descuento`).
  */
 import { serverEnv } from "@/lib/env";
-import { PASS1_PROMPT, PASS1_SCHEMA, PASS2_SCHEMA, buildPass2Prompt } from "./ticket-prompts";
+import { FOLIO_PROMPT, FOLIO_SCHEMA, PASS1_PROMPT, PASS1_SCHEMA, PASS2_SCHEMA, buildPass2Prompt } from "./ticket-prompts";
 import {
+  parseFolioLineaTexto,
   parseTotalEnLetra,
   parseTotalLineaTexto,
   resolverDisputaOcr,
@@ -76,6 +77,7 @@ interface Pass1ToolInput {
   rfc?: string;
   fecha?: string;
   numero_ticket?: string;
+  folio_linea_texto?: string;
   concepto?: string;
   desglosa_impuestos?: boolean;
   subtotal?: number;
@@ -99,8 +101,30 @@ interface Pass2ToolInput {
   total_linea_texto?: string;
   total_en_letra?: string;
   numero_ticket?: string;
+  folio_linea_texto?: string;
   confianza_monto?: number;
   confianza_referencia?: number;
+}
+
+interface FolioToolInput {
+  numero_ticket?: string;
+  folio_linea_texto?: string;
+  caracteres?: unknown;
+  confianza_referencia?: number;
+}
+
+/** Valida un dataURL de imagen y devuelve mediaType + base64, o null si no vale. */
+function parseImageDataUrl(imageDataUrl: string): { mediaType: string; base64Data: string } | null {
+  const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(imageDataUrl.trim());
+  if (!match) return null;
+  const rawMedia = match[1].toLowerCase();
+  const mediaType = rawMedia === "image/jpg" ? "image/jpeg" : rawMedia;
+  if (!ALLOWED_MEDIA_TYPES.has(mediaType)) return null;
+  const base64Data = match[2].replace(/\s+/g, "");
+  if (!base64Data) return null;
+  if (base64Data.length > MAX_BASE64_CHARS) return null;
+  if (!hasValidImageMagicBytes(base64Data, mediaType)) return null;
+  return { mediaType, base64Data };
 }
 
 function hasValidImageMagicBytes(base64Data: string, mediaType: string): boolean {
@@ -118,8 +142,13 @@ function hasValidImageMagicBytes(base64Data: string, mediaType: string): boolean
   );
 }
 
-/** Extrae datos estructurados en 2 pasadas con validación aritmética, sin persistir en BD. */
-export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Promise<TicketOcrOutcome> {
+/** Extrae datos estructurados en 2 pasadas con validación aritmética, sin persistir en BD.
+ * `folioImageDataUrl` es opcional: acercamiento del top del ticket (frontend)
+ * para leer el folio a mayor resolución cuando las pasadas normales dudan. */
+export async function extractTicketFieldsFromDataUrl(
+  imageDataUrl: string,
+  folioImageDataUrl?: string,
+): Promise<TicketOcrOutcome> {
   if (typeof imageDataUrl !== "string" || !imageDataUrl.trim()) {
     return {
       ok: false,
@@ -129,8 +158,8 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
     };
   }
 
-  const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(imageDataUrl.trim());
-  if (!match) {
+  const parsed = parseImageDataUrl(imageDataUrl);
+  if (!parsed) {
     return {
       ok: false,
       status: 422,
@@ -138,43 +167,13 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
       detail: "Formato no soportado. Usa una imagen JPG, PNG o WebP válida.",
     };
   }
-
-  const rawMedia = match[1].toLowerCase();
-  const mediaType = rawMedia === "image/jpg" ? "image/jpeg" : rawMedia;
-  if (!ALLOWED_MEDIA_TYPES.has(mediaType)) {
-    return {
-      ok: false,
-      status: 422,
-      error: "formato_no_soportado",
-      detail: "Formato no soportado. Usa JPG, PNG o WebP.",
-    };
-  }
-
-  const base64Data = match[2].replace(/\s+/g, "");
-  if (!base64Data) {
-    return {
-      ok: false,
-      status: 422,
-      error: "imagen_vacia",
-      detail: "La imagen está vacía. Captura los datos manualmente.",
-    };
-  }
-  if (base64Data.length > MAX_BASE64_CHARS) {
-    return {
-      ok: false,
-      status: 413,
-      error: "imagen_muy_grande",
-      detail: "Usa una foto menor a 6 MB.",
-    };
-  }
-  if (!hasValidImageMagicBytes(base64Data, mediaType)) {
-    return {
-      ok: false,
-      status: 422,
-      error: "archivo_corrupto",
-      detail: "El archivo no corresponde a una imagen JPG, PNG o WebP válida.",
-    };
-  }
+  const { mediaType, base64Data } = parsed;
+  // El acercamiento del folio es opcional y nunca tumba la lectura: si viene
+  // mal formado, se ignora y el flujo sigue con la imagen completa.
+  const folioParsed =
+    typeof folioImageDataUrl === "string" && folioImageDataUrl.trim()
+      ? parseImageDataUrl(folioImageDataUrl)
+      : null;
 
   const apiKey = serverEnv.anthropicKey;
   if (!apiKey) {
@@ -322,6 +321,7 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
         totalLineaTexto: typeof p1.total_linea_texto === "string" ? p1.total_linea_texto : "",
         totalEnLetra: typeof p1.total_en_letra === "string" ? p1.total_en_letra : undefined,
         numeroTicket,
+        folioLineaTexto: typeof p1.folio_linea_texto === "string" ? p1.folio_linea_texto : undefined,
         confianzaMonto,
         confianzaReferencia,
       },
@@ -330,6 +330,7 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
         totalLineaTexto: typeof p2.total_linea_texto === "string" ? p2.total_linea_texto : "",
         totalEnLetra: totalEnLetraPass2,
         numeroTicket: p2Folio,
+        folioLineaTexto: typeof p2.folio_linea_texto === "string" ? p2.folio_linea_texto : undefined,
         confianzaMonto: p2ConfMonto,
         confianzaReferencia: p2ConfRef,
       },
@@ -393,6 +394,57 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
         iva = iva2;
         descuento = desc2;
         desglosaImpuestos = Boolean(p2.desglosa_impuestos);
+      }
+    }
+  }
+
+  // Pasada de FOLIO AMPLIADO: solo si el folio quedó en disputa, con baja
+  // confianza o vacío, y el frontend mandó el acercamiento del top del
+  // ticket. El modelo ve SOLO esa zona a ~3x de resolución efectiva y
+  // deletrea el folio carácter por carácter. NO entra como un voto más:
+  // las dos pasadas de ticket completo leen el folio mal de la MISMA forma
+  // (determinista: 004I01CA1872 dos veces), así que un voto 2-a-1 nunca
+  // podría corregirlas. El acercamiento es una observación estrictamente
+  // mejor (misma línea, 3x de resolución), así que si es internamente
+  // consistente (su folio, su línea literal y su deletreo coinciden, sin
+  // "?") se ADOPTA como valor prellenado — pero con disputa y confianza
+  // ≤50, porque contradice a las pasadas de ticket completo y el usuario
+  // debe revisarlo. Si confirma el folio actual, solo sube su confianza.
+  // Si es inconsistente o ilegible, se ignora por completo.
+  if (folioParsed && (referenciaEnDisputa || confianzaReferencia < 95 || !numeroTicket)) {
+    const fz = await callClaudeTool<FolioToolInput>({
+      apiKey,
+      model: modelUsed,
+      mediaType: folioParsed.mediaType,
+      base64Data: folioParsed.base64Data,
+      prompt: FOLIO_PROMPT,
+      toolName: "verificar_folio_ampliado",
+      toolDescription: "Lee SOLO el folio del ticket desde un acercamiento de su parte superior, carácter por carácter.",
+      inputSchema: FOLIO_SCHEMA,
+      maxTokens: 300,
+    });
+    if (fz.ok) {
+      const zFolio = sanitizeAlphanumericRef(fz.input.numero_ticket);
+      const zConf = clampPct(fz.input.confianza_referencia, 0);
+      const zLinea = typeof fz.input.folio_linea_texto === "string" ? fz.input.folio_linea_texto : "";
+      const zToken = parseFolioLineaTexto(zLinea);
+      const zChars = Array.isArray(fz.input.caracteres) ? fz.input.caracteres : [];
+      const zDeletreoOk =
+        zChars.length === 0 ||
+        (zChars.length === zFolio.length && zChars.every((c, i) => typeof c === "string" && c.toUpperCase() === zFolio[i]));
+      const zConsistente =
+        Boolean(zFolio) &&
+        !zChars.some((c) => c === "?") &&
+        zDeletreoOk &&
+        (!zToken || zToken === zFolio);
+      if (zConsistente) {
+        if (zFolio !== numeroTicket) {
+          numeroTicket = zFolio;
+          confianzaReferencia = Math.min(50, zConf);
+          referenciaEnDisputa = true;
+        } else {
+          confianzaReferencia = Math.max(confianzaReferencia, zConf);
+        }
       }
     }
   }
