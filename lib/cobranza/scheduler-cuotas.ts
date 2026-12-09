@@ -11,7 +11,7 @@ import { construirCalendario, evaluarCalendarioConAbonos, fechaHablada } from ".
 import type { PoliticaCobranza } from "./policy";
 
 export interface AccionCron {
-  tipo: "callback" | "cuota" | "escalacion_voz" | "push_origen";
+  tipo: "callback" | "cuota" | "escalacion_voz" | "push_origen" | "recurrente";
   cuentaId: string;
   clienteNombre: string;
   canal: string;
@@ -70,6 +70,7 @@ export interface ResultadoCicloAutonomo {
     cuotasVencidasHoy: number;
     cuotasFuturas: number;
     estatusEmpujadosOrigen: number;
+    recurrentesCobradas: number;
     accionesEjecutadas: number;
   };
   acciones: AccionCron[];

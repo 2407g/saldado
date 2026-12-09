@@ -5,7 +5,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAction } from "@/lib/audit";
 import { hoyMxIso } from "@/lib/dates-mx";
-import { decryptPhone } from "@/lib/phone-crypto";
+import { decryptPhone, encryptPhone } from "@/lib/phone-crypto";
+import { listarAutorizacionesVencidas, avanzarProximoCobro } from "./autorizaciones";
 import { getNegocioConfig } from "@/lib/negocios";
 import { emitirCobroCodi } from "@/lib/cobros";
 import { sendProactivo } from "@/lib/messaging/twilio";
@@ -96,6 +97,7 @@ export async function ejecutarCicloAutonomo(input: {
   const proximosCallbacks: ProximoCallbackItem[] = [];
   let callbacksVencidosCount = 0;
   let callbacksProximosCount = 0;
+  let recurrentesCobradas = 0;
   let ejecutadas = 0;
 
   // ── Paso A: Callbacks reagendados ──────────────────────────────────────
@@ -289,16 +291,127 @@ export async function ejecutarCicloAutonomo(input: {
     }
   }
 
+  // ── Paso D: Cobro recurrente autónomo (mandato "Pix Automático MX") ────
+  // Por cada autorización activa cuyo proximo_cobro ya venció, se CREA la
+  // cuenta del mes y se emite un cobro CoDi real + aviso; el webhook de pey
+  // marca pagado y timbra CFDI igual que siempre. No es débito automático:
+  // el cliente aprueba el cobro en su app bancaria.
+  if (!onlySeguimientoId && negocio?.peyApiKey) {
+    const vencidas = await listarAutorizacionesVencidas(sb, negocioId, hoyIso);
+    const mesTexto = new Intl.DateTimeFormat("es-MX", {
+      timeZone: "America/Mexico_City",
+      month: "long",
+      year: "numeric",
+    }).format(now);
+
+    for (const aut of vencidas) {
+      const cobroMonto = Math.min(aut.montoCentavos, aut.montoMaxCentavos ?? aut.montoCentavos);
+      const phone = normalizeMexicanPhone(aut.clienteTel ?? "");
+
+      if (dryRun) {
+        acciones.push({
+          tipo: "recurrente",
+          cuentaId: aut.id,
+          clienteNombre: aut.clienteNombre,
+          canal: aut.canal === "voz" ? "voz" : "whatsapp",
+          detalle: `Simulación: generar cobro CoDi recurrente de $${(cobroMonto / 100).toFixed(2)} (${aut.concepto} ${mesTexto})`,
+          estatus: "simulado",
+        });
+        continue;
+      }
+
+      if (ejecutadas >= maxAcciones) {
+        acciones.push({
+          tipo: "recurrente",
+          cuentaId: aut.id,
+          clienteNombre: aut.clienteNombre,
+          canal: "whatsapp",
+          detalle: "Pospuesto por límite de acciones por ciclo",
+          estatus: "omitido",
+        });
+        continue;
+      }
+
+      try {
+        // Cuenta del mes (cada ciclo es su propia cuenta_por_cobrar).
+        const { data: cuentaNueva, error: cuentaErr } = await sb
+          .from("cuentas_por_cobrar")
+          .insert({
+            negocio_id: negocioId,
+            cliente_nombre: aut.clienteNombre,
+            cliente_tel: phone ? encryptPhone(phone.e164) : null,
+            concepto: `${aut.concepto} ${mesTexto}`.slice(0, 110),
+            monto_centavos: cobroMonto,
+            vence_el: hoyIso,
+            estatus: "en_cobro",
+            origen: "recurrente",
+          })
+          .select("id")
+          .maybeSingle();
+        if (cuentaErr || !cuentaNueva) {
+          throw new Error(cuentaErr?.message ?? "no se pudo crear la cuenta del mes");
+        }
+        const nuevaCuentaId = String((cuentaNueva as { id: string }).id);
+
+        const cobro = await emitirCobroCodi({
+          sb,
+          negocio,
+          cuentaId: nuevaCuentaId,
+          concepto: `${aut.concepto} ${mesTexto}`,
+          montoCentavos: cobroMonto,
+          metodo: phone ? "pn" : "enlace",
+          payerPhone: phone?.local10,
+          clienteTel: phone?.e164 ?? aut.clienteTel,
+          enviarSms: false,
+          origin,
+        });
+
+        let detalle = `Cobro CoDi recurrente generado (Ref. #${cobro.numRef}) por $${(cobroMonto / 100).toFixed(2)}`;
+        if (phone) {
+          const envio = await sendProactivo({
+            to: phone.e164,
+            body: `Hola ${aut.clienteNombre}, este es tu cobro de ${aut.concepto} (${mesTexto}) de ${negocio.nombre}: $${(cobroMonto / 100).toFixed(2)} MXN (Ref. #${cobro.numRef}). Autorizaste este cobro recurrente; paga sin comisiones aquí: ${cobro.paymentUrl} — Para cancelarlo responde BAJA.`,
+          });
+          detalle += envio.ok ? ` y enviado vía ${envio.canal}` : ` (sin envío: ${envio.error ?? "opcional"})`;
+        }
+
+        await avanzarProximoCobro(sb, aut);
+        recurrentesCobradas += 1;
+        ejecutadas += 1;
+        acciones.push({
+          tipo: "recurrente",
+          cuentaId: nuevaCuentaId,
+          clienteNombre: aut.clienteNombre,
+          canal: phone ? "whatsapp" : "enlace",
+          detalle,
+          estatus: "ejecutado",
+          cobroId: cobro.cobroId,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Error cobro recurrente";
+        acciones.push({
+          tipo: "recurrente",
+          cuentaId: aut.id,
+          clienteNombre: aut.clienteNombre,
+          canal: "whatsapp",
+          detalle: msg,
+          estatus: "error",
+        });
+      }
+    }
+  }
+
   if (!dryRun) {
     await logAction(sb, {
       negocioId,
       accion: "cron.ejecutado",
-      detalle: `acciones=${ejecutadas} callbacksVencidos=${callbacksVencidosCount} cuotasVencidas=${cuotasRes.cuotasVencidasHoyCount} pushOrigen=${estatusEmpujadosOrigen}`,
+      detalle: `acciones=${ejecutadas} callbacksVencidos=${callbacksVencidosCount} cuotasVencidas=${cuotasRes.cuotasVencidasHoyCount} recurrentes=${recurrentesCobradas} pushOrigen=${estatusEmpujadosOrigen}`,
       meta: {
         fechaHoy: hoyIso,
         ejecutadas,
         callbacksVencidosCount,
         cuotasVencidasHoyCount: cuotasRes.cuotasVencidasHoyCount,
+        recurrentesCobradas,
         estatusEmpujadosOrigen,
       },
     });
@@ -315,6 +428,7 @@ export async function ejecutarCicloAutonomo(input: {
       cuotasVencidasHoy: cuotasRes.cuotasVencidasHoyCount,
       cuotasFuturas: cuotasRes.cuotasFuturasCount,
       estatusEmpujadosOrigen,
+      recurrentesCobradas,
       accionesEjecutadas: ejecutadas,
     },
     acciones,

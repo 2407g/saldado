@@ -35,6 +35,38 @@ export function sumarDiasMxIso(dias: number, baseDate: Date = new Date()): strin
   return `${yy}-${mm}-${dd}`;
 }
 
+/**
+ * Devuelve `YYYY-MM-DD` del día `diaCobro` (1-28) tras sumar `meses` meses a la
+ * fecha base de Ciudad de México. Usado por el cobro recurrente mensual: el día
+ * se acota a 28 para que exista en todos los meses (febrero incluido).
+ */
+export function proximoCobroMxIso(diaCobro: number, meses = 1, baseDate: Date = new Date()): string {
+  const hoyIso = fechaMxIso(baseDate);
+  const [y, m] = hoyIso.split("-").map(Number);
+  const dia = Math.min(28, Math.max(1, Math.floor(diaCobro)));
+  const target = new Date(Date.UTC(y, m - 1 + meses, dia, 12, 0, 0));
+  const yy = target.getUTCFullYear();
+  const mm = String(target.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(target.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+/**
+ * Primera fecha de cobro al crear un mandato: el día `diaCobro` de ESTE mes si
+ * todavía no pasó, o del mes siguiente si ya pasó (en horario Ciudad de México).
+ */
+export function primerCobroMxIso(diaCobro: number, baseDate: Date = new Date()): string {
+  const hoyIso = fechaMxIso(baseDate);
+  const [y, m, d] = hoyIso.split("-").map(Number);
+  const dia = Math.min(28, Math.max(1, Math.floor(diaCobro)));
+  const meses = dia >= d ? 0 : 1;
+  const target = new Date(Date.UTC(y, m - 1 + meses, dia, 12, 0, 0));
+  const yy = target.getUTCFullYear();
+  const mm = String(target.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(target.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
 /** Formatea una fecha `YYYY-MM-DD` en español de México legible (ej. `8 dic`). */
 export function formatearFechaCortaMx(fechaIso: string): string {
   const parsed = Date.parse(`${fechaIso}T12:00:00-06:00`);
