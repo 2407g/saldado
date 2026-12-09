@@ -21,9 +21,18 @@ const display = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: "Saldado — cobranza autónoma con CoDi",
+  title: "Saldado by Aurbit LLC — Plataforma de cobros CoDi",
   description:
-    "Un agente de IA llama al deudor, acuerda el pago y le manda un cobro CoDi en vivo. Al pagar, la cuenta se salda sola y se timbra el CFDI. Cobro directo, sin comisiones.",
+    "Saldado, un producto operado por Aurbit LLC: un agente de IA llama al deudor, acuerda el pago y le manda un cobro CoDi en vivo. Al pagar, la cuenta se salda sola y se timbra el CFDI. Cobro directo, sin comisiones.",
+  applicationName: "Saldado by Aurbit LLC",
+  authors: [{ name: "Aurbit LLC" }],
+  openGraph: {
+    siteName: "Saldado by Aurbit LLC",
+    title: "Saldado by Aurbit LLC — Plataforma de cobros CoDi",
+    description:
+      "Saldado es un producto operado por Aurbit LLC: cobranza autónoma con CoDi, voz IA y CFDI 4.0 para PyMEs mexicanas.",
+    type: "website",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

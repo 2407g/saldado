@@ -24,9 +24,16 @@ import {
  */
 
 export const metadata = {
-  title: "Saldado — cobranza autónoma con CoDi y voz IA",
+  title: "Saldado by Aurbit LLC — cobranza autónoma con CoDi y voz IA",
   description:
-    "Cobranza autónoma para PyMEs mexicanas: negocia por voz o WhatsApp, dispara cobros CoDi en vivo, acumula abonos parciales y timbra CFDI 4.0 automático con 0% comisión.",
+    "Saldado, un producto operado por Aurbit LLC: cobranza autónoma para PyMEs mexicanas — negocia por voz o WhatsApp, dispara cobros CoDi en vivo, acumula abonos parciales y timbra CFDI 4.0 automático con 0% comisión.",
+  openGraph: {
+    siteName: "Saldado by Aurbit LLC",
+    title: "Saldado by Aurbit LLC — cobranza autónoma con CoDi y voz IA",
+    description:
+      "Saldado es un producto operado por Aurbit LLC: cobranza autónoma con CoDi, voz IA y CFDI 4.0 para PyMEs mexicanas.",
+    type: "website",
+  },
 };
 
 const METRICS = [
@@ -106,7 +113,7 @@ export default function Home() {
     <main className="landing">
       {/* NAV FLOTANTE */}
       <nav className="nav-floating">
-        <Link href="/" className="nav-brand">
+        <Link href="/" className="nav-brand" aria-label="Logo de Saldado by Aurbit LLC">
           <SaldadoLogo size={28} />
           <span>Saldado</span>
         </Link>
@@ -130,6 +137,9 @@ export default function Home() {
 
         <div className="hero-grid hero-grid-solo">
           <div>
+            <span className="eyebrow" style={{ display: "block", marginBottom: 14 }}>
+              Saldado by Aurbit LLC
+            </span>
             <h1 className="hero-title-left">
               Cobra solo. Tu flujo, <span className="grad-text">liquidado</span>
               <span className="gold">.</span>
@@ -285,13 +295,11 @@ export default function Home() {
 
       <footer className="landing-footer">
         <div>
-          {/* Lockup de marca comercial × empresa legal (para validación Meta). */}
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+          {/* Lockup de marca comercial + empresa legal (para validación Meta). */}
+          <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 8 }}>
             <SaldadoLogo size={26} />
             <span style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-0.01em" }}>Saldado</span>
-            <span style={{ color: "var(--muted)", fontWeight: 300, fontSize: 16, margin: "0 2px" }} aria-hidden>
-              ×
-            </span>
+            <span style={{ color: "var(--muted)", fontWeight: 400, fontSize: 14, margin: "0 1px" }}>by</span>
             <span style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-0.01em", color: "var(--gold)" }}>Aurbit LLC</span>
           </div>
           SALDADO · COBRANZA AUTÓNOMA · HACKATÓN MÉXICO 2026
