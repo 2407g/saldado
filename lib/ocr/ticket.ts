@@ -253,7 +253,13 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
   let confianzaMonto = clampPct(p1.confianza_monto, confianzaGeneral);
   let confianzaReferencia = clampPct(p1.confianza_referencia, numeroTicket ? confianzaGeneral : 0);
 
-  if (confianzaGeneral < 20 || (total <= 0 && !negocio && !numeroTicket)) {
+  // Rechazar SOLO si no se extrajo absolutamente nada útil (ni total, ni
+  // negocio, ni folio). La baja confianza NO rechaza: se extrae y se marca para
+  // revisión manual (una foto térmica/comprimida sí es legible, aunque dudosa).
+  if (total <= 0 && !negocio && !numeroTicket) {
+    console.error(
+      `[ocr-diag] ilegible p1: ev=${p1.es_ticket_valido} neg="${negocio}" tot=${total} tlt="${p1.total_linea_texto ?? ""}" folio="${numeroTicket}" cg=${confianzaGeneral}`,
+    );
     return {
       ok: false,
       status: 422,

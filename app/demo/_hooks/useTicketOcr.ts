@@ -38,30 +38,81 @@ export interface OcrAssistState {
 
 export const MAX_OCR_PER_SESSION = 20;
 const OCR_USED_KEY = "saldado_ocr_used_v1";
-// Tipos que el servidor acepta tal cual (valida magic bytes JPEG/PNG/WEBP).
-// Cualquier otra imagen (p. ej. HEIC/HEIF de iPhone) se reconvierte a JPEG.
-const SERVER_READY_MIME = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
 
-/** Reconvierte un dataURL a JPEG (maxSide 1600) vía canvas; si falla, devuelve el original. */
-function reencodeToJpeg(rawDataUrl: string): Promise<string> {
+/**
+ * Mejora la foto para OCR: (1) recorta el fondo oscuro de la foto quedándose
+ * con el ticket (sube la resolución efectiva del texto), (2) escala el lado
+ * largo a ~1700 px —upscale si la foto es chica, downscale si es enorme— y
+ * (3) aplica gris + contraste suave para realzar la impresión térmica. Siempre
+ * devuelve JPEG (magic bytes válidos). Si algo falla, devuelve el original.
+ */
+function enhanceForOcr(rawDataUrl: string): Promise<string> {
   return new Promise<string>((resolve) => {
     const img = new Image();
     img.onload = () => {
-      // Resolución alta: los centavos del TOTAL son dígitos pequeños; a 1600px
-      // se perdían. 2200px + calidad 0.92 los deja legibles sin pasarse del
-      // límite de imagen de la API.
-      const maxSide = 2200;
-      const scale = Math.min(1, maxSide / Math.max(img.width, img.height, 1));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      const ctx = canvas.getContext("2d");
-      if (!ctx) {
+      try {
+        const W = img.width, H = img.height;
+        // 1. Bounding box de píxeles claros (el ticket) sobre fondo oscuro.
+        const probe = document.createElement("canvas");
+        probe.width = W;
+        probe.height = H;
+        const pctx = probe.getContext("2d");
+        if (!pctx) return resolve(rawDataUrl);
+        pctx.drawImage(img, 0, 0);
+        const d0 = pctx.getImageData(0, 0, W, H).data;
+        const stepPx = Math.max(1, Math.floor(Math.max(W, H) / 700));
+        let minX = W, minY = H, maxX = 0, maxY = 0, found = false;
+        for (let y = 0; y < H; y += stepPx) {
+          for (let x = 0; x < W; x += stepPx) {
+            const i = (y * W + x) * 4;
+            const lum = 0.299 * d0[i] + 0.587 * d0[i + 1] + 0.114 * d0[i + 2];
+            if (lum > 55) {
+              found = true;
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        let sx = 0, sy = 0, sw = W, sh = H;
+        if (found) {
+          const pad = Math.round(Math.max(W, H) * 0.015);
+          const cx0 = Math.max(0, minX - pad), cy0 = Math.max(0, minY - pad);
+          const cx1 = Math.min(W - 1, maxX + pad), cy1 = Math.min(H - 1, maxY + pad);
+          const cw = cx1 - cx0 + 1, ch = cy1 - cy0 + 1;
+          // Recortar solo si elimina un borde significativo (>8% del área).
+          if (cw * ch < 0.92 * W * H && cw > 40 && ch > 40) {
+            sx = cx0; sy = cy0; sw = cw; sh = ch;
+          }
+        }
+        // 2. Escalar el lado largo a ~1700 px (cap de upscale 3x).
+        const target = 1700;
+        const scale = Math.min(3, target / Math.max(sw, sh, 1));
+        const ow = Math.max(1, Math.round(sw * scale)), oh = Math.max(1, Math.round(sh * scale));
+        const oc = document.createElement("canvas");
+        oc.width = ow;
+        oc.height = oh;
+        const ox = oc.getContext("2d");
+        if (!ox) return resolve(rawDataUrl);
+        ox.imageSmoothingEnabled = true;
+        ox.imageSmoothingQuality = "high";
+        ox.drawImage(img, sx, sy, sw, sh, 0, 0, ow, oh);
+        // 3. Gris + contraste suave (realza texto térmico tenue).
+        const id = ox.getImageData(0, 0, ow, oh);
+        const d = id.data;
+        const contrast = 1.18;
+        for (let i = 0; i < d.length; i += 4) {
+          let y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          y = (y - 128) * contrast + 128;
+          y = y < 0 ? 0 : y > 255 ? 255 : y;
+          d[i] = d[i + 1] = d[i + 2] = y;
+        }
+        ox.putImageData(id, 0, 0);
+        resolve(oc.toDataURL("image/jpeg", 0.92));
+      } catch {
         resolve(rawDataUrl);
-        return;
       }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL("image/jpeg", 0.92));
     };
     img.onerror = () => resolve(rawDataUrl);
     img.src = rawDataUrl;
@@ -83,12 +134,13 @@ async function prepareTicketDataUrl(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
 
-  // Reconvertir a JPEG si el formato no lo soporta el servidor (HEIC de iPhone,
-  // etc.) o si la foto pesa >1.4 MB (fotos de celular). Garantiza que lo que
-  // llega al endpoint tenga magic bytes JPEG válidos.
-  const serverReady = SERVER_READY_MIME.has(type);
-  if (serverReady && file.size <= 1_400_000) return rawDataUrl;
-  return reencodeToJpeg(rawDataUrl);
+  // Siempre mejoramos para OCR (recorte + escala + realce). Garantiza JPEG con
+  // magic bytes válidos y sube la legibilidad de fotos reales de baja calidad.
+  try {
+    return await enhanceForOcr(rawDataUrl);
+  } catch {
+    return rawDataUrl;
+  }
 }
 
 export function useTicketOcr(opts: {
