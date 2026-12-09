@@ -14,6 +14,7 @@ export type TopView =
   | "voz"
   | "codi"
   | "cfdi"
+  | "recurrentes"
   | "integraciones"
   | "politica";
 
@@ -23,6 +24,7 @@ const VIEW_SUBTITLE: Record<TopView, string> = {
   voz: "Demo • Voz IA Logs",
   codi: "Demo • Cobros CoDi",
   cfdi: "Demo • CFDI 4.0",
+  recurrentes: "Demo • Cobro recurrente",
   integraciones: "Demo • Integraciones",
   politica: "Demo • Política & Cron",
 };

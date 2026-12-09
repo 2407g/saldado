@@ -112,6 +112,60 @@ export function issueArchivoToken(cuentaId: string, cobroId: string, ttlSeconds 
   return `${body}.${sig}`;
 }
 
+/**
+ * Token firmado de alta de MANDATO recurrente (Pix). Lo emite el negocio
+ * (ruta admin `preparar`) y lo confirma el cliente desde `/autorizar/[token]`.
+ * Que el negocio lo firme es lo que respeta la Regla 19 (anti-acoso): nadie
+ * puede dar de alta un cobro recurrente a un teléfono arbitrario; el negocio
+ * autorizó contactar a ese número. TTL largo (default 7 días) para el enlace.
+ */
+export interface MandatoTokenPayload {
+  nid: string; // negocioId
+  neg: string; // nombre del negocio
+  tel: string; // teléfono E.164 (o "")
+  nom: string; // nombre del cliente
+  con: string; // concepto
+  mc: number; // monto en centavos
+  dia: number; // día de cobro 1-28
+  canal: "whatsapp" | "voz";
+  exp: number;
+}
+
+export function issueMandatoToken(input: Omit<MandatoTokenPayload, "exp">, ttlSeconds = 7 * 24 * 3600): string {
+  const payload: MandatoTokenPayload = { ...input, exp: Math.floor(Date.now() / 1000) + ttlSeconds };
+  const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto.createHmac("sha256", getHmacKey("consent")).update(`mandato:${body}`).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+export function verifyMandatoToken(token: string | null | undefined): MandatoTokenPayload | null {
+  if (!token || typeof token !== "string") return null;
+  const dot = token.indexOf(".");
+  if (dot <= 0) return null;
+  const body = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  const expected = crypto.createHmac("sha256", getHmacKey("consent")).update(`mandato:${body}`).digest("base64url");
+  if (!timingSafeB64Match(sig, expected)) return null;
+  try {
+    const p = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Partial<MandatoTokenPayload>;
+    if (!p.nid || typeof p.mc !== "number" || typeof p.exp !== "number" || typeof p.dia !== "number") return null;
+    if (p.exp < Math.floor(Date.now() / 1000)) return null;
+    return {
+      nid: String(p.nid),
+      neg: String(p.neg ?? ""),
+      tel: String(p.tel ?? ""),
+      nom: String(p.nom ?? ""),
+      con: String(p.con ?? "Mensualidad"),
+      mc: Math.round(p.mc),
+      dia: Math.min(28, Math.max(1, Math.round(p.dia))),
+      canal: p.canal === "voz" ? "voz" : "whatsapp",
+      exp: p.exp,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function verifyArchivoToken(token: string | null | undefined, cuentaId: string, cobroId: string): boolean {
   if (!token) return false;
   const dot = token.indexOf(".");

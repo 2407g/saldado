@@ -8,6 +8,7 @@
  */
 import {
   ActivityIcon,
+  CalendarIcon,
   CreditCardIcon,
   FileCheckIcon,
   GitBranchIcon,
@@ -22,6 +23,7 @@ export type NavId =
   | "voz"
   | "codi"
   | "cfdi"
+  | "recurrentes"
   | "integraciones"
   | "politica";
 
@@ -35,6 +37,7 @@ const NAV_ITEMS: Array<{
   { id: "voz", label: "Voz IA", renderIcon: () => <ActivityIcon size={18} /> },
   { id: "codi", label: "CoDi", renderIcon: () => <CreditCardIcon size={18} /> },
   { id: "cfdi", label: "CFDI 4.0", renderIcon: () => <FileCheckIcon size={18} /> },
+  { id: "recurrentes", label: "Recurrente", renderIcon: () => <CalendarIcon size={18} /> },
   { id: "integraciones", label: "Integraciones", renderIcon: () => <PlugIcon size={18} /> },
   { id: "politica", label: "Política", renderIcon: () => <SlidersIcon size={18} /> },
 ];

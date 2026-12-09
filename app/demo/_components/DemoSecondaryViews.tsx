@@ -10,6 +10,7 @@ import { maskPhone } from "@/lib/privacy";
 import CfdiVerifyModal, { type VerifyModalTarget } from "./CfdiVerifyModal";
 import CfdiView from "./CfdiView";
 import CobrameInlineCard from "./CobrameInlineCard";
+import AutorizacionesView from "./AutorizacionesView";
 import CobrosCodiView from "./CobrosCodiView";
 import type { NavId } from "./CommandSidebar";
 import type { TopView } from "./CommandTopbar";
@@ -158,6 +159,8 @@ export default function DemoSecondaryViews({
           }
         />
       )}
+
+      {activeView === "recurrentes" && <AutorizacionesView />}
 
       {activeView === "integraciones" && (
         <IntegracionesPanel
