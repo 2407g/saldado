@@ -4,7 +4,7 @@
  */
 import { serverEnv } from "@/lib/env";
 import { PASS1_PROMPT, PASS1_SCHEMA, PASS2_SCHEMA, buildPass2Prompt } from "./ticket-prompts";
-import { resolverDisputaOcr } from "./disputa";
+import { resolverDisputaOcr, votarTotal, votarFolio } from "./disputa";
 import {
   callClaudeTool,
   clampPct,
@@ -178,27 +178,22 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
     };
   }
 
-  const primaryModel = "claude-haiku-4-5-20251001";
-  let pass1 = await callClaudeTool<Pass1ToolInput>({
-    apiKey,
-    model: primaryModel,
-    mediaType,
-    base64Data,
-    prompt: PASS1_PROMPT,
-    toolName: "extraer_ticket_estructurado",
-    toolDescription: "Devuelve los campos exactos extraídos del ticket/factura sin inventar ni redondear.",
-    inputSchema: PASS1_SCHEMA,
-    maxTokens: 600,
-  });
+  // Sonnet lee los centavos mucho mejor que Haiku (causa del fallo "por 4
+  // centavos"). Se intenta el modelo más capaz y se degrada si no está
+  // disponible en la cuenta (404/400). El modelo que funcione se reutiliza en
+  // las pasadas de verificación para que el voto de mayoría sea homogéneo.
+  const modelCandidates = [
+    "claude-sonnet-5",
+    serverEnv.anthropicModel?.trim(),
+    "claude-haiku-4-5-20251001",
+    "claude-3-5-haiku-latest",
+  ].filter((m, i, arr): m is string => Boolean(m) && arr.indexOf(m) === i);
 
-  if (!pass1.ok && pass1.status === 404) {
-    const fallbackModel =
-      serverEnv.anthropicModel && serverEnv.anthropicModel !== primaryModel
-        ? serverEnv.anthropicModel
-        : "claude-3-5-haiku-latest";
+  let pass1: Awaited<ReturnType<typeof callClaudeTool<Pass1ToolInput>>> | null = null;
+  for (const model of modelCandidates) {
     pass1 = await callClaudeTool<Pass1ToolInput>({
       apiKey,
-      model: fallbackModel,
+      model,
       mediaType,
       base64Data,
       prompt: PASS1_PROMPT,
@@ -207,12 +202,17 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
       inputSchema: PASS1_SCHEMA,
       maxTokens: 600,
     });
+    if (pass1.ok) break;
+    // Solo seguir probando otros modelos si el actual no existe/está mal
+    // identificado; ante cualquier otro error (auth, red, límite) parar.
+    if (pass1.status !== 404 && pass1.status !== 400) break;
   }
 
-  if (!pass1.ok) {
+  if (!pass1 || !pass1.ok) {
+    const status = pass1 && !pass1.ok ? pass1.status : 502;
     return {
       ok: false,
-      status: pass1.status === 401 || pass1.status === 403 ? 503 : 502,
+      status: status === 401 || status === 403 ? 503 : 502,
       error: "ocr_error",
       detail: "No pudimos leer el ticket en este momento. Captura los datos manualmente.",
     };
@@ -278,9 +278,20 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
     maxTokens: 350,
   });
 
+  // Lecturas crudas e independientes del total y folio (para el voto de mayoría).
+  const lecturasTotal: Array<{ total: number; confianza: number }> = [{ total, confianza: confianzaMonto }];
+  const lecturasFolio: Array<{ folio: string; confianza: number }> = [{ folio: numeroTicket, confianza: confianzaReferencia }];
+
   if (pass2.ok) {
     segundaPasada = true;
     const p2 = pass2.input;
+    const p2Total = roundMoney(p2.total);
+    const p2Folio = sanitizeAlphanumericRef(p2.numero_ticket);
+    const p2ConfMonto = clampPct(p2.confianza_monto, confianzaMonto);
+    const p2ConfRef = clampPct(p2.confianza_referencia, confianzaReferencia);
+    lecturasTotal.push({ total: p2Total, confianza: p2ConfMonto });
+    lecturasFolio.push({ folio: p2Folio, confianza: p2ConfRef });
+
     const resuelta = resolverDisputaOcr(
       {
         total,
@@ -290,11 +301,11 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
         confianzaReferencia,
       },
       {
-        total: roundMoney(p2.total),
+        total: p2Total,
         totalLineaTexto: typeof p2.total_linea_texto === "string" ? p2.total_linea_texto : "",
-        numeroTicket: sanitizeAlphanumericRef(p2.numero_ticket),
-        confianzaMonto: clampPct(p2.confianza_monto, confianzaMonto),
-        confianzaReferencia: clampPct(p2.confianza_referencia, confianzaReferencia),
+        numeroTicket: p2Folio,
+        confianzaMonto: p2ConfMonto,
+        confianzaReferencia: p2ConfRef,
       },
     );
     total = resuelta.total;
@@ -303,6 +314,47 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
     confianzaReferencia = resuelta.confianzaReferencia;
     totalEnDisputa = resuelta.totalEnDisputa;
     referenciaEnDisputa = resuelta.referenciaEnDisputa;
+
+    // Tercera pasada SOLO si las dos primeras no coinciden (el fallo "por N
+    // centavos"): una lectura ciega extra rompe el empate por VOTO DE MAYORÍA.
+    // Si 2 de 3 coinciden, ese valor gana con su confianza real y se levanta
+    // la disputa; si las 3 difieren, se conserva la disputa (revisión manual).
+    if (totalEnDisputa || referenciaEnDisputa) {
+      const pass3 = await callClaudeTool<Pass2ToolInput>({
+        apiKey,
+        model: modelUsed,
+        mediaType,
+        base64Data,
+        prompt: buildPass2Prompt(),
+        toolName: "verificar_total_y_folio",
+        toolDescription: "Tercera lectura independiente: TOTAL impreso y folio carácter por carácter.",
+        inputSchema: PASS2_SCHEMA,
+        maxTokens: 350,
+      });
+      if (pass3.ok) {
+        const p3 = pass3.input;
+        lecturasTotal.push({ total: roundMoney(p3.total), confianza: clampPct(p3.confianza_monto, 0) });
+        lecturasFolio.push({ folio: sanitizeAlphanumericRef(p3.numero_ticket), confianza: clampPct(p3.confianza_referencia, 0) });
+
+        if (totalEnDisputa) {
+          const voto = votarTotal(lecturasTotal);
+          if (voto.acuerdo) {
+            total = voto.total;
+            confianzaMonto = voto.confianza;
+            totalEnDisputa = false;
+          }
+        }
+        if (referenciaEnDisputa) {
+          const voto = votarFolio(lecturasFolio);
+          if (voto.acuerdo) {
+            numeroTicket = voto.folio;
+            confianzaReferencia = voto.confianza;
+            referenciaEnDisputa = false;
+          }
+        }
+      }
+    }
+
     // El desglose de la segunda pasada solo se adopta si no hay disputa
     // de total: si el total está en disputa, el desglose no es fiable y
     // se conserva el de la primera pasada como referencia informativa.

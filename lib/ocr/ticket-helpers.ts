@@ -2,7 +2,7 @@
  * Sanitizadores puros y cliente Claude Vision (`tool_use`) para OCR de tickets.
  */
 
-const OCR_TIMEOUT_MS = 22_000;
+const OCR_TIMEOUT_MS = 18_000;
 
 export function roundMoney(v: unknown): number {
   if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 10_000_000) return 0;

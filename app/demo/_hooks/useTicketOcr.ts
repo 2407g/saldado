@@ -47,7 +47,10 @@ function reencodeToJpeg(rawDataUrl: string): Promise<string> {
   return new Promise<string>((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const maxSide = 1600;
+      // Resolución alta: los centavos del TOTAL son dígitos pequeños; a 1600px
+      // se perdían. 2200px + calidad 0.92 los deja legibles sin pasarse del
+      // límite de imagen de la API.
+      const maxSide = 2200;
       const scale = Math.min(1, maxSide / Math.max(img.width, img.height, 1));
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(img.width * scale));
@@ -58,7 +61,7 @@ function reencodeToJpeg(rawDataUrl: string): Promise<string> {
         return;
       }
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL("image/jpeg", 0.86));
+      resolve(canvas.toDataURL("image/jpeg", 0.92));
     };
     img.onerror = () => resolve(rawDataUrl);
     img.src = rawDataUrl;

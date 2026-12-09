@@ -54,6 +54,44 @@ function cap50(n: number): number {
   return Math.min(Math.max(0, Math.round(n)), 50);
 }
 
+/**
+ * Voto de mayoría del TOTAL entre N lecturas independientes (tolerancia 1 centavo).
+ * Si al menos dos lecturas coinciden, ese valor gana con alta confianza (un
+ * misread aislado de centavos —el fallo "por 4 centavos"— queda fuera de la
+ * mayoría). Si ninguna coincide, se conserva la de mayor confianza marcada en
+ * disputa (≤50) para forzar revisión manual.
+ */
+export function votarTotal(
+  lecturas: Array<{ total: number; confianza: number }>,
+): { total: number; acuerdo: boolean; confianza: number } {
+  const validos = lecturas.filter((l) => l.total > 0);
+  if (validos.length === 0) return { total: 0, acuerdo: false, confianza: 0 };
+  for (const cand of validos) {
+    const coincidencias = validos.filter((l) => Math.abs(l.total - cand.total) <= 0.01);
+    if (coincidencias.length >= 2) {
+      return { total: cand.total, acuerdo: true, confianza: Math.max(...coincidencias.map((c) => c.confianza)) };
+    }
+  }
+  const mejor = validos.reduce((a, b) => (b.confianza > a.confianza ? b : a));
+  return { total: mejor.total, acuerdo: false, confianza: Math.min(mejor.confianza, 50) };
+}
+
+/** Voto de mayoría del FOLIO entre N lecturas (coincidencia exacta de caracteres). */
+export function votarFolio(
+  lecturas: Array<{ folio: string; confianza: number }>,
+): { folio: string; acuerdo: boolean; confianza: number } {
+  const validos = lecturas.filter((l) => l.folio);
+  if (validos.length === 0) return { folio: "", acuerdo: false, confianza: 0 };
+  for (const cand of validos) {
+    const coincidencias = validos.filter((l) => l.folio === cand.folio);
+    if (coincidencias.length >= 2) {
+      return { folio: cand.folio, acuerdo: true, confianza: Math.max(...coincidencias.map((c) => c.confianza)) };
+    }
+  }
+  const mejor = validos.reduce((a, b) => (b.confianza > a.confianza ? b : a));
+  return { folio: mejor.folio, acuerdo: false, confianza: Math.min(mejor.confianza, 50) };
+}
+
 export function resolverDisputaOcr(pass1: LecturaOcr, pass2: LecturaOcr | null): DisputaOcrResuelta {
   let total = pass1.total;
   let numeroTicket = pass1.numeroTicket;

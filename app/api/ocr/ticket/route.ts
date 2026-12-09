@@ -12,7 +12,8 @@ import { isProductionEnv } from "@/lib/env";
 import { extractTicketFieldsFromDataUrl } from "@/lib/ocr/ticket";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 
-export const maxDuration = 30;
+// Hasta 3 lecturas Vision (pass1 + verificación + desempate por mayoría).
+export const maxDuration = 60;
 const OCR_COOKIE_NAME = "saldado_ocr_sid";
 
 export async function POST(req: NextRequest) {
