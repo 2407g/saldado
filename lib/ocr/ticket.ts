@@ -202,7 +202,11 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
       inputSchema: PASS1_SCHEMA,
       maxTokens: 600,
     });
-    if (pass1.ok) break;
+    if (pass1.ok) {
+      if (model !== modelCandidates[0]) console.warn(`[ocr] modelo en uso: ${model} (primario no disponible)`);
+      break;
+    }
+    console.error(`[ocr] modelo rechazado "${model}": status=${pass1.status} detail=${pass1.detail}`);
     // Solo seguir probando otros modelos si el actual no existe/está mal
     // identificado; ante cualquier otro error (auth, red, límite) parar.
     if (pass1.status !== 404 && pass1.status !== 400) break;
