@@ -150,6 +150,102 @@ export async function sendWhatsApp(input: { to: string; body: string }): Promise
 }
 
 /**
+ * Envía WhatsApp con PLANTILLA aprobada (Content Template SID "HX..."). Es
+ * obligatorio para mensajes que inicia el negocio fuera de la ventana de 24 h.
+ * `contentVariables` se serializa como {"1":"...","2":"..."} para Twilio.
+ */
+export async function sendWhatsAppTemplate(input: {
+  to: string;
+  contentSid: string;
+  contentVariables: Record<string, string>;
+}): Promise<SendSmsResult> {
+  const sid = serverEnv.twilioAccountSid;
+  const token = serverEnv.twilioAuthToken;
+  const waFromRaw = serverEnv.twilioWhatsappNumber;
+  if (!sid || !token || !waFromRaw || !input.contentSid) {
+    return { ok: false, skipped: true };
+  }
+  const from = waFromRaw.startsWith("whatsapp:") ? waFromRaw : `whatsapp:${waFromRaw}`;
+
+  const normalized = normalizeMexicanPhone(input.to);
+  let toWa = "";
+  if (normalized) toWa = `whatsapp:+521${normalized.local10}`;
+  else if (input.to.startsWith("whatsapp:")) toWa = input.to.trim();
+  else if (input.to.startsWith("+")) toWa = `whatsapp:${input.to.trim()}`;
+  else return { ok: false, error: "telefono_invalido" };
+
+  try {
+    const auth = Buffer.from(`${sid}:${token}`).toString("base64");
+    const params = new URLSearchParams({
+      To: toWa,
+      From: from,
+      ContentSid: input.contentSid,
+      ContentVariables: JSON.stringify(input.contentVariables),
+    });
+    const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+      method: "POST",
+      headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/x-www-form-urlencoded" },
+      body: params.toString(),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const raw = (await res.json().catch(() => ({}))) as { sid?: string; message?: string };
+    if (!res.ok) {
+      console.error("[twilio] plantilla WhatsApp falló:", res.status);
+      return { ok: false, error: sanitizeTwilioError(raw.message) };
+    }
+    return { ok: true, sid: raw.sid };
+  } catch (err) {
+    console.error("[twilio] red error (wa template):", err instanceof Error ? err.message : err);
+    return { ok: false, error: err instanceof Error ? err.message : "network_error" };
+  }
+}
+
+const mxnFmt = (centavos: number) =>
+  new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(centavos / 100);
+
+/** Plantilla Quick Reply: invitación a autorizar el cobro recurrente CoDi. */
+export function enviarPlantillaAutorizacionCodi(input: {
+  to: string;
+  nombreCliente: string;
+  nombreNegocio: string;
+  montoCentavos: number;
+  concepto: string;
+}): Promise<SendSmsResult> {
+  return sendWhatsAppTemplate({
+    to: input.to,
+    contentSid: serverEnv.twilioTemplateAutorizacionCodi ?? "",
+    contentVariables: {
+      "1": input.nombreCliente,
+      "2": input.nombreNegocio,
+      "3": mxnFmt(input.montoCentavos),
+      "4": input.concepto,
+    },
+  });
+}
+
+/** Plantilla Quick Reply: recordatorio de saldo y parcialidades. */
+export function enviarPlantillaRecordatorioPago(input: {
+  to: string;
+  nombreCliente: string;
+  nombreNegocio: string;
+  montoCentavos: number;
+  concepto: string;
+  fechaLimite: string;
+}): Promise<SendSmsResult> {
+  return sendWhatsAppTemplate({
+    to: input.to,
+    contentSid: serverEnv.twilioTemplateRecordatorioPago ?? "",
+    contentVariables: {
+      "1": input.nombreCliente,
+      "2": input.nombreNegocio,
+      "3": mxnFmt(input.montoCentavos),
+      "4": input.concepto,
+      "5": input.fechaLimite,
+    },
+  });
+}
+
+/**
  * Envío proactivo multicanal: intenta WhatsApp primero y cae a SMS si WhatsApp
  * no está configurado o falla. Devuelve el canal que efectivamente entregó.
  */

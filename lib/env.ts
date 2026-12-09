@@ -111,6 +111,14 @@ export const serverEnv = {
   get twilioWhatsappNumber() {
     return cleanEnv("TWILIO_WHATSAPP_NUMBER");
   },
+  // Plantillas WhatsApp aprobadas (Content Template SID "HX..."). Obligatorias
+  // para mensajes que inicia el negocio fuera de la ventana de 24 h.
+  get twilioTemplateAutorizacionCodi() {
+    return cleanEnv("TWILIO_TEMPLATE_AUTORIZACION_CODI");
+  },
+  get twilioTemplateRecordatorioPago() {
+    return cleanEnv("TWILIO_TEMPLATE_RECORDATORIO_PAGO");
+  },
   get salesforceClientId() {
     return cleanEnv("SALESFORCE_CLIENT_ID");
   },

@@ -85,6 +85,7 @@ export interface CrearAutorizacionInput {
   montoMaxCentavos?: number | null;
   diaCobro: number;
   canal?: "whatsapp" | "voz";
+  estatus?: "activa" | "pausada";
   consentimientoCanal?: string;
   consentimientoRef?: string;
   cuentaOrigenId?: string | null;
@@ -107,7 +108,7 @@ export async function crearAutorizacion(
       input.montoMaxCentavos != null ? Math.round(input.montoMaxCentavos) : Math.round(input.montoCentavos),
     dia_cobro: dia,
     canal: input.canal ?? "whatsapp",
-    estatus: "activa",
+    estatus: input.estatus ?? "activa",
     consentimiento_canal: input.consentimientoCanal ?? "demo",
     consentimiento_ref: (input.consentimientoRef ?? "").slice(0, 120) || null,
     proximo_cobro: primerCobroMxIso(dia),
@@ -123,6 +124,20 @@ export async function crearAutorizacion(
     return { ok: false, error: error.message };
   }
   return { ok: true, autorizacion: mapRow(data as AutorizacionRow) };
+}
+
+/** Activa un mandato (p. ej. tras el consentimiento del cliente por WhatsApp). */
+export async function activarAutorizacion(
+  sb: SupabaseClient,
+  negocioId: string,
+  id: string,
+): Promise<boolean> {
+  const { error } = await sb
+    .from("autorizaciones_recurrentes")
+    .update({ estatus: "activa", otorgado_el: new Date().toISOString() })
+    .eq("id", id)
+    .eq("negocio_id", negocioId);
+  return !error;
 }
 
 /** Revoca un mandato (corta cobros futuros). Idempotente. */

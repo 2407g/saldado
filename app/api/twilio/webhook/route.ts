@@ -21,6 +21,7 @@ import { interpretarMensaje } from "@/lib/cobranza/agent";
 import { negociar } from "@/lib/cobranza/policy";
 import { getPoliticaNegocio } from "@/lib/cobranza/politica-store";
 import { crearSeguimiento } from "@/lib/cobranza/seguimientos";
+import { listarAutorizaciones, activarAutorizacion, revocarAutorizacion } from "@/lib/cobranza/autorizaciones";
 import { emitirCobroCodi, resolvePublicOrigin } from "@/lib/cobros";
 import { buildTwimlResponse } from "@/lib/messaging/twilio";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
@@ -65,9 +66,17 @@ export async function POST(req: NextRequest) {
 
   const rawFrom = (params.get("From") ?? "").replace(/^whatsapp:/i, "").trim();
   const rawBody = (params.get("Body") ?? "").trim();
+  const buttonPayload = (params.get("ButtonPayload") ?? "").trim();
   const messageSid = params.get("MessageSid") ?? "";
 
-  if (!rawBody) {
+  // Botones Quick Reply de pago/negociación → se mapean a una intención de
+  // texto y siguen el flujo normal basado en la cuenta. Los de autorización
+  // (mandato recurrente) se resuelven aparte, más abajo, sin requerir cuenta.
+  let effectiveBody = rawBody;
+  if (buttonPayload === "PAGAR_AHORA") effectiveBody = "Quiero pagar el total ahora";
+  else if (buttonPayload === "PEDIR_PARCIALIDADES") effectiveBody = "Quiero pagar en parcialidades";
+
+  if (!effectiveBody && !buttonPayload) {
     return twiml("Hola, soy el asistente de Saldado. Escríbeme si quieres pagar el total, pedir pronto pago o dividir en parcialidades.");
   }
 
@@ -79,6 +88,63 @@ export async function POST(req: NextRequest) {
   }
 
   const sb = supabaseAdmin();
+
+  // ── Botones de AUTORIZACIÓN del mandato recurrente (no requieren cuenta) ──
+  if (buttonPayload === "AUTORIZAR_CODI" || buttonPayload === "VER_DETALLE") {
+    if (!phone) {
+      return twiml("No pudimos identificar tu número. Pídele al negocio que te reenvíe la invitación.");
+    }
+    const mandatos = await listarAutorizaciones(sb, DEMO_NEGOCIO_ID);
+    const mio = mandatos.find((m) => {
+      const t = m.clienteTel ? normalizeMexicanPhone(m.clienteTel) : null;
+      return Boolean(t && t.local10 === phone.local10);
+    });
+    if (!mio) {
+      return twiml("No encontramos una solicitud de cobro recurrente a tu número. Pídele al negocio que te reenvíe la invitación.");
+    }
+    const montoMxn = (mio.montoCentavos / 100).toFixed(2);
+    if (buttonPayload === "VER_DETALLE") {
+      return twiml(
+        `Detalle de tu cobro recurrente: ${mio.concepto} por $${montoMxn} MXN cada mes (día ${mio.diaCobro}). Apruebas cada cobro en tu app bancaria y puedes cancelar respondiendo BAJA. Toca "Autorizar" para activarlo.`,
+      );
+    }
+    if (mio.estatus === "activa") {
+      return twiml(
+        `Tu cobro recurrente de ${mio.concepto} ($${montoMxn} MXN/mes) ya estaba activo. Cada mes te llega el cobro CoDi para aprobarlo; responde BAJA para cancelar.`,
+      );
+    }
+    const activado = await activarAutorizacion(sb, DEMO_NEGOCIO_ID, mio.id);
+    await logAction(sb, {
+      negocioId: DEMO_NEGOCIO_ID,
+      accion: activado ? "autorizacion.confirmada" : "autorizacion.error",
+      detalle: `whatsapp boton AUTORIZAR_CODI mandato=${mio.id}`,
+      meta: { autorizacionId: mio.id, canal: "whatsapp_boton", sid: messageSid || "sin_sid" },
+    });
+    return twiml(
+      activado
+        ? `✓ Listo ${mio.clienteNombre || ""}. Autorizaste el cobro recurrente de ${mio.concepto} por $${montoMxn} MXN cada mes (día ${mio.diaCobro}). Cada mes te llegará el cobro CoDi para aprobarlo en tu app. Responde BAJA para cancelar.`
+        : "No pudimos activar tu autorización en este momento. Intenta de nuevo o pídele ayuda al negocio.",
+    );
+  }
+
+  // "BAJA": cancela el cobro recurrente activo del remitente (opt-out).
+  if (/^\s*baja\s*$/i.test(effectiveBody) && phone) {
+    const mandatos = await listarAutorizaciones(sb, DEMO_NEGOCIO_ID);
+    const mioActivo = mandatos.find((m) => {
+      const t = m.clienteTel ? normalizeMexicanPhone(m.clienteTel) : null;
+      return Boolean(t && t.local10 === phone.local10 && m.estatus === "activa");
+    });
+    if (mioActivo) {
+      await revocarAutorizacion(sb, DEMO_NEGOCIO_ID, mioActivo.id);
+      await logAction(sb, {
+        negocioId: DEMO_NEGOCIO_ID,
+        accion: "autorizacion.revocada",
+        detalle: `whatsapp BAJA mandato=${mioActivo.id}`,
+        meta: { autorizacionId: mioActivo.id, canal: "whatsapp" },
+      });
+      return twiml("Listo, cancelamos tu cobro recurrente. No se generarán más cobros. Si necesitas algo más, aquí estamos.");
+    }
+  }
 
   // Buscar únicamente la cuenta pendiente asociada exactamente al teléfono remitente (cero fuga cruzada).
   type CuentaRow = {
@@ -129,7 +195,7 @@ export async function POST(req: NextRequest) {
   }
   const politica = await getPoliticaNegocio(sb, negocio.id);
   const { intencion, mensajeConversacional, motor } = await interpretarMensaje(
-    rawBody,
+    effectiveBody,
     {
       clienteNombre: cuenta.cliente_nombre,
       concepto: cuenta.concepto,
@@ -146,7 +212,7 @@ export async function POST(req: NextRequest) {
       canal: phone ? "voz" : "whatsapp",
       dias: intencion.dias,
       fechaIso: intencion.fechaIso,
-      motivo: intencion.motivo ?? rawBody.slice(0, 140),
+      motivo: intencion.motivo ?? effectiveBody.slice(0, 140),
       telefono: phone?.e164 ?? decryptPhone(cuenta.cliente_tel) ?? null,
     });
     await logAction(sb, {
