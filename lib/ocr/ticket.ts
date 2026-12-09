@@ -183,7 +183,7 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
   // disponible en la cuenta (404/400). El modelo que funcione se reutiliza en
   // las pasadas de verificación para que el voto de mayoría sea homogéneo.
   const modelCandidates = [
-    "claude-sonnet-5",
+    "claude-sonnet-5-5",
     serverEnv.anthropicModel?.trim(),
     "claude-haiku-4-5-20251001",
     "claude-3-5-haiku-latest",
