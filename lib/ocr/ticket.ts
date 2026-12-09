@@ -385,6 +385,31 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
     }
   }
 
+  // Recuperación del TOTAL: si es claramente un ticket (hay negocio o folio)
+  // pero ninguna pasada logró leer el total (foto marginal + no-determinismo
+  // del modelo), una lectura extra enfocada evita que el formulario quede con
+  // monto en 0. El total recuperado va con confianza ≤50 (revisión manual).
+  if (total <= 0 && (negocio || numeroTicket)) {
+    const passT = await callClaudeTool<Pass2ToolInput>({
+      apiKey,
+      model: modelUsed,
+      mediaType,
+      base64Data,
+      prompt: buildPass2Prompt(),
+      toolName: "verificar_total_y_folio",
+      toolDescription: "Lectura enfocada SOLO en el TOTAL impreso del ticket.",
+      inputSchema: PASS2_SCHEMA,
+      maxTokens: 350,
+    });
+    if (passT.ok) {
+      const tt = roundMoney(passT.input.total);
+      if (tt > 0) {
+        total = tt;
+        confianzaMonto = Math.min(50, clampPct(passT.input.confianza_monto, 40));
+      }
+    }
+  }
+
   const calculado = Number((subtotal + iva - descuento).toFixed(2));
   const alertaMatematica = desglosaImpuestos ? Math.abs(calculado - total) > 0.01 : false;
   const alertaReferencia = confianzaReferencia < 95 || !numeroTicket || referenciaEnDisputa;
