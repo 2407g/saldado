@@ -14,7 +14,8 @@ import { getNegocioConfig } from "@/lib/negocios";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { logAction } from "@/lib/audit";
 import { emitirCobroCodi, resolvePublicOrigin } from "@/lib/cobros";
-import { sendProactivo } from "@/lib/messaging/twilio";
+import { enviarRecordatorioProactivo } from "@/lib/messaging/twilio";
+import { fechaLargaMx, hoyMxIso } from "@/lib/dates-mx";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
 
 const UuidSchema = z.string().uuid();
@@ -51,7 +52,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const sb = supabaseAdmin();
   const { data: cuenta } = await sb
     .from("cuentas_por_cobrar")
-    .select("id, negocio_id, cliente_nombre, cliente_tel, concepto, monto_centavos, pagado_centavos, estatus")
+    .select("id, negocio_id, cliente_nombre, cliente_tel, concepto, monto_centavos, pagado_centavos, estatus, vence_el")
     .eq("id", id)
     .maybeSingle();
 
@@ -137,7 +138,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         : `Hola ${cuenta.cliente_nombre}, recordatorio de ${negocio.nombre}: tienes un cobro CoDi pendiente por $${montoMxn} MXN${notaExtra} — Ref. #${cobro.numRef}. ` +
           `Paga sin comisiones por CoDi aquí: ${cobro.paymentUrl}`;
 
-    const envio = await sendProactivo({ to: phone.e164, body: mensaje });
+    // Recordatorio que inicia el negocio → se envía por PLANTILLA aprobada
+    // (fecha_limite legible). Si la plantilla no está configurada o falla, cae
+    // al mensaje libre multicanal (el texto `mensaje` ya armado).
+    const venceIso = (cuenta.vence_el as string | null) ?? hoyMxIso();
+    const envio = await enviarRecordatorioProactivo({
+      to: phone.e164,
+      nombreCliente: String(cuenta.cliente_nombre),
+      nombreNegocio: negocio.nombre,
+      montoCentavos: montoCobroCentavos,
+      concepto: String(cuenta.concepto),
+      fechaLimite: fechaLargaMx(venceIso),
+      fallbackBody: mensaje,
+    });
 
     // El fallo de envío queda registrado como FALLIDO en la bitácora (antes
     // solo quedaba como "mensaje.proactivo canal=ninguno", indistinguible

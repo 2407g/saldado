@@ -246,6 +246,39 @@ export function enviarPlantillaRecordatorioPago(input: {
 }
 
 /**
+ * Recordatorio de pago que INICIA el negocio (cobro recurrente, recordatorio):
+ * fuera de la ventana de 24 h WhatsApp solo entrega por PLANTILLA aprobada. Se
+ * intenta la plantilla `recordatorio_pago`; si su Content SID no está
+ * configurado o el envío falla, cae de forma controlada al mensaje libre
+ * multicanal (`sendProactivo` = WhatsApp dentro de 24 h → SMS). Nunca rompe.
+ */
+export async function enviarRecordatorioProactivo(input: {
+  to: string;
+  nombreCliente: string;
+  nombreNegocio: string;
+  montoCentavos: number;
+  concepto: string;
+  fechaLimite: string;
+  fallbackBody: string;
+}): Promise<SendSmsResult & { canal: "whatsapp" | "sms" | "ninguno"; viaPlantilla: boolean }> {
+  if (serverEnv.twilioTemplateRecordatorioPago) {
+    const t = await enviarPlantillaRecordatorioPago({
+      to: input.to,
+      nombreCliente: input.nombreCliente,
+      nombreNegocio: input.nombreNegocio,
+      montoCentavos: input.montoCentavos,
+      concepto: input.concepto,
+      fechaLimite: input.fechaLimite,
+    });
+    if (t.ok) return { ...t, canal: "whatsapp", viaPlantilla: true };
+    // Plantilla no entregó (SID inválido, número no apto, etc.): fallback libre.
+    console.warn("[twilio] plantilla recordatorio no entregó, fallback a envío libre:", t.error ?? "skipped");
+  }
+  const p = await sendProactivo({ to: input.to, body: input.fallbackBody });
+  return { ...p, viaPlantilla: false };
+}
+
+/**
  * Envío proactivo multicanal: intenta WhatsApp primero y cae a SMS si WhatsApp
  * no está configurado o falla. Devuelve el canal que efectivamente entregó.
  */

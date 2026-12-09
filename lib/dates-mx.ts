@@ -67,6 +67,18 @@ export function primerCobroMxIso(diaCobro: number, baseDate: Date = new Date()):
   return `${yy}-${mm}-${dd}`;
 }
 
+/** Formatea `YYYY-MM-DD` en español legible largo (ej. `15 de diciembre de 2026`). */
+export function fechaLargaMx(fechaIso: string): string {
+  const parsed = Date.parse(`${fechaIso}T12:00:00-06:00`);
+  if (!Number.isFinite(parsed)) return fechaIso;
+  return new Intl.DateTimeFormat("es-MX", {
+    timeZone: MX_TZ,
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(new Date(parsed));
+}
+
 /** Formatea una fecha `YYYY-MM-DD` en español de México legible (ej. `8 dic`). */
 export function formatearFechaCortaMx(fechaIso: string): string {
   const parsed = Date.parse(`${fechaIso}T12:00:00-06:00`);

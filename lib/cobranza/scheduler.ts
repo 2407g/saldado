@@ -4,12 +4,12 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAction } from "@/lib/audit";
-import { hoyMxIso } from "@/lib/dates-mx";
+import { hoyMxIso, fechaLargaMx } from "@/lib/dates-mx";
 import { decryptPhone, encryptPhone } from "@/lib/phone-crypto";
 import { listarAutorizacionesVencidas, avanzarProximoCobro } from "./autorizaciones";
 import { getNegocioConfig } from "@/lib/negocios";
 import { emitirCobroCodi } from "@/lib/cobros";
-import { sendProactivo } from "@/lib/messaging/twilio";
+import { sendProactivo, enviarRecordatorioProactivo } from "@/lib/messaging/twilio";
 import { iniciarLlamadaVapi } from "@/lib/vapi/call";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
 import { sincronizarPagosPendientesOrigen } from "@/lib/integraciones/push-estatus";
@@ -368,11 +368,19 @@ export async function ejecutarCicloAutonomo(input: {
 
         let detalle = `Cobro CoDi recurrente generado (Ref. #${cobro.numRef}) por $${(cobroMonto / 100).toFixed(2)}`;
         if (phone) {
-          const envio = await sendProactivo({
+          // Cobro recurrente que inicia el negocio → plantilla aprobada
+          // (fuera de 24 h). Fallback controlado a mensaje libre si no hay SID.
+          const bodyLibre = `Hola ${aut.clienteNombre}, este es tu cobro de ${aut.concepto} (${mesTexto}) de ${negocio.nombre}: $${(cobroMonto / 100).toFixed(2)} MXN (Ref. #${cobro.numRef}). Autorizaste este cobro recurrente; paga sin comisiones aquí: ${cobro.paymentUrl} — Para cancelarlo responde BAJA.`;
+          const envio = await enviarRecordatorioProactivo({
             to: phone.e164,
-            body: `Hola ${aut.clienteNombre}, este es tu cobro de ${aut.concepto} (${mesTexto}) de ${negocio.nombre}: $${(cobroMonto / 100).toFixed(2)} MXN (Ref. #${cobro.numRef}). Autorizaste este cobro recurrente; paga sin comisiones aquí: ${cobro.paymentUrl} — Para cancelarlo responde BAJA.`,
+            nombreCliente: aut.clienteNombre,
+            nombreNegocio: negocio.nombre,
+            montoCentavos: cobroMonto,
+            concepto: `${aut.concepto} ${mesTexto}`,
+            fechaLimite: fechaLargaMx(hoyIso),
+            fallbackBody: bodyLibre,
           });
-          detalle += envio.ok ? ` y enviado vía ${envio.canal}` : ` (sin envío: ${envio.error ?? "opcional"})`;
+          detalle += envio.ok ? ` y enviado vía ${envio.canal}${envio.viaPlantilla ? " (plantilla)" : ""}` : ` (sin envío: ${envio.error ?? "opcional"})`;
         }
 
         await avanzarProximoCobro(sb, aut);
