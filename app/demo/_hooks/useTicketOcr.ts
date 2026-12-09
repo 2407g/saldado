@@ -36,7 +36,7 @@ export interface OcrAssistState {
   warn?: string;
 }
 
-export const MAX_OCR_PER_SESSION = 5;
+export const MAX_OCR_PER_SESSION = 20;
 const OCR_USED_KEY = "saldado_ocr_used_v1";
 // Tipos que el servidor acepta tal cual (valida magic bytes JPEG/PNG/WEBP).
 // Cualquier otra imagen (p. ej. HEIC/HEIF de iPhone) se reconvierte a JPEG.

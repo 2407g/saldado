@@ -22,20 +22,20 @@ export async function POST(req: NextRequest) {
   const sid = existingSid ?? signSessionCookieValue().split(".")[0];
   const sessionKey = `${ip}:${sid}`;
 
-  const rlSession = await checkRateLimit(`ocr-session:${sessionKey}`, 5, 3_600_000, { failClosed: true });
+  const rlSession = await checkRateLimit(`ocr-session:${sessionKey}`, 20, 3_600_000, { failClosed: true });
   if (!rlSession.ok) {
     return NextResponse.json(
       {
         ok: false,
         error: "limite_sesion_ocr",
         remaining: 0,
-        detail: "Alcanzaste el límite de 5 lecturas OCR en esta sesión de prueba. Puedes capturar la deuda manualmente.",
+        detail: "Alcanzaste el límite de 20 lecturas OCR en esta sesión de prueba. Puedes capturar la deuda manualmente.",
       },
       { status: 429, headers: { "Retry-After": String(Math.ceil(rlSession.retryAfterMs / 1000)) } },
     );
   }
 
-  const rlIp = await checkRateLimit(`ocr-ip:${ip}`, 15, 600_000, { failClosed: true });
+  const rlIp = await checkRateLimit(`ocr-ip:${ip}`, 40, 600_000, { failClosed: true });
   if (!rlIp.ok) {
     return NextResponse.json(
       {
