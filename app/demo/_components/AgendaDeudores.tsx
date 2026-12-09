@@ -92,11 +92,26 @@ export default function AgendaDeudores({
 
   return (
     <div className="cc-agenda-card">
+      {/* Input de archivo "visually-hidden" (NO display:none): iOS Safari y
+          varios webviews Android bloquean `.click()` programático sobre un
+          input con display:none, así que el selector no abría en el celular.
+          `accept="image/*"` permite también fotos HEIC de iPhone y ofrece la
+          cámara; el formato se normaliza a JPEG en el cliente antes de subir. */}
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
-        style={{ display: "none" }}
+        accept="image/*"
+        style={{
+          position: "absolute",
+          width: 1,
+          height: 1,
+          padding: 0,
+          margin: -1,
+          overflow: "hidden",
+          clip: "rect(0 0 0 0)",
+          whiteSpace: "nowrap",
+          border: 0,
+        }}
         aria-label="Subir foto de ticket o nota para prellenar deuda"
         onChange={handleTicketFile}
       />

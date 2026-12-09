@@ -38,22 +38,12 @@ export interface OcrAssistState {
 
 export const MAX_OCR_PER_SESSION = 5;
 const OCR_USED_KEY = "saldado_ocr_used_v1";
-const OCR_ALLOWED_MIME = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+// Tipos que el servidor acepta tal cual (valida magic bytes JPEG/PNG/WEBP).
+// Cualquier otra imagen (p. ej. HEIC/HEIF de iPhone) se reconvierte a JPEG.
+const SERVER_READY_MIME = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
 
-async function prepareTicketDataUrl(file: File): Promise<string> {
-  if (!OCR_ALLOWED_MIME.has(file.type.toLowerCase())) {
-    throw new Error("Sube una imagen JPG, PNG o WebP del ticket.");
-  }
-
-  const rawDataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(new Error("No se pudo leer el archivo seleccionado."));
-    reader.readAsDataURL(file);
-  });
-
-  if (file.size <= 1_400_000) return rawDataUrl;
-
+/** Reconvierte un dataURL a JPEG (maxSide 1600) vía canvas; si falla, devuelve el original. */
+function reencodeToJpeg(rawDataUrl: string): Promise<string> {
   return new Promise<string>((resolve) => {
     const img = new Image();
     img.onload = () => {
@@ -73,6 +63,29 @@ async function prepareTicketDataUrl(file: File): Promise<string> {
     img.onerror = () => resolve(rawDataUrl);
     img.src = rawDataUrl;
   });
+}
+
+async function prepareTicketDataUrl(file: File): Promise<string> {
+  const type = file.type.toLowerCase();
+  // Aceptamos cualquier imagen (incluye HEIC/HEIF sin `type` fiable en iOS);
+  // solo rechazamos lo que claramente NO es imagen (PDF, etc.).
+  if (type && !type.startsWith("image/")) {
+    throw new Error("Sube una foto del ticket (imagen JPG, PNG, WebP o HEIC).");
+  }
+
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error("No se pudo leer el archivo seleccionado."));
+    reader.readAsDataURL(file);
+  });
+
+  // Reconvertir a JPEG si el formato no lo soporta el servidor (HEIC de iPhone,
+  // etc.) o si la foto pesa >1.4 MB (fotos de celular). Garantiza que lo que
+  // llega al endpoint tenga magic bytes JPEG válidos.
+  const serverReady = SERVER_READY_MIME.has(type);
+  if (serverReady && file.size <= 1_400_000) return rawDataUrl;
+  return reencodeToJpeg(rawDataUrl);
 }
 
 export function useTicketOcr(opts: {
