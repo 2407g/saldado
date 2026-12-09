@@ -285,6 +285,15 @@ export default function Home() {
 
       <footer className="landing-footer">
         <div>
+          {/* Lockup de marca comercial × empresa legal (para validación Meta). */}
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+            <SaldadoLogo size={26} />
+            <span style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-0.01em" }}>Saldado</span>
+            <span style={{ color: "var(--muted)", fontWeight: 300, fontSize: 16, margin: "0 2px" }} aria-hidden>
+              ×
+            </span>
+            <span style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-0.01em", color: "var(--gold)" }}>Aurbit LLC</span>
+          </div>
           SALDADO · COBRANZA AUTÓNOMA · HACKATÓN MÉXICO 2026
           <div style={{ marginTop: 6, fontWeight: 600, color: "var(--gold)" }}>
             © 2026 Saldado — Un producto operado por Aurbit LLC
