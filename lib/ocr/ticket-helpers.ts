@@ -68,14 +68,15 @@ export async function callClaudeTool<T>(params: {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), OCR_TIMEOUT_MS);
 
-  // tool_choice "tool"/"any" ya no se admite en Claude 5.x (p. ej. Sonnet 5.5
-  // responde 400). Se intenta forzar la tool y, si el modelo no lo soporta, se
-  // reintenta con "auto" (el prompt ya exige llamar la tool obligatoriamente).
-  const buildBody = (toolChoice: Record<string, unknown>) =>
-    JSON.stringify({
+  // Claude 5.x deprecó tanto `tool_choice` forzado ("tool"/"any") como
+  // `temperature` (ambos devuelven 400). Primer intento al estilo clásico
+  // (forzado + temperature 0, que Haiku/3.5 sí admiten); si el modelo se queja
+  // de alguno, se reintenta en modo Claude 5: tool_choice "auto" y sin
+  // temperature (el prompt ya exige llamar la tool obligatoriamente).
+  const buildBody = (opts: { forceTool: boolean; withTemperature: boolean }) => {
+    const body: Record<string, unknown> = {
       model: params.model,
       max_tokens: params.maxTokens,
-      temperature: 0,
       messages: [
         {
           role: "user",
@@ -86,26 +87,29 @@ export async function callClaudeTool<T>(params: {
         },
       ],
       tools: [{ name: params.toolName, description: params.toolDescription, input_schema: params.inputSchema }],
-      tool_choice: toolChoice,
-    });
+      tool_choice: opts.forceTool ? { type: "tool", name: params.toolName } : { type: "auto" },
+    };
+    if (opts.withTemperature) body.temperature = 0;
+    return JSON.stringify(body);
+  };
 
-  const callOnce = (toolChoice: Record<string, unknown>) =>
+  const callOnce = (opts: { forceTool: boolean; withTemperature: boolean }) =>
     fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       signal: controller.signal,
       headers: { "x-api-key": params.apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: buildBody(toolChoice),
+      body: buildBody(opts),
     });
 
   try {
-    let res = await callOnce({ type: "tool", name: params.toolName });
+    let res = await callOnce({ forceTool: true, withTemperature: true });
 
     if (!res.ok) {
       let errBody = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
       const detail = errBody?.error?.message ?? `Anthropic HTTP ${res.status}`;
-      // Modelo que no admite tool_choice forzado → reintentar con "auto".
-      if (res.status === 400 && /tool_choice/i.test(detail)) {
-        res = await callOnce({ type: "auto" });
+      // Modelo Claude 5.x: reintentar sin tool_choice forzado y sin temperature.
+      if (res.status === 400 && /tool_choice|temperature/i.test(detail)) {
+        res = await callOnce({ forceTool: false, withTemperature: false });
         if (!res.ok) {
           errBody = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
           return { ok: false, status: res.status, detail: errBody?.error?.message ?? `Anthropic HTTP ${res.status}` };
