@@ -68,56 +68,51 @@ export async function callClaudeTool<T>(params: {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), OCR_TIMEOUT_MS);
 
-  try {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        "x-api-key": params.apiKey,
-        "anthropic-version": "2023-06-01",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        model: params.model,
-        max_tokens: params.maxTokens,
-        temperature: 0,
-        messages: [
-          {
-            role: "user",
-            content: [
-              {
-                type: "image",
-                source: {
-                  type: "base64",
-                  media_type: params.mediaType,
-                  data: params.base64Data,
-                },
-              },
-              {
-                type: "text",
-                text: params.prompt,
-              },
-            ],
-          },
-        ],
-        tools: [
-          {
-            name: params.toolName,
-            description: params.toolDescription,
-            input_schema: params.inputSchema,
-          },
-        ],
-        tool_choice: { type: "tool", name: params.toolName },
-      }),
+  // tool_choice "tool"/"any" ya no se admite en Claude 5.x (p. ej. Sonnet 5.5
+  // responde 400). Se intenta forzar la tool y, si el modelo no lo soporta, se
+  // reintenta con "auto" (el prompt ya exige llamar la tool obligatoriamente).
+  const buildBody = (toolChoice: Record<string, unknown>) =>
+    JSON.stringify({
+      model: params.model,
+      max_tokens: params.maxTokens,
+      temperature: 0,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "image", source: { type: "base64", media_type: params.mediaType, data: params.base64Data } },
+            { type: "text", text: params.prompt },
+          ],
+        },
+      ],
+      tools: [{ name: params.toolName, description: params.toolDescription, input_schema: params.inputSchema }],
+      tool_choice: toolChoice,
     });
 
+  const callOnce = (toolChoice: Record<string, unknown>) =>
+    fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      signal: controller.signal,
+      headers: { "x-api-key": params.apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: buildBody(toolChoice),
+    });
+
+  try {
+    let res = await callOnce({ type: "tool", name: params.toolName });
+
     if (!res.ok) {
-      const errBody = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-      return {
-        ok: false,
-        status: res.status,
-        detail: errBody?.error?.message ?? `Anthropic HTTP ${res.status}`,
-      };
+      let errBody = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+      const detail = errBody?.error?.message ?? `Anthropic HTTP ${res.status}`;
+      // Modelo que no admite tool_choice forzado → reintentar con "auto".
+      if (res.status === 400 && /tool_choice/i.test(detail)) {
+        res = await callOnce({ type: "auto" });
+        if (!res.ok) {
+          errBody = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+          return { ok: false, status: res.status, detail: errBody?.error?.message ?? `Anthropic HTTP ${res.status}` };
+        }
+      } else {
+        return { ok: false, status: res.status, detail };
+      }
     }
 
     const data = (await res.json()) as {

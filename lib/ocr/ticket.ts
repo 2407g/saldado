@@ -182,9 +182,10 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
   // centavos"). Se intenta el modelo más capaz y se degrada si no está
   // disponible en la cuenta (404/400). El modelo que funcione se reutiliza en
   // las pasadas de verificación para que el voto de mayoría sea homogéneo.
+  // Cadena propia del OCR (NO usa ANTHROPIC_MODEL global: apuntaba a un Sonnet
+  // ya retirado). Sonnet 5.5 primero por precisión; Haiku como respaldo.
   const modelCandidates = [
     "claude-sonnet-5-5",
-    serverEnv.anthropicModel?.trim(),
     "claude-haiku-4-5-20251001",
     "claude-3-5-haiku-latest",
   ].filter((m, i, arr): m is string => Boolean(m) && arr.indexOf(m) === i);
