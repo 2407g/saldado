@@ -284,7 +284,12 @@ export default function Home() {
       </section>
 
       <footer className="landing-footer">
-        <div>SALDADO · COBRANZA AUTÓNOMA · HACKATÓN MÉXICO 2026</div>
+        <div>
+          SALDADO · COBRANZA AUTÓNOMA · HACKATÓN MÉXICO 2026
+          <div style={{ marginTop: 6, fontWeight: 600, color: "var(--gold)" }}>
+            © 2026 Saldado — Un producto operado por Aurbit LLC
+          </div>
+        </div>
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
           <span>
             Cobro CoDi directo a la cuenta del propio negocio vía pey. Sin agregación de terceros, sin
