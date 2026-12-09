@@ -18,7 +18,8 @@ REGLAS ESTRICTAS DE TRANSCRIPCIÓN (0 ALUCINACIONES):
    - \`iva\`: Monto numérico exacto de IVA/impuesto (0 si no desglosa IVA).
    - \`descuento\`: Monto positivo de descuento total (0 si no hay descuento).
    - \`total\`: El \`TOTAL\` FINAL a pagar impreso en el ticket/factura. NO uses "EFECTIVO", "RECIBIDO", "CAMBIO", "PROPINA", "SUBTOTAL" ni puntos de lealtad.
-   - \`total_linea_texto\`: ANTES de poner \`total\`, transcribe literalmente, dígito por dígito, el texto de la línea del TOTAL tal como está impreso (p. ej. "$4,398.65"). El campo \`total\` debe ser IDÉNTICO a esa transcripción: nunca lo calcules como subtotal + IVA, nunca lo "corrijas" para que cuadre con el desglose. Si la línea del TOTAL no es legible, pon "" y baja \`confianza_monto\` a 50 o menos.
+   - \`total_linea_texto\`: ANTES de poner \`total\`, transcribe literalmente, dígito por dígito, el texto de la línea del TOTAL tal como está impreso (p. ej. "$4,398.65"). El campo \`total\` debe ser IDÉNTICO a esa transcripción: nunca lo calcules como subtotal + IVA, nunca lo "corrijas" para que cuadre con el desglose.
+   - \`total_en_letra\`: Muchos tickets imprimen el importe EN PALABRAS (línea "Letra:", "Son:", "Importe con letra" o similar), con texto grande y legible, p. ej. "Cuatro Mil Trescientos Noventa Y Ocho Pesos 65/100 M.N". Transcríbela aquí tal cual. Es tu RED DE SEGURIDAD para el monto: si los dígitos del TOTAL están borrosos pero esta línea en palabras SÍ se lee, CONVIERTE las palabras a número y pon ese valor en \`total\` (ej. "Cuatro Mil Trescientos Noventa Y Ocho Pesos 65/100" → 4398.65). NUNCA dejes \`total\` en 0 si puedes leer el importe en dígitos O en palabras. Si de plano ni dígitos ni palabras son legibles, pon \`total: 0\` y \`confianza_monto\` ≤ 30.
 7. \`celular\`: Devuelve "" vacío salvo que aparezca explícitamente un número **celular** (etiquetado como \`Cel\`, \`Celular\`, \`Móvil\`, \`WhatsApp\`) completo de 10 dígitos sin enmascarar. Si solo aparece un \`Tel:\` / \`Ph:\` comercial de sucursal o viene enmascarado (\`****\`), pon "".
 8. \`confianza_general\`, \`confianza_monto\`, \`confianza_referencia\`: Enteros de 0 a 100 según nitidez real. SÉ ESTRICTO: si un logotipo, marca de agua, doblez, sombra o desenfoque toca o cruza algún dígito/letra de \`numero_ticket\`, pon \`confianza_referencia\` ESTRICTAMENTE MENOR A 95 (ej. 70-89).
 9. Pon \`es_ticket_valido: false\` ÚNICAMENTE si la imagen está completamente en blanco/negra o claramente NO es un recibo (p. ej. una selfie, un paisaje o un documento ajeno). Si SÍ es un ticket/factura/recibo aunque sea de BAJA calidad —borroso, térmico tenue, con reflejos, comprimido o fotografiado en ángulo— márcalo \`es_ticket_valido: true\`, EXTRAE todo lo que alcances a leer (sobre todo negocio y la línea TOTAL) y refleja la incertidumbre BAJANDO las confianzas; NO lo rechaces por baja calidad.`;
@@ -54,6 +55,7 @@ export const PASS1_SCHEMA = {
     descuento: { type: "number" },
     total: { type: "number" },
     total_linea_texto: { type: "string" },
+    total_en_letra: { type: "string" },
     celular: { type: "string" },
     confianza_general: { type: "integer", minimum: 0, maximum: 100 },
     confianza_monto: { type: "integer", minimum: 0, maximum: 100 },
