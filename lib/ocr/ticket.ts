@@ -208,9 +208,12 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
       break;
     }
     console.error(`[ocr] modelo rechazado "${model}": status=${pass1.status} detail=${pass1.detail}`);
-    // Solo seguir probando otros modelos si el actual no existe/está mal
-    // identificado; ante cualquier otro error (auth, red, límite) parar.
-    if (pass1.status !== 404 && pass1.status !== 400) break;
+    // Seguir al siguiente modelo si: no existe/mal identificado (404/400) o no
+    // devolvió estructura (502). Este último caso cubre a Sonnet 5.x bajo
+    // tool_choice "auto" cuando responde texto en vez de llamar la tool (fotos
+    // difíciles): se cae a Haiku, que SÍ fuerza la tool y nunca deja la lectura
+    // "en 0". Ante auth/red/límite (401/403/429/504) se detiene.
+    if (pass1.status !== 404 && pass1.status !== 400 && pass1.status !== 502) break;
   }
 
   if (!pass1 || !pass1.ok) {
