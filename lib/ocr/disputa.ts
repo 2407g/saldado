@@ -27,6 +27,8 @@ export interface LecturaOcr {
   total: number;
   /** Transcripción literal, dígito por dígito, de la línea TOTAL impresa. */
   totalLineaTexto: string;
+  /** Importe en palabras tal como lo transcribe el modelo (puede venir vacío). */
+  totalEnLetra?: string;
   numeroTicket: string;
   confianzaMonto: number;
   confianzaReferencia: number;
@@ -52,6 +54,110 @@ export function parseTotalLineaTexto(texto: string): number | null {
 
 function cap50(n: number): number {
   return Math.min(Math.max(0, Math.round(n)), 50);
+}
+
+const PALABRAS_NUMERO: Record<string, number> = {
+  cero: 0, uno: 1, un: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7,
+  ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, trece: 13, catorce: 14,
+  quince: 15, dieciseis: 16, diecisiete: 17, dieciocho: 18, diecinueve: 19,
+  veinte: 20, veintiuno: 21, veintidos: 22, veintitres: 23, veinticuatro: 24,
+  veinticinco: 25, veintiseis: 26, veintisiete: 27, veintiocho: 28,
+  veintinueve: 29, treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60,
+  setenta: 70, ochenta: 80, noventa: 90, cien: 100, ciento: 100,
+  doscientos: 200, trescientos: 300, cuatrocientos: 400, quinientos: 500,
+  seiscientos: 600, setecientos: 700, ochocientos: 800, novecientos: 900,
+};
+
+/**
+ * Convierte el importe en palabras a número.
+ * Ej: "Cuatro Mil Trescientos Noventa Y Ocho Pesos 65/100 M.N." -> 4398.65.
+ * Solo entiende centavos en forma "65/100" o "65 centavos"; sin centavos
+ * legibles devuelve el entero. null si no hay palabras numéricas.
+ */
+export function parseTotalEnLetra(texto: string | undefined | null): number | null {
+  if (!texto) return null;
+  let t = texto
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9/\s]/g, " ");
+  let centavos = 0;
+  const slash = /(\d{1,3})\s*\/\s*100/.exec(t);
+  if (slash) {
+    centavos = Number(slash[1]);
+    t = t.replace(slash[0], " ");
+  } else {
+    const cent = /(\d{1,3})\s*centavos/.exec(t);
+    if (cent) {
+      centavos = Number(cent[1]);
+      t = t.replace(cent[0], " ");
+    }
+  }
+  const tokens = t.split(/\s+/).filter((w) => w && w !== "y" && w !== "con" && w !== "pesos" && w !== "peso" && w !== "mn" && w !== "m" && w !== "n" && w !== "son");
+  let total = 0;
+  let actual = 0;
+  let visto = false;
+  for (const token of tokens) {
+    if (token === "mil") {
+      total += (actual || 1) * 1000;
+      actual = 0;
+      visto = true;
+      continue;
+    }
+    if (token === "millon" || token === "millones") {
+      total += (actual || 1) * 1_000_000;
+      actual = 0;
+      visto = true;
+      continue;
+    }
+    const v = PALABRAS_NUMERO[token];
+    if (v === undefined) continue;
+    visto = true;
+    actual = v >= 100 ? (actual === 0 ? v : actual * v) : actual + v;
+  }
+  total += actual;
+  if (!visto || total <= 0) return null;
+  return Math.round((total + centavos / 100) * 100) / 100;
+}
+
+/**
+ * Corrección conservadora de folio: si dos lecturas tienen la misma longitud
+ * y difieren SOLO donde una trae "I"/"l" y la otra "1", se adopta la versión
+ * con "1" (el dígito es más probable en un folio). Cualquier otra diferencia
+ * devuelve null y el folio queda en disputa.
+ */
+export function corregirFolioConfusion(a: string, b: string): string | null {
+  if (!a || !b || a.length !== b.length) return null;
+  let out = "";
+  let difiere = false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === b[i]) {
+      out += a[i];
+    } else if (((a[i] === "I" || a[i] === "l") && b[i] === "1") || ((b[i] === "I" || b[i] === "l") && a[i] === "1")) {
+      out += "1";
+      difiere = true;
+    } else {
+      return null;
+    }
+  }
+  return difiere ? out : null;
+}
+
+/**
+ * Total efectivo de una lectura: la transcripción literal de la línea TOTAL
+ * manda sobre el número (si el modelo derivó el total por aritmética, la
+ * transcripción lo corrige); si el total es 0 y hay importe en palabras, se
+ * adopta el de las palabras. `adoptado` indica que el valor numérico fue
+ * corregido por una de estas fuentes y por tanto va con confianza capada.
+ */
+function totalEfectivo(l: LecturaOcr): { total: number; adoptado: boolean } {
+  const transcrito = parseTotalLineaTexto(l.totalLineaTexto);
+  if (transcrito !== null) return { total: transcrito, adoptado: transcrito !== l.total };
+  if (l.total <= 0) {
+    const enLetra = parseTotalEnLetra(l.totalEnLetra);
+    if (enLetra !== null) return { total: enLetra, adoptado: true };
+  }
+  return { total: l.total, adoptado: false };
 }
 
 /**
@@ -93,42 +199,48 @@ export function votarFolio(
 }
 
 export function resolverDisputaOcr(pass1: LecturaOcr, pass2: LecturaOcr | null): DisputaOcrResuelta {
-  let total = pass1.total;
+  // 1. Cada pasada debe cuadrar con su propia transcripción literal (y, si el
+  // total es 0, con el importe en palabras): la transcripción manda y se
+  // ADOPTA su valor, no solo se marca la disputa. Antes, un total de 0 se
+  // quedaba en 0 aunque la línea TOTAL estuviera bien transcrita.
+  const e1 = totalEfectivo(pass1);
+  let total = e1.total;
   let numeroTicket = pass1.numeroTicket;
-  let confianzaMonto = pass1.confianzaMonto;
+  let confianzaMonto = e1.adoptado ? cap50(pass1.confianzaMonto) : pass1.confianzaMonto;
   let confianzaReferencia = pass1.confianzaReferencia;
-  let totalEnDisputa = false;
+  let totalEnDisputa = e1.adoptado;
   let referenciaEnDisputa = false;
-
-  // 1. Cada pasada debe cuadrar con su propia transcripción literal.
-  const transcrito1 = parseTotalLineaTexto(pass1.totalLineaTexto);
-  if (transcrito1 !== null && Math.abs(transcrito1 - pass1.total) > 0.01) {
-    totalEnDisputa = true;
-    confianzaMonto = cap50(confianzaMonto);
-  }
 
   if (!pass2) {
     return { total, numeroTicket, confianzaMonto, confianzaReferencia, totalEnDisputa, referenciaEnDisputa };
   }
 
-  const transcrito2 = parseTotalLineaTexto(pass2.totalLineaTexto);
-  if (transcrito2 !== null && Math.abs(transcrito2 - pass2.total) > 0.01) {
+  const e2 = totalEfectivo(pass2);
+  if (e2.adoptado) {
     totalEnDisputa = true;
     confianzaMonto = cap50(Math.min(confianzaMonto, pass2.confianzaMonto));
   }
 
   // 2. Las dos pasadas deben coincidir entre sí (lecturas independientes).
-  if (pass2.total > 0 && Math.abs(pass2.total - total) > 0.01) {
+  if (e2.total > 0 && Math.abs(e2.total - total) > 0.01) {
     totalEnDisputa = true;
     if (pass2.confianzaMonto > confianzaMonto) {
-      total = pass2.total;
+      total = e2.total;
     }
     confianzaMonto = cap50(Math.max(confianzaMonto, pass2.confianzaMonto));
-  } else if (pass2.total > 0) {
+  } else if (e2.total > 0) {
     confianzaMonto = Math.max(confianzaMonto, pass2.confianzaMonto);
   }
 
-  if (pass2.numeroTicket && pass2.numeroTicket !== numeroTicket) {
+  // Folio: si las dos lecturas difieren SOLO por confusión 1<->I, se adopta
+  // la versión con "1" (con disputa y confianza capada); cualquier otra
+  // diferencia queda en disputa con el valor de mayor confianza.
+  const folioCorregido = corregirFolioConfusion(pass1.numeroTicket, pass2.numeroTicket);
+  if (folioCorregido) {
+    numeroTicket = folioCorregido;
+    referenciaEnDisputa = true;
+    confianzaReferencia = cap50(Math.max(confianzaReferencia, pass2.confianzaReferencia));
+  } else if (pass2.numeroTicket && pass2.numeroTicket !== numeroTicket) {
     referenciaEnDisputa = true;
     if (pass2.confianzaReferencia > confianzaReferencia) {
       numeroTicket = pass2.numeroTicket;

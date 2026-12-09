@@ -37,7 +37,8 @@ export function buildPass2Prompt(): string {
 Tu ÚNICA misión es verificar la imagen con lupa y llamar a \`verificar_total_y_folio\`:
 1. Transcribe PRIMERO, dígito por dígito, la línea del **TOTAL FINAL A PAGAR** en \`total_linea_texto\` (diferenciándolo de EFECTIVO, TARJETA, CAMBIO o PUNTOS) y pon en \`total\` exactamente ese mismo número. El TOTAL impreso manda: NUNCA calcules total = subtotal + IVA; si la suma del desglose no cuadra con el TOTAL impreso, reporta el TOTAL impreso tal cual y baja tu confianza. Re-lee también la línea de \`SUBTOTAL\` / \`BASE\`, la línea de \`IVA\` / \`IMPUESTO\` (sumando si hay más de un impuesto explícito) y la línea de \`DESCUENTO\` (si existe), solo como desglose informativo. NO promedies ni ajustes dígitos para que "cuadre": reporta exactamente lo que está impreso.
 2. Re-lee carácter por carácter el **NÚMERO DE TICKET / FOLIO / ORDEN**, prestando atención extrema a caracteres semi-tapados por logos/marcas de agua y a \`0\` vs \`O\`, \`1\` vs \`I\`, \`8\` vs \`B\`, \`8\` vs \`E\`, \`6\` vs \`G\`, \`2\` vs \`Z\`, \`4\` vs \`A\` (una \`E\` nunca es \`8\`). NO OMITAS letras intercaladas entre dígitos (es el error más común: p. ej. en "0041BC1A1872" no te saltes la "B" ni la "C"). Cuenta los caracteres y transcríbelos TODOS. Ignora prefijos de etiqueta como "Ticket:", "Folio:", "Orden #", "No.".
-3. Asigna \`confianza_monto\` (0-100) y \`confianza_referencia\` (0-100) según tu certeza visual real carácter por carácter (si algún carácter está tocado por un logo o doblez, baja \`confianza_referencia\` por debajo de 95). Si no estás seguro del TOTAL o del folio, pon la confianza en 50 o menos: es mejor pedir revisión manual que inventar un dato.`;
+3. Asigna \`confianza_monto\` (0-100) y \`confianza_referencia\` (0-100) según tu certeza visual real carácter por carácter (si algún carácter está tocado por un logo o doblez, baja \`confianza_referencia\` por debajo de 95). Si no estás seguro del TOTAL o del folio, pon la confianza en 50 o menos: es mejor pedir revisión manual que inventar un dato.
+4. Transcribe también el importe en palabras en \`total_en_letra\` si el ticket lo imprime (línea "Son:", "Letra:" o similar), tal cual: es la red de seguridad del monto si los dígitos del TOTAL están borrosos.`;
 }
 
 export const PASS1_SCHEMA = {
@@ -89,6 +90,7 @@ export const PASS2_SCHEMA = {
     descuento: { type: "number" },
     total: { type: "number" },
     total_linea_texto: { type: "string" },
+    total_en_letra: { type: "string" },
     numero_ticket: { type: "string" },
     confianza_monto: { type: "integer", minimum: 0, maximum: 100 },
     confianza_referencia: { type: "integer", minimum: 0, maximum: 100 },

@@ -4,7 +4,13 @@
  */
 import { serverEnv } from "@/lib/env";
 import { PASS1_PROMPT, PASS1_SCHEMA, PASS2_SCHEMA, buildPass2Prompt } from "./ticket-prompts";
-import { resolverDisputaOcr, votarTotal, votarFolio } from "./disputa";
+import {
+  parseTotalEnLetra,
+  parseTotalLineaTexto,
+  resolverDisputaOcr,
+  votarFolio,
+  votarTotal,
+} from "./disputa";
 import {
   callClaudeTool,
   clampPct,
@@ -77,6 +83,7 @@ interface Pass1ToolInput {
   descuento?: number;
   total?: number;
   total_linea_texto?: string;
+  total_en_letra?: string;
   celular?: string;
   confianza_general?: number;
   confianza_monto?: number;
@@ -90,6 +97,7 @@ interface Pass2ToolInput {
   descuento?: number;
   total?: number;
   total_linea_texto?: string;
+  total_en_letra?: string;
   numero_ticket?: string;
   confianza_monto?: number;
   confianza_referencia?: number;
@@ -280,6 +288,7 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
   let segundaPasada = false;
   let totalEnDisputa = false;
   let referenciaEnDisputa = false;
+  let totalEnLetraPass2: string | undefined;
   const pass2 = await callClaudeTool<Pass2ToolInput>({
     apiKey,
     model: modelUsed,
@@ -299,6 +308,7 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
   if (pass2.ok) {
     segundaPasada = true;
     const p2 = pass2.input;
+    totalEnLetraPass2 = typeof p2.total_en_letra === "string" ? p2.total_en_letra : undefined;
     const p2Total = roundMoney(p2.total);
     const p2Folio = sanitizeAlphanumericRef(p2.numero_ticket);
     const p2ConfMonto = clampPct(p2.confianza_monto, confianzaMonto);
@@ -310,6 +320,7 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
       {
         total,
         totalLineaTexto: typeof p1.total_linea_texto === "string" ? p1.total_linea_texto : "",
+        totalEnLetra: typeof p1.total_en_letra === "string" ? p1.total_en_letra : undefined,
         numeroTicket,
         confianzaMonto,
         confianzaReferencia,
@@ -317,6 +328,7 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
       {
         total: p2Total,
         totalLineaTexto: typeof p2.total_linea_texto === "string" ? p2.total_linea_texto : "",
+        totalEnLetra: totalEnLetraPass2,
         numeroTicket: p2Folio,
         confianzaMonto: p2ConfMonto,
         confianzaReferencia: p2ConfRef,
@@ -389,23 +401,42 @@ export async function extractTicketFieldsFromDataUrl(imageDataUrl: string): Prom
   // pero ninguna pasada logró leer el total (foto marginal + no-determinismo
   // del modelo), una lectura extra enfocada evita que el formulario quede con
   // monto en 0. El total recuperado va con confianza ≤50 (revisión manual).
+  // Primero se usan los respaldos que ya tenemos en mano, sin otra llamada:
+  // la transcripción literal de la línea TOTAL y el importe en palabras de
+  // ambas pasadas. (Si la pasada 2 falló, el resolver nunca corrió y estos
+  // son el único camino para no dejar el monto en 0.)
   if (total <= 0 && (negocio || numeroTicket)) {
-    const passT = await callClaudeTool<Pass2ToolInput>({
-      apiKey,
-      model: modelUsed,
-      mediaType,
-      base64Data,
-      prompt: buildPass2Prompt(),
-      toolName: "verificar_total_y_folio",
-      toolDescription: "Lectura enfocada SOLO en el TOTAL impreso del ticket.",
-      inputSchema: PASS2_SCHEMA,
-      maxTokens: 350,
-    });
-    if (passT.ok) {
-      const tt = roundMoney(passT.input.total);
-      if (tt > 0) {
-        total = tt;
-        confianzaMonto = Math.min(50, clampPct(passT.input.confianza_monto, 40));
+    const respaldoLocal =
+      parseTotalLineaTexto(typeof p1.total_linea_texto === "string" ? p1.total_linea_texto : "") ??
+      parseTotalEnLetra(typeof p1.total_en_letra === "string" ? p1.total_en_letra : undefined) ??
+      parseTotalEnLetra(totalEnLetraPass2);
+    if (respaldoLocal !== null && respaldoLocal > 0) {
+      total = respaldoLocal;
+      confianzaMonto = Math.min(50, confianzaMonto || 40);
+      totalEnDisputa = true;
+    } else {
+      const passT = await callClaudeTool<Pass2ToolInput>({
+        apiKey,
+        model: modelUsed,
+        mediaType,
+        base64Data,
+        prompt: buildPass2Prompt(),
+        toolName: "verificar_total_y_folio",
+        toolDescription: "Lectura enfocada SOLO en el TOTAL impreso del ticket.",
+        inputSchema: PASS2_SCHEMA,
+        maxTokens: 350,
+      });
+      if (passT.ok) {
+        const tt =
+          roundMoney(passT.input.total) ||
+          (parseTotalLineaTexto(typeof passT.input.total_linea_texto === "string" ? passT.input.total_linea_texto : "") ??
+            parseTotalEnLetra(typeof passT.input.total_en_letra === "string" ? passT.input.total_en_letra : undefined) ??
+            0);
+        if (tt > 0) {
+          total = tt;
+          confianzaMonto = Math.min(50, clampPct(passT.input.confianza_monto, 40));
+          totalEnDisputa = true;
+        }
       }
     }
   }
