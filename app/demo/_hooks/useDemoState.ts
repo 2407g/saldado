@@ -27,6 +27,7 @@ import type { AgendaFormState } from "./useTicketOcr";
 
 const THEME_STORAGE_KEY = "saldado_theme";
 const CHAT_STORAGE_KEY = "saldado_chat_v1";
+const WIZARD_SEEN_KEY = "saldado_wizard_seen_v1";
 
 export function useDemoState(params: {
   initialCuentas: Cuenta[];
@@ -57,10 +58,33 @@ export function useDemoState(params: {
   const [searchQuery, setSearchQuery] = useState("");
   const [descuentoPctByCuenta, setDescuentoPctByCuenta] = useState<Record<string, number>>({});
 
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardMode, setWizardMode] = useState<"welcome" | "step" | "menu">("welcome");
+  const [wizardStep, setWizardStep] = useState(0);
+
+  const cerrarWizard = useCallback(() => {
+    setWizardOpen(false);
+    try {
+      window.localStorage.setItem(WIZARD_SEEN_KEY, "1");
+    } catch (err) {
+      console.warn("[demo] error guardando wizard visto:", err instanceof Error ? err.message : "error");
+    }
+  }, []);
+
+  const abrirMenuAyuda = useCallback(() => {
+    setWizardMode("menu");
+    setWizardOpen(true);
+  }, []);
+
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
       if (saved === "light" || saved === "dark") setTheme(saved);
+      const wizardSeen = window.localStorage.getItem(WIZARD_SEEN_KEY);
+      if (!wizardSeen) {
+        setWizardMode("welcome");
+        setWizardOpen(true);
+      }
     } catch (err) {
       console.warn("[demo] localStorage no disponible:", err instanceof Error ? err.message : "error");
     }
@@ -363,5 +387,7 @@ export function useDemoState(params: {
     activeCuenta, activePlan, activeProntoPagoPct, saldoCuentaActiva, cuotaActivaCentavos,
     cuotaNumeroActual, totalCuotasPlan, montoACobrar, kpis,
     recargarVistas, cargarDetalle, renderCobroVisual, reiniciarDemo,
+    wizardOpen, setWizardOpen, wizardMode, setWizardMode, wizardStep, setWizardStep,
+    cerrarWizard, abrirMenuAyuda,
   };
 }

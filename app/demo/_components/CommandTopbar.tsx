@@ -6,7 +6,7 @@
  * Derecha: botón pill "Claro"/"Oscuro" y CTA dorado "Cóbrame ($1.00)"
  */
 import Link from "next/link";
-import { MoonIcon, SaldadoCheckLogo, SunIcon, ZapIcon } from "@/components/Icons";
+import { HelpCircleIcon, MoonIcon, PlugIcon, SaldadoCheckLogo, SunIcon, ZapIcon } from "@/components/Icons";
 
 export type TopView =
   | "cobranza"
@@ -34,11 +34,15 @@ export default function CommandTopbar({
   onToggleTheme,
   activeView,
   onOpenPiloto,
+  onOpenHelp,
+  onOpenMcp,
 }: {
   theme: "dark" | "light";
   onToggleTheme: () => void;
   activeView: TopView;
   onOpenPiloto: () => void;
+  onOpenHelp: () => void;
+  onOpenMcp: () => void;
 }) {
   return (
     <header className="cc-topbar">
@@ -51,6 +55,15 @@ export default function CommandTopbar({
       </div>
 
       <div className="cc-topbar-right">
+        <button type="button" className="cc-mcp-btn" onClick={onOpenMcp} title="Conectar otra IA a Saldado vía MCP">
+          <PlugIcon size={14} />
+          <span>Conectar IA (MCP)</span>
+        </button>
+
+        <button type="button" className="cc-help-btn" onClick={onOpenHelp} title="Menú de ayuda e instrucciones">
+          <HelpCircleIcon size={16} />
+        </button>
+
         <button
           type="button"
           className="cc-theme-btn"

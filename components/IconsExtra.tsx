@@ -156,6 +156,16 @@ export function WhatsAppIcon({ size = 16, ...props }: IconProps) {
   );
 }
 
+export function HelpCircleIcon({ size = 16, ...props }: IconProps) {
+  return (
+    <svg {...svgBaseProps(size, props)}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M9.1 9a2.9 2.9 0 0 1 5.6 1c0 1.9-2.7 2.1-2.7 4" />
+      <path d="M12 17h.01" />
+    </svg>
+  );
+}
+
 export function SaldadoCheckLogo({ size = 26, ...props }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 28 28" fill="none" aria-hidden="true" {...props}>

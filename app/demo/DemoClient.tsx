@@ -12,6 +12,8 @@ import CommandTopbar from "./_components/CommandTopbar";
 import DemoSecondaryViews from "./_components/DemoSecondaryViews";
 import FlujoCobroPanel from "./_components/FlujoCobroPanel";
 import KpiSummaryRow from "./_components/KpiSummaryRow";
+import OnboardingWizard from "./_components/OnboardingWizard";
+import { ONBOARDING_STEPS } from "./_components/onboarding-data";
 import SessionStatusBar from "./_components/SessionStatusBar";
 import type { AbonoDetalle, ChannelStatus, Cuenta, DemoVistasSnapshot, PlanResumen } from "./_components/types";
 import { useCarteraActions } from "./_hooks/useCarteraActions";
@@ -102,6 +104,17 @@ export default function DemoClient({
     cargarDetalle: s.cargarDetalle,
   });
 
+  function abrirPasoMcp() {
+    s.setWizardMode("step");
+    s.setWizardStep(ONBOARDING_STEPS.length - 1);
+    s.setWizardOpen(true);
+  }
+
+  function terminarWizard() {
+    s.cerrarWizard();
+    s.setShowPilotoModal(true);
+  }
+
   function handleSelectNav(nav: NavId) {
     s.setActiveNav(nav);
     s.setActiveView(nav);
@@ -165,7 +178,10 @@ export default function DemoClient({
     <div className="demo-shell" data-theme={s.theme}>
       <CommandSidebar activeNav={s.activeNav} onSelectNav={handleSelectNav} />
       <div className="cc-main">
-        <CommandTopbar theme={s.theme} onToggleTheme={s.toggleTheme} activeView={s.activeView} onOpenPiloto={() => s.setShowPilotoModal(true)} />
+        <CommandTopbar
+          theme={s.theme} onToggleTheme={s.toggleTheme} activeView={s.activeView}
+          onOpenPiloto={() => s.setShowPilotoModal(true)} onOpenHelp={s.abrirMenuAyuda} onOpenMcp={abrirPasoMcp}
+        />
         <SessionStatusBar channels={channels} onResetDemo={s.reiniciarDemo} />
         <main className={`cc-content ${s.activeView !== "cobranza" ? "cc-content-scroll" : ""}`}>
           {s.activeView === "cobranza" && (
@@ -237,6 +253,26 @@ export default function DemoClient({
           />
         </main>
       </div>
+
+      <OnboardingWizard
+        open={s.wizardOpen}
+        mode={s.wizardMode}
+        stepIndex={s.wizardStep}
+        onClose={s.cerrarWizard}
+        onStart={() => {
+          s.setWizardMode("step");
+          s.setWizardStep(0);
+        }}
+        onPrev={() => s.setWizardStep((n) => Math.max(0, n - 1))}
+        onNext={() => s.setWizardStep((n) => Math.min(ONBOARDING_STEPS.length - 1, n + 1))}
+        onJumpTo={(i) => {
+          s.setWizardMode("step");
+          s.setWizardStep(i);
+        }}
+        onOpenMenu={s.abrirMenuAyuda}
+        onNavigate={handleSelectNav}
+        onFinish={terminarWizard}
+      />
     </div>
   );
 }
