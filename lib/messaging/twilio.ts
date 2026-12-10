@@ -139,7 +139,7 @@ export async function sendWhatsApp(input: { to: string; body: string }): Promise
     });
     const raw = (await res.json().catch(() => ({}))) as { sid?: string; message?: string };
     if (!res.ok) {
-      console.error("[twilio] envío WhatsApp falló:", res.status);
+      console.error("[twilio] envío WhatsApp falló:", res.status, raw.message ?? "sin detalle");
       return { ok: false, error: sanitizeTwilioError(raw.message) };
     }
     return { ok: true, sid: raw.sid };
@@ -190,7 +190,7 @@ export async function sendWhatsAppTemplate(input: {
     });
     const raw = (await res.json().catch(() => ({}))) as { sid?: string; message?: string };
     if (!res.ok) {
-      console.error("[twilio] plantilla WhatsApp falló:", res.status);
+      console.error("[twilio] plantilla WhatsApp falló:", res.status, raw.message ?? "sin detalle");
       return { ok: false, error: sanitizeTwilioError(raw.message) };
     }
     return { ok: true, sid: raw.sid };
