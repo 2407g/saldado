@@ -547,9 +547,12 @@ export async function extractTicketFieldsFromDataUrl(
   if (alertaMatematica) confianzaMonto = Math.min(confianzaMonto, 50);
   if (totalEnDisputa) confianzaMonto = Math.min(confianzaMonto, 50);
   if (referenciaEnDisputa) confianzaReferencia = Math.min(confianzaReferencia, 50);
-  // La confianza general nunca puede ser mayor que la del campo con menos
-  // confianza: un 92% general con el total mal leído está prohibido.
-  const confianzaGeneralFinal = Math.min(confianzaGeneral, confianzaMonto, confianzaReferencia);
+  // La confianza general refleja la legibilidad del ticket (negocio + monto).
+  // Un folio dudoso YA se marca por su cuenta (`alerta_referencia` + su propia
+  // confianza), así que NO debe hundir la confianza general a 0: se le pone un
+  // piso de 60 a su aporte para no disparar "revisión manual" en todo el ticket
+  // cuando negocio y total salieron bien y solo el folio quedó incierto.
+  const confianzaGeneralFinal = Math.min(confianzaGeneral, confianzaMonto, Math.max(confianzaReferencia, 60));
   const conceptoFinal = conceptoRaw || (numeroTicket ? `Ticket ${numeroTicket}` : "");
 
   return {
