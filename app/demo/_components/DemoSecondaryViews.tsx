@@ -189,7 +189,7 @@ export default function DemoSecondaryViews({
         open={showQrModal}
         onClose={() => setShowQrModal(false)}
         cobro={cobroActivo}
-        clienteNombre={activeCuenta?.cliente_nombre ?? "Cliente"}
+        clienteNombre={cobroActivo?.clienteNombre ?? activeCuenta?.cliente_nombre ?? "Cliente"}
         cuotaLabel={cuotaModalLabel}
         pagadoEnVivo={Boolean(activeCuenta && activeCuenta.estatus === "pagada")}
         onOpenVerify={() => {

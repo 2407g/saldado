@@ -154,6 +154,27 @@ export default function DemoClient({
         pagadoEl: factura.timbrado_el,
         merkleRoot: factura.merkleRoot,
       });
+      return;
+    }
+    // Tampoco hay CFDI (cobro aún pendiente, p. ej. de una cuenta "piloto" que
+    // nunca entra a la cartera visible): muestra su QR/enlace directo desde
+    // la vista de CoDi, que sí tiene los datos del cobro, en vez de no hacer nada.
+    const cobro = s.cobrosVista.find((c) => c.cuenta_id === cuentaId);
+    if (cobro) {
+      const metodo = cobro.metodo === "qr" || cobro.metodo === "pn" || cobro.metodo === "enlace" ? cobro.metodo : "enlace";
+      s.setCobroActivo({
+        cobroId: cobro.id,
+        chargeId: cobro.pey_transaction_id ?? cobro.id,
+        metodo,
+        numRef: cobro.num_ref,
+        montoCentavos: cobro.monto_centavos,
+        qrDataUrl: null,
+        codiId: null,
+        paymentUrl: cobro.payment_url,
+        cuentaId: cobro.cuenta_id,
+        clienteNombre: cobro.cliente_nombre,
+      });
+      s.setShowQrModal(true);
     }
   }
 

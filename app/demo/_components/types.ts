@@ -157,6 +157,9 @@ export interface CobroActivo {
   /** Cuenta a la que pertenece: permite reutilizar el QR activo en cliente
    * sin volver a llamar a /api/cobros al pulsar "QR CoDi" otra vez. */
   cuentaId?: string;
+  /** Solo presente cuando el cobro se abrió desde una vista (CoDi/Pipeline)
+   * sin una cuenta viva en cartera: evita mostrar "Cliente" genérico. */
+  clienteNombre?: string;
 }
 
 export const mxn = (centavos: number) =>
