@@ -23,10 +23,12 @@ export default function CobrameInlineCard({
   cuentas,
   logs,
   onCuentaCreada,
+  onAutoClose,
 }: {
   cuentas: Cuenta[];
   logs: AuditLogItem[];
   onCuentaCreada: (cuenta: Cuenta) => void;
+  onAutoClose?: () => void;
 }) {
   const [nombre, setNombre] = useState("");
   const [telefono, setTelefono] = useState("");
@@ -96,6 +98,24 @@ export default function CobrameInlineCard({
     }, 1000);
     return () => clearTimeout(id);
   }, [fase, secondsLeft, escalarAVapi]);
+
+  // Auto-cierre al CONFIRMAR el pago: muestra el "✓" ~4.5s y cierra la ventana.
+  useEffect(() => {
+    if (!onAutoClose || fase !== "pagado") return;
+    const t = setTimeout(() => onAutoClose(), 4500);
+    return () => clearTimeout(t);
+  }, [fase, onAutoClose]);
+
+  // Auto-cierre si NO hay pago: cierra la ventana tras un máximo desde que se
+  // inició el cobro (cubre WhatsApp 35s + la llamada). Si ya se pagó, el efecto
+  // de arriba la cierra antes.
+  useEffect(() => {
+    if (!onAutoClose || !cuentaId) return;
+    const t = setTimeout(() => {
+      if (faseRef.current !== "pagado") onAutoClose();
+    }, 150_000);
+    return () => clearTimeout(t);
+  }, [cuentaId, onAutoClose]);
 
   async function iniciarCobro() {
     setError(null);
