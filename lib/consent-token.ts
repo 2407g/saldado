@@ -166,6 +166,69 @@ export function verifyMandatoToken(token: string | null | undefined): MandatoTok
   }
 }
 
+/**
+ * Código de confirmación (OTP) de 6 dígitos antes de ACTIVAR un mandato de
+ * cobro recurrente (análogo al "código de confirmación antes de cobrar" que
+ * usa Varísimo). Prueba que quien confirma es el dueño real del teléfono, no
+ * solo quien dio clic al link. Diseño sin estado en BD (igual que el resto de
+ * tokens de este archivo): el token firmado lleva el HASH del código (nunca el
+ * código en claro); el cliente solo recibe el token + el SMS con el código.
+ * El límite de intentos se protege con rate-limit distribuido (Upstash), no
+ * con un contador en el token.
+ */
+export interface OtpTokenPayload {
+  tel: string; // E.164 al que se envió el código
+  mandatoToken: string; // token del mandato que se activará si el código es correcto
+  codigoHash: string; // HMAC-SHA256(código) en base64url — nunca el código en claro
+  exp: number;
+}
+
+function hashOtpCodigo(codigo: string): string {
+  return crypto.createHmac("sha256", getHmacKey("consent")).update(`otp-codigo:${codigo}`).digest("base64url");
+}
+
+/** Emite un token OTP (TTL corto, 5 min) con el hash del código recién generado. */
+export function issueOtpToken(input: { tel: string; mandatoToken: string; codigo: string }, ttlSeconds = 300): string {
+  const payload: OtpTokenPayload = {
+    tel: input.tel,
+    mandatoToken: input.mandatoToken,
+    codigoHash: hashOtpCodigo(input.codigo),
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto.createHmac("sha256", getHmacKey("consent")).update(`otp:${body}`).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+/** Verifica firma, vigencia y que el código escrito coincida con el hash del token. */
+export function verifyOtpToken(
+  token: string | null | undefined,
+  codigoIngresado: string,
+): { ok: true; payload: OtpTokenPayload } | { ok: false; reason: "token_invalido" | "expirado" | "codigo_incorrecto" } {
+  if (!token || typeof token !== "string") return { ok: false, reason: "token_invalido" };
+  const dot = token.indexOf(".");
+  if (dot <= 0) return { ok: false, reason: "token_invalido" };
+  const body = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  const expected = crypto.createHmac("sha256", getHmacKey("consent")).update(`otp:${body}`).digest("base64url");
+  if (!timingSafeB64Match(sig, expected)) return { ok: false, reason: "token_invalido" };
+
+  let payload: OtpTokenPayload;
+  try {
+    payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as OtpTokenPayload;
+  } catch {
+    return { ok: false, reason: "token_invalido" };
+  }
+  if (!payload.tel || !payload.mandatoToken || typeof payload.exp !== "number") {
+    return { ok: false, reason: "token_invalido" };
+  }
+  if (payload.exp < Math.floor(Date.now() / 1000)) return { ok: false, reason: "expirado" };
+
+  const hashIngresado = hashOtpCodigo(codigoIngresado.trim());
+  if (!timingSafeB64Match(hashIngresado, payload.codigoHash)) return { ok: false, reason: "codigo_incorrecto" };
+  return { ok: true, payload };
+}
+
 export function verifyArchivoToken(token: string | null | undefined, cuentaId: string, cobroId: string): boolean {
   if (!token) return false;
   const dot = token.indexOf(".");

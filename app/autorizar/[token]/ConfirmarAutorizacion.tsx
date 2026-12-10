@@ -2,8 +2,10 @@
 
 /**
  * Pantalla de confirmación del cliente para el cobro recurrente.
- * Muestra el detalle y, al autorizar, persiste el mandato vía
- * `POST /api/autorizaciones/confirmar` (el token firmado es la prueba).
+ * Si el mandato tiene teléfono, exige un código OTP de 6 dígitos (SMS/WhatsApp)
+ * antes de activarlo — prueba de que quien autoriza es el dueño real del
+ * número (`POST /api/autorizaciones/otp/enviar` + `/otp/verificar`). Sin
+ * teléfono, cae a confirmación directa (`POST /api/autorizaciones/confirmar`).
  */
 import { useState } from "react";
 
@@ -14,6 +16,8 @@ const fechaLarga = (iso: string) => {
     ? new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "long", year: "numeric" }).format(new Date(t))
     : iso;
 };
+
+type Paso = "revisar" | "enviando" | "codigo" | "verificando" | "ok";
 
 export default function ConfirmarAutorizacion({
   token,
@@ -32,10 +36,34 @@ export default function ConfirmarAutorizacion({
   diaCobro: number;
   telefonoEnmascarado: string;
 }) {
-  const [estado, setEstado] = useState<{ loading: boolean; err?: string; ok?: { proximoCobro: string } }>({ loading: false });
+  const requiereOtp = Boolean(telefonoEnmascarado);
+  const [paso, setPaso] = useState<Paso>("revisar");
+  const [otpToken, setOtpToken] = useState<string | null>(null);
+  const [codigo, setCodigo] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [proximoCobro, setProximoCobro] = useState<string>("");
 
   async function autorizar() {
-    setEstado({ loading: true });
+    setErr(null);
+    if (requiereOtp) {
+      setPaso("enviando");
+      try {
+        const res = await fetch("/api/autorizaciones/otp/enviar", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; detail?: string; otpToken?: string };
+        if (!res.ok || !data.ok || !data.otpToken) throw new Error(data.detail ?? "No se pudo enviar el código.");
+        setOtpToken(data.otpToken);
+        setPaso("codigo");
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : "Error al enviar el código.");
+        setPaso("revisar");
+      }
+      return;
+    }
+    setPaso("verificando");
     try {
       const res = await fetch("/api/autorizaciones/confirmar", {
         method: "POST",
@@ -44,9 +72,31 @@ export default function ConfirmarAutorizacion({
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; detail?: string; proximoCobro?: string };
       if (!res.ok || !data.ok) throw new Error(data.detail ?? "No se pudo registrar tu autorización.");
-      setEstado({ loading: false, ok: { proximoCobro: data.proximoCobro ?? "" } });
-    } catch (err) {
-      setEstado({ loading: false, err: err instanceof Error ? err.message : "Error al autorizar." });
+      setProximoCobro(data.proximoCobro ?? "");
+      setPaso("ok");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Error al autorizar.");
+      setPaso("revisar");
+    }
+  }
+
+  async function verificarCodigo() {
+    if (!otpToken) return;
+    setErr(null);
+    setPaso("verificando");
+    try {
+      const res = await fetch("/api/autorizaciones/otp/verificar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ otpToken, codigo: codigo.trim() }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; detail?: string; proximoCobro?: string };
+      if (!res.ok || !data.ok) throw new Error(data.detail ?? "Código incorrecto.");
+      setProximoCobro(data.proximoCobro ?? "");
+      setPaso("ok");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Código incorrecto.");
+      setPaso("codigo");
     }
   }
 
@@ -66,21 +116,78 @@ export default function ConfirmarAutorizacion({
           {negocio} · Cobro recurrente
         </div>
 
-        {estado.ok ? (
+        {paso === "ok" ? (
           <>
             <h1 style={{ fontSize: 22, margin: "0 0 10px", fontWeight: 700, color: "#34D399" }}>✓ Autorización registrada</h1>
             <p style={{ fontSize: 13.5, color: "#A1A1AA", lineHeight: 1.55, margin: "0 0 8px" }}>
               Gracias, {clienteNombre}. Cada mes recibirás un cobro CoDi de <strong style={{ color: "#F5EFE6" }}>{mxn(montoCentavos)}</strong> por
               {concepto ? ` ${concepto}` : " tu servicio"}. Lo apruebas en tu app bancaria; nunca se cobra sin tu confirmación.
             </p>
-            {estado.ok.proximoCobro && (
+            {proximoCobro && (
               <p style={{ fontSize: 13, color: "#A1A1AA", margin: "0 0 4px" }}>
-                Primer cobro: <strong style={{ color: "#F5EFE6" }}>{fechaLarga(estado.ok.proximoCobro)}</strong>.
+                Primer cobro: <strong style={{ color: "#F5EFE6" }}>{fechaLarga(proximoCobro)}</strong>.
               </p>
             )}
             <p style={{ fontSize: 12, color: "#71717A", marginTop: 14 }}>
               Puedes cancelar cuando quieras respondiendo <strong>BAJA</strong> al mensaje de cobro.
             </p>
+          </>
+        ) : paso === "codigo" ? (
+          <>
+            <h1 style={{ fontSize: 22, margin: "0 0 10px", fontWeight: 700 }}>Confirma tu código</h1>
+            <p style={{ fontSize: 13, color: "#A1A1AA", lineHeight: 1.5, margin: "0 0 16px" }}>
+              Te enviamos un código de 6 dígitos por WhatsApp/SMS a <strong style={{ color: "#F5EFE6" }}>{telefonoEnmascarado}</strong>.
+              Escríbelo aquí para confirmar que eres tú quien autoriza.
+            </p>
+            <input
+              value={codigo}
+              onChange={(e) => setCodigo(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="000000"
+              inputMode="numeric"
+              maxLength={6}
+              autoFocus
+              style={{
+                width: "100%",
+                boxSizing: "border-box",
+                textAlign: "center",
+                fontSize: 26,
+                letterSpacing: "0.3em",
+                fontWeight: 800,
+                padding: "14px 12px",
+                borderRadius: 10,
+                border: "1px solid rgba(212,175,55,0.35)",
+                background: "#0F0F12",
+                color: "#F5EFE6",
+                marginBottom: 14,
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => void verificarCodigo()}
+              disabled={paso !== "codigo" || codigo.length !== 6}
+              style={{
+                width: "100%",
+                background: "#34D399",
+                color: "#07140E",
+                border: "none",
+                borderRadius: 10,
+                padding: "13px 16px",
+                fontWeight: 700,
+                fontSize: 14,
+                cursor: codigo.length === 6 ? "pointer" : "default",
+                opacity: codigo.length === 6 ? 1 : 0.6,
+              }}
+            >
+              Confirmar código
+            </button>
+            {err && <p style={{ fontSize: 12.5, color: "#F87171", marginTop: 12, marginBottom: 0 }}>{err}</p>}
+            <button
+              type="button"
+              onClick={() => void autorizar()}
+              style={{ width: "100%", background: "transparent", border: "none", color: "#71717A", fontSize: 12, marginTop: 14, cursor: "pointer" }}
+            >
+              ¿No te llegó? Reenviar código
+            </button>
           </>
         ) : (
           <>
@@ -94,11 +201,12 @@ export default function ConfirmarAutorizacion({
             <p style={{ fontSize: 12.5, color: "#A1A1AA", lineHeight: 1.5, margin: "0 0 16px" }}>
               Al autorizar, {negocio} te enviará cada mes un cobro CoDi por este monto. <strong style={{ color: "#F5EFE6" }}>Tú apruebas
               cada pago</strong> en tu app del banco (CoDi); no es un cargo automático. Puedes cancelar cuando quieras.
+              {requiereOtp && " Te pediremos confirmar con un código enviado a tu teléfono."}
             </p>
             <button
               type="button"
               onClick={() => void autorizar()}
-              disabled={estado.loading}
+              disabled={paso === "enviando" || paso === "verificando"}
               style={{
                 width: "100%",
                 background: "#34D399",
@@ -108,13 +216,13 @@ export default function ConfirmarAutorizacion({
                 padding: "13px 16px",
                 fontWeight: 700,
                 fontSize: 14,
-                cursor: estado.loading ? "default" : "pointer",
-                opacity: estado.loading ? 0.7 : 1,
+                cursor: paso === "revisar" ? "pointer" : "default",
+                opacity: paso === "revisar" ? 1 : 0.7,
               }}
             >
-              {estado.loading ? "Registrando…" : "Autorizo el cobro recurrente"}
+              {paso === "enviando" ? "Enviando código…" : paso === "verificando" ? "Registrando…" : "Autorizo el cobro recurrente"}
             </button>
-            {estado.err && <p style={{ fontSize: 12.5, color: "#F87171", marginTop: 12, marginBottom: 0 }}>{estado.err}</p>}
+            {err && <p style={{ fontSize: 12.5, color: "#F87171", marginTop: 12, marginBottom: 0 }}>{err}</p>}
           </>
         )}
       </div>

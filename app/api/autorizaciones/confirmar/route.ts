@@ -35,6 +35,20 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "enlace_invalido", detail: "El enlace es inválido o expiró. Pídele uno nuevo al negocio." }, { status: 400 });
   }
 
+  // Defensa en profundidad: si el mandato tiene teléfono, DEBE confirmarse por
+  // código OTP (POST /api/autorizaciones/otp/enviar + /otp/verificar), no por
+  // esta ruta directa — así nadie se salta la verificación de identidad.
+  // Esta ruta solo sirve para los mandatos sin teléfono registrado.
+  if (payload.tel) {
+    return NextResponse.json(
+      {
+        error: "otp_requerido",
+        detail: "Este mandato requiere verificar un código enviado por SMS/WhatsApp. Usa /api/autorizaciones/otp/enviar.",
+      },
+      { status: 409 },
+    );
+  }
+
   const sb = supabaseAdmin();
   const res = await crearAutorizacion({
     sb,
