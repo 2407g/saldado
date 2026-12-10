@@ -13,6 +13,19 @@ import { createPushCharge, createQrCharge, generateNumRef } from "@/lib/pey/adap
 import { logAction } from "@/lib/audit";
 import type { NegocioConfig } from "@/lib/negocios";
 import { isTwilioConfigured, sendCobroSms } from "@/lib/messaging/twilio";
+import { getPoliticaNegocio } from "@/lib/cobranza/politica-store";
+import { inicioDiaMxIso } from "@/lib/dates-mx";
+
+/** Error de control de seguridad (kill switch / límites); el caller decide cómo mostrarlo. */
+export class CobroBloqueadoError extends Error {
+  constructor(
+    public readonly codigo: "cobros_pausados" | "monto_excede_limite" | "limite_diario_alcanzado",
+    message: string,
+  ) {
+    super(message);
+    this.name = "CobroBloqueadoError";
+  }
+}
 
 export const ReceptorSchema = z.object({
   tax_id: z.string().trim().min(12, "RFC inválido").max(13, "RFC inválido"),
@@ -72,6 +85,56 @@ export function resolvePublicOrigin(requestOrigin: string): string {
 export async function emitirCobroCodi(input: EmitirCobroInput): Promise<EmitirCobroOutput> {
   if (!input.negocio.peyApiKey) {
     throw new Error("negocio_sin_pey");
+  }
+
+  // ── Controles de seguridad (kill switch + circuit breaker) ──────────────
+  // Punto único de control: TODOS los canales (demo, WhatsApp, Voz IA, cron
+  // recurrente) pasan por `emitirCobroCodi`, así que un solo guard aquí basta
+  // para blindar los 4 a la vez. Se evalúan ANTES de cualquier reutilización
+  // o llamada a pey.
+  const politicaSeg = await getPoliticaNegocio(input.sb, input.negocio.id);
+  if (politicaSeg.cobrosPausados) {
+    await logAction(input.sb, {
+      negocioId: input.negocio.id,
+      accion: "cobro.bloqueado",
+      detalle: `cobros pausados por el negocio (cuenta=${input.cuentaId})`,
+      meta: { cuentaId: input.cuentaId, motivo: "cobros_pausados" },
+    });
+    throw new CobroBloqueadoError(
+      "cobros_pausados",
+      "El negocio pausó temporalmente la cobranza autónoma. Ningún cobro nuevo se genera hasta reactivarla.",
+    );
+  }
+  if (politicaSeg.montoMaximoPorCobroCentavos > 0 && input.montoCentavos > politicaSeg.montoMaximoPorCobroCentavos) {
+    await logAction(input.sb, {
+      negocioId: input.negocio.id,
+      accion: "cobro.bloqueado",
+      detalle: `monto $${(input.montoCentavos / 100).toFixed(2)} excede el límite de $${(politicaSeg.montoMaximoPorCobroCentavos / 100).toFixed(2)} por cobro`,
+      meta: { cuentaId: input.cuentaId, motivo: "monto_excede_limite", montoCentavos: input.montoCentavos },
+    });
+    throw new CobroBloqueadoError(
+      "monto_excede_limite",
+      `Este cobro excede el límite de seguridad de $${(politicaSeg.montoMaximoPorCobroCentavos / 100).toFixed(2)} MXN por transacción configurado por el negocio.`,
+    );
+  }
+  if (politicaSeg.maxCobrosPorDia > 0) {
+    const { count } = await input.sb
+      .from("cobros")
+      .select("id", { count: "exact", head: true })
+      .eq("negocio_id", input.negocio.id)
+      .gte("creado_el", inicioDiaMxIso());
+    if (typeof count === "number" && count >= politicaSeg.maxCobrosPorDia) {
+      await logAction(input.sb, {
+        negocioId: input.negocio.id,
+        accion: "cobro.bloqueado",
+        detalle: `límite diario de ${politicaSeg.maxCobrosPorDia} cobros alcanzado (${count} hoy)`,
+        meta: { cuentaId: input.cuentaId, motivo: "limite_diario_alcanzado", cobrosHoy: count },
+      });
+      throw new CobroBloqueadoError(
+        "limite_diario_alcanzado",
+        `Se alcanzó el límite de seguridad de ${politicaSeg.maxCobrosPorDia} cobros por día configurado por el negocio. Vuelve a intentar mañana.`,
+      );
+    }
   }
 
   const montoMxn = Number(input.montoCentavos) / 100;

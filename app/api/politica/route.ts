@@ -20,6 +20,9 @@ const PutSchema = z.object({
   maxDescuentoProntoPago: z.number().min(0).max(0.25).optional(),
   diasEntrePagos: z.number().int().min(1).max(60).optional(),
   autoEscalarVoz: z.boolean().optional(),
+  cobrosPausados: z.boolean().optional(),
+  montoMaximoPorCobroCentavos: z.number().int().min(0).max(50_000_000).optional(),
+  maxCobrosPorDia: z.number().int().min(0).max(10_000).optional(),
 });
 
 export async function GET(req: NextRequest) {

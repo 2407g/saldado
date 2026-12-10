@@ -15,6 +15,9 @@ export interface PoliticaFormState {
   maxDescuentoPct: string;
   diasEntrePagos: string;
   autoEscalarVoz: boolean;
+  cobrosPausados: boolean;
+  montoMaximoPorCobroPesos: string;
+  maxCobrosPorDia: string;
 }
 
 export function useCarteraActions(deps: {
@@ -131,6 +134,12 @@ export function useCarteraActions(deps: {
           maxDescuentoProntoPago: Math.min(0.25, Math.max(0, (Number(deps.politicaForm.maxDescuentoPct) || 0) / 100)),
           diasEntrePagos: Math.min(60, Math.max(1, Math.round(Number(deps.politicaForm.diasEntrePagos) || 14))),
           autoEscalarVoz: deps.politicaForm.autoEscalarVoz,
+          cobrosPausados: deps.politicaForm.cobrosPausados,
+          montoMaximoPorCobroCentavos: Math.max(
+            0,
+            Math.round((Number(deps.politicaForm.montoMaximoPorCobroPesos) || 0) * 100),
+          ),
+          maxCobrosPorDia: Math.max(0, Math.round(Number(deps.politicaForm.maxCobrosPorDia) || 0)),
         }),
       });
       const data = await res.json();
@@ -143,6 +152,9 @@ export function useCarteraActions(deps: {
         maxDescuentoPct: String(Math.round(next.maxDescuentoProntoPago * 100)),
         diasEntrePagos: String(next.diasEntrePagos),
         autoEscalarVoz: next.autoEscalarVoz,
+        cobrosPausados: next.cobrosPausados,
+        montoMaximoPorCobroPesos: next.montoMaximoPorCobroCentavos ? String(next.montoMaximoPorCobroCentavos / 100) : "",
+        maxCobrosPorDia: next.maxCobrosPorDia ? String(next.maxCobrosPorDia) : "",
       });
       deps.setPoliticaStatus({
         loading: false,

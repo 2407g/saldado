@@ -32,6 +32,16 @@ export interface PoliticaCobranza {
   diasEntrePagos: number;
   /** Si una cuota vence sin pagarse, el cron puede escalar automáticamente a llamada Vapi. */
   autoEscalarVoz: boolean;
+  /**
+   * Kill switch: si está activo, NINGÚN canal (voz, WhatsApp, demo, cron
+   * recurrente) puede generar un cobro CoDi nuevo. El negocio puede apagar
+   * toda la cobranza autónoma en un clic (`emitirCobroCodi` lo verifica).
+   */
+  cobrosPausados: boolean;
+  /** Tope de seguridad por cobro individual (centavos). 0 = sin límite. */
+  montoMaximoPorCobroCentavos: number;
+  /** Circuit breaker: máximo de cobros NUEVOS por día por negocio. 0 = sin límite. */
+  maxCobrosPorDia: number;
 }
 
 export const POLITICA_DEFAULT: PoliticaCobranza = {
@@ -40,6 +50,9 @@ export const POLITICA_DEFAULT: PoliticaCobranza = {
   maxDescuentoProntoPago: 0.05,
   diasEntrePagos: 14,
   autoEscalarVoz: true,
+  cobrosPausados: false,
+  montoMaximoPorCobroCentavos: 0,
+  maxCobrosPorDia: 0,
 };
 
 function clampNum(val: unknown, min: number, max: number, fallback: number): number {
@@ -60,6 +73,12 @@ export function normalizarPolitica(raw: unknown): PoliticaCobranza {
     diasEntrePagos: Math.round(clampNum(obj.diasEntrePagos, 1, 60, POLITICA_DEFAULT.diasEntrePagos)),
     autoEscalarVoz:
       typeof obj.autoEscalarVoz === "boolean" ? obj.autoEscalarVoz : POLITICA_DEFAULT.autoEscalarVoz,
+    cobrosPausados:
+      typeof obj.cobrosPausados === "boolean" ? obj.cobrosPausados : POLITICA_DEFAULT.cobrosPausados,
+    montoMaximoPorCobroCentavos: Math.round(
+      clampNum(obj.montoMaximoPorCobroCentavos, 0, 50_000_000, POLITICA_DEFAULT.montoMaximoPorCobroCentavos),
+    ),
+    maxCobrosPorDia: Math.round(clampNum(obj.maxCobrosPorDia, 0, 10_000, POLITICA_DEFAULT.maxCobrosPorDia)),
   };
 }
 

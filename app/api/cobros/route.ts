@@ -13,7 +13,7 @@ import { decryptPhone } from "@/lib/phone-crypto";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getNegocioConfig } from "@/lib/negocios";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
-import { emitirCobroCodi, ReceptorSchema, resolvePublicOrigin } from "@/lib/cobros";
+import { CobroBloqueadoError, emitirCobroCodi, ReceptorSchema, resolvePublicOrigin } from "@/lib/cobros";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
 import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
 
@@ -145,6 +145,10 @@ export async function POST(req: NextRequest) {
       smsEnviado: cobro.smsEnviado,
     });
   } catch (err) {
+    if (err instanceof CobroBloqueadoError) {
+      const status = err.codigo === "cobros_pausados" ? 403 : err.codigo === "limite_diario_alcanzado" ? 429 : 422;
+      return NextResponse.json({ error: err.codigo, detail: err.message }, { status });
+    }
     console.error("[cobros] fallo:", err instanceof Error ? err.message : err);
     return NextResponse.json({ error: "cobro_fallido" }, { status: 502 });
   }

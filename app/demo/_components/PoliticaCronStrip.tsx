@@ -11,6 +11,9 @@ export interface PoliticaFormState {
   maxDescuentoPct: string;
   diasEntrePagos: string;
   autoEscalarVoz: boolean;
+  cobrosPausados: boolean;
+  montoMaximoPorCobroPesos: string;
+  maxCobrosPorDia: string;
 }
 
 export default function PoliticaCronStrip({
@@ -44,6 +47,14 @@ export default function PoliticaCronStrip({
             {Math.round(politica.minPrimerPago * 100)}% inicial ·{" "}
             {Math.round(politica.maxDescuentoProntoPago * 100)}% pronto pago · Cron 09:00 CDMX
           </span>
+          {politica.cobrosPausados && (
+            <span
+              className="channel-pill"
+              style={{ color: "var(--danger, #ef4444)", borderColor: "var(--danger, #ef4444)", fontWeight: 700 }}
+            >
+              ⏸ COBROS PAUSADOS
+            </span>
+          )}
         </div>
         <button
           type="button"
@@ -115,6 +126,72 @@ export default function PoliticaCronStrip({
               />
               Escalar automáticamente a llamada de Voz IA si una cuota vence sin liquidar
             </label>
+
+            <div
+              style={{
+                marginTop: 14,
+                paddingTop: 12,
+                borderTop: "1px solid var(--border, rgba(255,255,255,0.08))",
+              }}
+            >
+              <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 8 }}>
+                Seguridad y límites de la cobranza autónoma
+              </div>
+
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  padding: "8px 10px",
+                  borderRadius: 8,
+                  background: politicaForm.cobrosPausados ? "rgba(239,68,68,0.12)" : "transparent",
+                  border: politicaForm.cobrosPausados ? "1px solid var(--danger, #ef4444)" : "1px solid transparent",
+                  color: politicaForm.cobrosPausados ? "var(--danger, #ef4444)" : "inherit",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={politicaForm.cobrosPausados}
+                  onChange={(e) => setPoliticaForm((p) => ({ ...p, cobrosPausados: e.target.checked }))}
+                />
+                ⏸ Pausar TODA la cobranza autónoma (kill switch)
+              </label>
+              <p className="hint" style={{ fontSize: 11, margin: "4px 0 10px" }}>
+                Con esto activo, ningún canal (Voz IA, WhatsApp, demo o cobro recurrente) puede generar un cobro
+                CoDi nuevo hasta que lo desactives.
+              </p>
+
+              <div className="form-grid">
+                <div>
+                  <label className="hint" style={{ fontSize: 11 }}>Monto máx. por cobro (MXN, 0 = sin límite)</label>
+                  <input
+                    className="input"
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    placeholder="Sin límite"
+                    value={politicaForm.montoMaximoPorCobroPesos}
+                    onChange={(e) => setPoliticaForm((p) => ({ ...p, montoMaximoPorCobroPesos: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="hint" style={{ fontSize: 11 }}>Máx. cobros por día (0 = sin límite)</label>
+                  <input
+                    className="input"
+                    type="number"
+                    min={0}
+                    placeholder="Sin límite"
+                    value={politicaForm.maxCobrosPorDia}
+                    onChange={(e) => setPoliticaForm((p) => ({ ...p, maxCobrosPorDia: e.target.value }))}
+                  />
+                </div>
+              </div>
+            </div>
+
             <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, flexWrap: "wrap" }}>
               <button
                 type="button"

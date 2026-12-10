@@ -72,13 +72,16 @@ export async function savePoliticaNegocio(
   await logAction(sb, {
     negocioId,
     accion: "politica.actualizada",
-    detalle: `maxParcialidades=${politica.maxParcialidades} minPrimerPago=${Math.round(politica.minPrimerPago * 100)}% desc=${Math.round(politica.maxDescuentoProntoPago * 100)}% dias=${politica.diasEntrePagos}`,
+    detalle: `maxParcialidades=${politica.maxParcialidades} minPrimerPago=${Math.round(politica.minPrimerPago * 100)}% desc=${Math.round(politica.maxDescuentoProntoPago * 100)}% dias=${politica.diasEntrePagos}${politica.cobrosPausados ? " · COBROS PAUSADOS" : ""}`,
     meta: {
       maxParcialidades: politica.maxParcialidades,
       minPrimerPago: politica.minPrimerPago,
       maxDescuentoProntoPago: politica.maxDescuentoProntoPago,
       diasEntrePagos: politica.diasEntrePagos,
       autoEscalarVoz: politica.autoEscalarVoz,
+      cobrosPausados: politica.cobrosPausados,
+      montoMaximoPorCobroCentavos: politica.montoMaximoPorCobroCentavos,
+      maxCobrosPorDia: politica.maxCobrosPorDia,
     },
   });
 

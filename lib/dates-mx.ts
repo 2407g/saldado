@@ -67,6 +67,12 @@ export function primerCobroMxIso(diaCobro: number, baseDate: Date = new Date()):
   return `${yy}-${mm}-${dd}`;
 }
 
+/** Timestamp ISO de la medianoche de HOY en Ciudad de México (para filtros "creado hoy"). */
+export function inicioDiaMxIso(baseDate: Date = new Date()): string {
+  const parsed = Date.parse(`${fechaMxIso(baseDate)}T00:00:00-06:00`);
+  return new Date(parsed).toISOString();
+}
+
 /** Formatea `YYYY-MM-DD` en español legible largo (ej. `15 de diciembre de 2026`). */
 export function fechaLargaMx(fechaIso: string): string {
   const parsed = Date.parse(`${fechaIso}T12:00:00-06:00`);

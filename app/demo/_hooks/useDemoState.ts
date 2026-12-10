@@ -86,6 +86,11 @@ export function useDemoState(params: {
     maxDescuentoPct: String(Math.round(params.initialPolitica.maxDescuentoProntoPago * 100)),
     diasEntrePagos: String(params.initialPolitica.diasEntrePagos),
     autoEscalarVoz: params.initialPolitica.autoEscalarVoz,
+    cobrosPausados: params.initialPolitica.cobrosPausados,
+    montoMaximoPorCobroPesos: params.initialPolitica.montoMaximoPorCobroCentavos
+      ? String(params.initialPolitica.montoMaximoPorCobroCentavos / 100)
+      : "",
+    maxCobrosPorDia: params.initialPolitica.maxCobrosPorDia ? String(params.initialPolitica.maxCobrosPorDia) : "",
   });
   const [politicaStatus, setPoliticaStatus] = useState<{ loading: boolean; ok?: string; err?: string }>({ loading: false });
   const [cronState, setCronState] = useState<{ loading: boolean; report?: CronReport; err?: string }>({ loading: false });

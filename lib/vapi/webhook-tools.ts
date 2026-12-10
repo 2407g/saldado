@@ -15,7 +15,7 @@ import {
 import { negociar } from "@/lib/cobranza/policy";
 import { getPoliticaNegocio } from "@/lib/cobranza/politica-store";
 import { crearSeguimiento } from "@/lib/cobranza/seguimientos";
-import { emitirCobroCodi } from "@/lib/cobros";
+import { CobroBloqueadoError, emitirCobroCodi } from "@/lib/cobros";
 import { getNegocioConfig } from "@/lib/negocios";
 import { decryptPhone } from "@/lib/phone-crypto";
 import { pesosEnPalabras } from "@/lib/vapi/money-words";
@@ -210,18 +210,26 @@ async function handleGenerarCobroCodi(
     ? `Parcialidad 1/${parcialidades} ${String(cuenta.concepto)}`
     : `Saldo ${String(cuenta.concepto)}`;
 
-  const cobro = await emitirCobroCodi({
-    sb,
-    negocio,
-    cuentaId: rawCuentaId,
-    concepto: conceptoCobro,
-    montoCentavos: solicitadoCentavos,
-    metodo: metodoReal,
-    payerPhone: metodoReal === "pn" ? phone?.local10 : undefined,
-    clienteTel: savedTel,
-    enviarSms: true,
-    origin: ctx.origin,
-  });
+  let cobro;
+  try {
+    cobro = await emitirCobroCodi({
+      sb,
+      negocio,
+      cuentaId: rawCuentaId,
+      concepto: conceptoCobro,
+      montoCentavos: solicitadoCentavos,
+      metodo: metodoReal,
+      payerPhone: metodoReal === "pn" ? phone?.local10 : undefined,
+      clienteTel: savedTel,
+      enviarSms: true,
+      origin: ctx.origin,
+    });
+  } catch (err) {
+    if (err instanceof CobroBloqueadoError) {
+      return `No fue posible generar el cobro en este momento: ${err.message} Discúlpate con el cliente, ofrécele que un responsable del negocio le contactará para completar el cobro manualmente, y despídete con cortesía usando endCall.`;
+    }
+    throw err;
+  }
 
   await logAction(sb, {
     negocioId: negocio.id,

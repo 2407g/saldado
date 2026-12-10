@@ -7,6 +7,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { PoliticaCobranza } from "@/lib/cobranza/policy";
 import { maskPhone } from "@/lib/privacy";
+import type { PoliticaFormState } from "../_hooks/useCarteraActions";
 import CfdiVerifyModal, { type VerifyModalTarget } from "./CfdiVerifyModal";
 import CfdiView from "./CfdiView";
 import CobrameInlineCard from "./CobrameInlineCard";
@@ -52,22 +53,8 @@ interface Props {
   politica: PoliticaCobranza;
   showPoliticaPanel: boolean;
   setShowPoliticaPanel: Dispatch<SetStateAction<boolean>>;
-  politicaForm: {
-    maxParcialidades: string;
-    minPrimerPagoPct: string;
-    maxDescuentoPct: string;
-    diasEntrePagos: string;
-    autoEscalarVoz: boolean;
-  };
-  setPoliticaForm: Dispatch<
-    SetStateAction<{
-      maxParcialidades: string;
-      minPrimerPagoPct: string;
-      maxDescuentoPct: string;
-      diasEntrePagos: string;
-      autoEscalarVoz: boolean;
-    }>
-  >;
+  politicaForm: PoliticaFormState;
+  setPoliticaForm: Dispatch<SetStateAction<PoliticaFormState>>;
   politicaStatus: { loading: boolean; ok?: string; err?: string };
   guardarPolitica: () => Promise<void>;
   cronState: { loading: boolean; report?: CronReport; err?: string };
