@@ -18,8 +18,10 @@ import { getNegocioConfig } from "@/lib/negocios";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { logAction } from "@/lib/audit";
 import { interpretarMensaje } from "@/lib/cobranza/agent";
+import { construirCalendario, evaluarCalendarioConAbonos, fechaHablada } from "@/lib/cobranza/calendario";
 import { negociar } from "@/lib/cobranza/policy";
 import { getPoliticaNegocio } from "@/lib/cobranza/politica-store";
+import { reconciliarCobrosPendientes } from "@/lib/cobranza/reconciliar";
 import { crearSeguimiento } from "@/lib/cobranza/seguimientos";
 import { listarAutorizaciones, activarAutorizacion, revocarAutorizacion } from "@/lib/cobranza/autorizaciones";
 import { emitirCobroCodi, resolvePublicOrigin } from "@/lib/cobros";
@@ -203,6 +205,67 @@ export async function POST(req: NextRequest) {
     },
     politica,
   );
+
+  // Confirmación de pago ("ya pagué"): NUNCA se le repite la oferta de pago.
+  // Se verifica el abono real contra pey (misma lógica que el cuadre diario y
+  // el disparador manual) antes de responder, para no decir "gracias por
+  // pagar" si en realidad aún no se refleja.
+  if (intencion.tipo === "confirma_pago") {
+    const recon = await reconciliarCobrosPendientes(sb, { cuentaId: cuenta.id, limit: 5 });
+    const { data: cuentaFresca } = await sb
+      .from("cuentas_por_cobrar")
+      .select("monto_centavos, pagado_centavos")
+      .eq("id", cuenta.id)
+      .maybeSingle();
+
+    await logAction(sb, {
+      negocioId: negocio.id,
+      accion: "twilio.mensaje",
+      detalle: `sid=${messageSid || "sin_sid"} confirma_pago reconciliados=${recon.reconciliados}`,
+      meta: { motor, intencion: intencion.tipo, cuentaId: cuenta.id, reconciliados: recon.reconciliados },
+    });
+
+    const montoCuentaFresco = Number(cuentaFresca?.monto_centavos ?? cuenta.monto_centavos);
+    const pagadoFresco = Number(cuentaFresca?.pagado_centavos ?? cuenta.pagado_centavos ?? 0);
+    const saldoFresco = Math.max(0, montoCuentaFresco - pagadoFresco);
+
+    if (saldoFresco <= 0) {
+      return twiml(
+        `¡Gracias ${cuenta.cliente_nombre}! Tu pago quedó confirmado y tu cuenta está saldada por completo. Tu factura CFDI 4.0 ya se generó automáticamente.`,
+      );
+    }
+
+    if (recon.reconciliados > 0) {
+      const { data: plan } = await sb
+        .from("planes_pago")
+        .select("parcialidades, monto_parcial_centavos, acordado_el")
+        .eq("cuenta_id", cuenta.id)
+        .order("acordado_el", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (plan && Number(plan.parcialidades) > 1) {
+        const cal = construirCalendario({
+          totalCentavos: montoCuentaFresco,
+          parcialidades: Number(plan.parcialidades),
+          montoPrimeraCentavos: Number(plan.monto_parcial_centavos),
+          fechaBase: plan.acordado_el ? new Date(String(plan.acordado_el)) : new Date(),
+          diasEntrePagos: politica.diasEntrePagos,
+        });
+        const siguiente = evaluarCalendarioConAbonos(cal, pagadoFresco).find((c) => !c.pagada);
+        if (siguiente) {
+          return twiml(
+            `¡Gracias! Confirmamos tu pago. Tu próximo pago es de $${(siguiente.pendienteCentavos / 100).toFixed(2)} MXN el ${fechaHablada(siguiente.venceEl)}; ese día te mandamos el cobro CoDi.`,
+          );
+        }
+      }
+      return twiml(`¡Gracias! Confirmamos tu abono. Tu saldo pendiente actual es $${(saldoFresco / 100).toFixed(2)} MXN.`);
+    }
+
+    return twiml(
+      `Según nuestros registros tu pago aún no se refleja — a veces el banco tarda unos minutos en confirmarlo. En cuanto se acredite lo detectamos solos. Si aún no pagas, tu cobro pendiente es de $${(saldoFresco / 100).toFixed(2)} MXN.`,
+    );
+  }
 
   if (intencion.tipo === "reagendar") {
     const seg = await crearSeguimiento(sb, {

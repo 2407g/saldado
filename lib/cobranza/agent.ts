@@ -88,6 +88,17 @@ export function parseDeterminista(mensaje: string): IntencionDeudor {
   const norm = normalizar(mensaje);
   if (!norm) return { tipo: "sin_intencion" };
 
+  // Confirmación de pago (PRIMERO y con prioridad: si el cliente dice que ya
+  // pagó, nunca se le debe repetir la oferta de pago — hay que verificar el
+  // pago real contra pey, no asumir ni negociar nada nuevo).
+  if (
+    /\bya\s+(te\s+|le\s+)?(pague|deposite|transferi)\b|\bya\s+hice\s+el\s+pago\b|\bya\s+envie\s+el\s+pago\b|\bya\s+quedo\s+pagad|\bacabo\s+de\s+pagar\b|\bya\s+esta\s+pagad/.test(
+      norm,
+    )
+  ) {
+    return { tipo: "confirma_pago" };
+  }
+
   if (
     /(no tengo dinero|no tengo ahorita|no puedo pagar|llamame|hablame|marcame|reagend|proxima semana|proximo mes|\bmanana\b|en\s+\d{1,2}\s+dias?|en\s+un\s+mes|en\s+una\s+semana|para despues|luego te pago)/.test(
       norm,
@@ -163,6 +174,7 @@ export async function interpretarMensaje(
         ? `- Parcialidades: máximo ${politica.maxParcialidades} pagos ${etiquetaFrecuencia(politica.diasEntrePagos)} y primer pago mínimo de ${Math.round(politica.minPrimerPago * 100)}% del adeudo.`
         : "- Parcialidades: deshabilitadas por política; requiere pago en una sola exhibición.",
       "- Reagendamiento: si el cliente dice que hoy no tiene dinero o pide que le llamen/escriban en otra fecha o en X días (ej. 'llámame en 15 días'), elige tipo='reagendar' con diasReagendar (entero de días) o fechaReagendarIso.",
+      "- Confirmación de pago: si el cliente afirma que YA PAGÓ, YA DEPOSITÓ o YA TRANSFIRIÓ (el pago ya ocurrió, no está proponiendo uno nuevo), elige tipo='confirma_pago' y NUNCA le repitas la oferta de pago — el sistema verificará el pago real contra el banco automáticamente.",
       "Evalúa el mensaje del cliente y llama OBLIGATORIAMENTE a `proponer_acuerdo_codi`.",
     ].join("\n");
 
@@ -194,7 +206,7 @@ export async function interpretarMensaje(
               properties: {
                 tipo: {
                   type: "string",
-                  enum: ["pagar_total", "parcialidades", "pronto_pago", "pide_descuento", "reagendar", "sin_intencion"],
+                  enum: ["pagar_total", "parcialidades", "pronto_pago", "pide_descuento", "reagendar", "confirma_pago", "sin_intencion"],
                 },
                 cantidad: {
                   type: "integer",
@@ -293,6 +305,9 @@ export async function interpretarMensaje(
               ? parsed.motivoReagendar.trim().slice(0, 140)
               : mensaje.trim().slice(0, 140),
         };
+        break;
+      case "confirma_pago":
+        intencion = { tipo: "confirma_pago" };
         break;
       default:
         intencion = parseDeterminista(mensaje);

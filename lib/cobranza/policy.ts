@@ -18,6 +18,7 @@ export type IntencionDeudor =
   | { tipo: "pronto_pago" } // pagar hoy a cambio de un pequeño descuento
   | { tipo: "pide_descuento"; porcentaje?: number }
   | { tipo: "reagendar"; dias?: number; fechaIso?: string; motivo?: string }
+  | { tipo: "confirma_pago" }
   | { tipo: "sin_intencion" };
 
 /** Política de cobranza del negocio (configurable por tenant). */
@@ -199,6 +200,19 @@ export function negociar(
         politica: "reagendar",
       };
     }
+
+    // El webhook intercepta este tipo ANTES de llegar aquí (verifica el pago
+    // real contra pey y responde según el resultado); este caso solo cubre un
+    // llamado directo a `negociar` fuera de ese flujo, como red de seguridad.
+    case "confirma_pago":
+      return {
+        aceptada: false,
+        montoCobroCentavos: total,
+        parcialidades: 1,
+        descuento: 0,
+        resumen: "Voy a verificar tu pago en automático.",
+        politica: "contraoferta",
+      };
 
     case "pide_descuento": {
       // Convertimos la petición de descuento en una oferta de pronto pago acotada.
