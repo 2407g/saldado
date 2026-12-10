@@ -509,20 +509,25 @@ export async function extractTicketFieldsFromDataUrl(
   // y el flujo sigue igual solo con Claude. El total nunca se recalcula
   // desde subtotal+IVA-descuento.
   let geminiRespaldo = false;
-  if ((total <= 0 || confianzaMonto < 50) && (negocio || numeroTicket)) {
+  // Umbral <=50 (no <50): en el CLIKSTORE la confianza del monto es
+  // EXACTAMENTE 50 y Gemini nunca corría, así que la fecha invertida de
+  // Claude (2025-02-04) quedaba sin corregir. Gemini leyó bien la fecha
+  // (2025-04-02) en la prueba directa del 2026-12-09, así que es el
+  // desempate para fechas ambiguas (04/02: día y mes <=12).
+  if ((total <= 0 || confianzaMonto <= 50) && (negocio || numeroTicket)) {
     const geminiKey = serverEnv.geminiKey;
     if (geminiKey) {
       const g = await extractTicketFieldsWithGemini({ apiKey: geminiKey, mediaType, base64Data });
       if (g.ok) {
         const gi = g.input;
         let adoptado = false;
-        if (gi.total > 0 && (total <= 0 || confianzaMonto < 50)) {
+        if (gi.total > 0 && (total <= 0 || confianzaMonto <= 50)) {
           total = gi.total;
           confianzaMonto = Math.min(50, gi.confianzaMonto || 40);
           totalEnDisputa = true;
           adoptado = true;
         }
-        if (gi.fecha && (fecha === "" || confianzaMonto < 50)) {
+        if (gi.fecha && (fecha === "" || confianzaMonto <= 50)) {
           fecha = gi.fecha;
           totalEnDisputa = true;
           adoptado = true;
