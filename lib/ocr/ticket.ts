@@ -3,6 +3,7 @@
  * Valida magic bytes reales (`JPEG`, `PNG`, `WEBP`) y coherencia aritmética (`subtotal + iva - descuento`).
  */
 import { serverEnv } from "@/lib/env";
+import { extractTicketFieldsWithGemini } from "./gemini";
 import { FOLIO_PROMPT, FOLIO_SCHEMA, PASS1_PROMPT, PASS1_SCHEMA, PASS2_SCHEMA, buildPass2Prompt } from "./ticket-prompts";
 import {
   parseFolioLineaTexto,
@@ -50,6 +51,8 @@ export interface TicketOcrDatos {
   alerta_matematica: boolean;
   alerta_referencia: boolean;
   segunda_pasada: boolean;
+  /** Gemini corrió como respaldo (total/fecha adoptados de Gemini, folio siempre en revisión manual). */
+  gemini_respaldo: boolean;
   /** Las pasadas difieren (o el total no cuadra con su transcripción literal):
    *  el dato queda marcado para revisión manual obligatoria en la UI. */
   total_en_disputa: boolean;
@@ -247,7 +250,7 @@ export async function extractTicketFieldsFromDataUrl(
 
   const negocio = sanitizeText(p1.negocio, 110);
   const rfc = sanitizeText(p1.rfc, 20).toUpperCase();
-  const fecha = sanitizeFechaIso(p1.fecha);
+  let fecha = sanitizeFechaIso(p1.fecha);
   let numeroTicket = sanitizeAlphanumericRef(p1.numero_ticket);
   let desglosaImpuestos = Boolean(p1.desglosa_impuestos);
   let subtotal = roundMoney(p1.subtotal);
@@ -493,6 +496,48 @@ export async function extractTicketFieldsFromDataUrl(
     }
   }
 
+  // Segunda pasada con GEMINI (respaldo, no reemplazo de Claude):
+  // solo cuando Claude dejó el total en 0 o con confianza de monto <50.
+  // Gemini leyó bien el CLIKSTORE (total $4,398.65, fecha 2025-04-02) donde
+  // Claude dejó total vacío y fecha invertida. Se adoptan SOLO total y fecha,
+  // con confianza <=50 y en disputa para
+  // revisión manual. El FOLIO de Gemini NUNCA se adopta: falla igual que
+  // Claude en este ticket (004I01CA1872 vs 0041BC1A1872), así que cuando
+  // Gemini corre, el folio queda SIEMPRE en revisión manual.
+  // Sin GEMINI_API_KEY (ni GOOGLE_API_KEY) en Vercel, este bloque se salta
+  // y el flujo sigue igual solo con Claude. El total nunca se recalcula
+  // desde subtotal+IVA-descuento.
+  let geminiRespaldo = false;
+  if ((total <= 0 || confianzaMonto < 50) && (negocio || numeroTicket)) {
+    const geminiKey = serverEnv.geminiKey;
+    if (geminiKey) {
+      const g = await extractTicketFieldsWithGemini({ apiKey: geminiKey, mediaType, base64Data });
+      if (g.ok) {
+        const gi = g.input;
+        let adoptado = false;
+        if (gi.total > 0 && (total <= 0 || confianzaMonto < 50)) {
+          total = gi.total;
+          confianzaMonto = Math.min(50, gi.confianzaMonto || 40);
+          totalEnDisputa = true;
+          adoptado = true;
+        }
+        if (gi.fecha && (fecha === "" || confianzaMonto < 50)) {
+          fecha = gi.fecha;
+          totalEnDisputa = true;
+          adoptado = true;
+        }
+        if (adoptado) {
+          geminiRespaldo = true;
+          // Folio siempre en revisión manual cuando Gemini intervino.
+          referenciaEnDisputa = true;
+          confianzaReferencia = Math.min(confianzaReferencia, 50);
+        }
+      } else {
+        console.error("[ocr] Gemini no aportó:", JSON.stringify(g));
+      }
+    }
+  }
+
   const calculado = Number((subtotal + iva - descuento).toFixed(2));
   const alertaMatematica = desglosaImpuestos ? Math.abs(calculado - total) > 0.01 : false;
   const alertaReferencia = confianzaReferencia < 95 || !numeroTicket || referenciaEnDisputa;
@@ -528,6 +573,7 @@ export async function extractTicketFieldsFromDataUrl(
       alerta_matematica: alertaMatematica,
       alerta_referencia: alertaReferencia,
       segunda_pasada: segundaPasada,
+      gemini_respaldo: geminiRespaldo,
       total_en_disputa: totalEnDisputa,
       referencia_en_disputa: referenciaEnDisputa,
     },

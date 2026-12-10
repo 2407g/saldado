@@ -81,6 +81,13 @@ export const serverEnv = {
   get anthropicModel() {
     return cleanEnv("ANTHROPIC_MODEL") ?? "claude-sonnet-4-20250514";
   },
+  /**
+   * Segunda pasada OCR con Gemini. Vercel: GEMINI_API_KEY (alias GOOGLE_API_KEY).
+   * Opcional: sin clave, Gemini simplemente no corre y el OCR sigue solo con Claude.
+   */
+  get geminiKey() {
+    return cleanEnv("GEMINI_API_KEY") ?? cleanEnv("GOOGLE_API_KEY");
+  },
   get vapiApiKey() {
     return cleanEnv("VAPI_API_KEY");
   },
