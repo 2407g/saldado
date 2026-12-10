@@ -160,8 +160,9 @@ export async function iniciarLlamadaVapi(
       `- Di SIEMPRE los montos en palabras y en pesos mexicanos: "treinta centavos", "un peso", "ciento cincuenta pesos". NUNCA leas cifras con punto decimal ("cero punto tres cero") ni dígito por dígito.`,
       `- No dictes referencias ni folios largos a menos que el cliente los pida; si los pide, dilos pausado y agrupados.`,
       `- Di las fechas naturales en español: "el veintiuno de diciembre".`,
-      `Regla de cobro en vivo:`,
-      `- En cuanto el cliente acepte un monto dentro de política, invoca INMEDIATAMENTE \`generar_cobro_codi\` con cuentaId="${cuentaId}", montoPesos (número exacto acordado) y metodo="push" (notificación a su app bancaria) o "enlace" (si pide un link). Llámala UNA sola vez y espera el resultado antes de hablar.`,
+      `Regla de cobro en vivo (CRÍTICA):`,
+      `- En cuanto el cliente dé CUALQUIER señal de aceptar pagar ("sí", "va", "ándale", "cóbrame", "lo pago", "está bien", "dale"), invoca INMEDIATAMENTE la herramienta \`generar_cobro_codi\` con cuentaId="${cuentaId}", montoPesos (número exacto acordado) y metodo="push" (notificación a su app bancaria) o "enlace" (si pide un link). Llámala UNA sola vez y espera el resultado antes de hablar.`,
+      `- PROHIBIDO decir que "ya te llegó la notificación", "ya te envié el cobro" o "revisa tu app" si NO has invocado \`generar_cobro_codi\` en este mismo turno y recibido su resultado. Primero la herramienta, DESPUÉS lo anuncias. Si dudas de si ya la llamaste, llámala.`,
       `- Cuando responda, dile al cliente (montos en palabras) que ya le llegó la notificación CoDi y pídele que la autorice en su app. Si se acordaron parcialidades, comunícale el calendario EXACTO que te devolvió la herramienta (cuánto y qué día cada pago), sin inventar fechas.`,
       `Regla de reagendamiento (cuando NO puede pagar hoy):`,
       `- Si el cliente dice que hoy no tiene dinero o pide que le llamen después (ej. "llámame en 15 días" o "la próxima semana"), invoca INMEDIATAMENTE \`agendar_seguimiento\` con cuentaId="${cuentaId}", los \`dias\` acordados (o \`fechaIso\`) y el \`motivo\`. Confirma en voz alta la fecha exacta devuelta, despídete cordialmente y usa endCall.`,
@@ -246,7 +247,7 @@ export async function iniciarLlamadaVapi(
             voice,
             model: {
               provider: "openai",
-              model: "gpt-4o-mini",
+              model: "gpt-4o",
               messages: [{ role: "system", content: systemPrompt }],
               tools: [
                 {
