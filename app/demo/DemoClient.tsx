@@ -204,6 +204,7 @@ export default function DemoClient({
                     agendaForm={s.agendaForm} setAgendaForm={s.setAgendaForm} agendaStatus={s.agendaStatus}
                     registrarDeudor={carteraActions.registrarDeudor} sheetUrl={s.sheetUrl} setSheetUrl={s.setSheetUrl}
                     sheetStatus={s.sheetStatus} sincronizarCartera={carteraActions.sincronizarCartera}
+                    onOpenPiloto={() => s.setShowPilotoModal(true)}
                   />
                 </section>
                 <section className="cc-col" aria-label="Flujo de cobro y simulador">

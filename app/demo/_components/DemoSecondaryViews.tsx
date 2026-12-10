@@ -205,6 +205,7 @@ export default function DemoSecondaryViews({
           key={resetSignal}
           cuentas={cuentas}
           logs={logs}
+          facturasVista={facturasVista}
           onAutoClose={() => setShowPilotoModal(false)}
           onCuentaCreada={(nueva) => {
             setCuentas((prev) => (prev.some((c) => c.id === nueva.id) ? prev : [nueva, ...prev]));

@@ -16,7 +16,7 @@ interface Props {
   remainingOcr: number;
   agendaForm: AgendaFormState;
   setAgendaForm: Dispatch<SetStateAction<AgendaFormState>>;
-  agendaStatus: { loading: boolean; err?: string };
+  agendaStatus: { loading: boolean; ok?: string; err?: string };
   canSaveDeudor: boolean;
   registrarDeudor: () => void;
   sheetUrl: string;
@@ -43,6 +43,10 @@ export default function NuevoDeudorForm({
   sincronizarCartera,
 }: Props) {
   const montoNum = Number(agendaForm.montoPesos);
+  const faltantes: string[] = [];
+  if (agendaForm.clienteNombre.trim().length < 2) faltantes.push("nombre");
+  if (agendaForm.concepto.trim().length < 2) faltantes.push("concepto");
+  if (!Number.isFinite(montoNum) || montoNum < 0.01) faltantes.push("monto válido");
 
   return (
     <>
@@ -207,8 +211,16 @@ export default function NuevoDeudorForm({
                 Limpiar
               </button>
             )}
+            {!canSaveDeudor && !agendaStatus.loading && (
+              <span className="hint" style={{ fontSize: 11 }}>Falta: {faltantes.join(", ")}</span>
+            )}
             {agendaStatus.err && <span style={{ fontSize: 11, color: "var(--cc-danger)" }}>{agendaStatus.err}</span>}
           </div>
+          {agendaStatus.ok && (
+            <p className="hint" style={{ color: "var(--cc-ok)", fontSize: 11.5, marginTop: 6, marginBottom: 0 }}>
+              {agendaStatus.ok}
+            </p>
+          )}
         </div>
       )}
 

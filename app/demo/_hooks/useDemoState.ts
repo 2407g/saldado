@@ -36,6 +36,8 @@ export function useDemoState(params: {
   initialVistas: DemoVistasSnapshot;
 }) {
   const [cuentas, setCuentas] = useState<Cuenta[]>(params.initialCuentas);
+  const cuentasRef = useRef(cuentas);
+  cuentasRef.current = cuentas;
   const [planesByCuenta, setPlanesByCuenta] = useState<Record<string, PlanResumen>>(params.initialPlanesByCuenta);
   const cuentasCartera = useMemo(() => cuentas.filter((c) => !isHistoricalSeedRow(c)), [cuentas]);
   const [activeId, setActiveId] = useState<string | null>(
@@ -150,7 +152,7 @@ export function useDemoState(params: {
     montoPesos: "",
     venceEl: "",
   });
-  const [agendaStatus, setAgendaStatus] = useState<{ loading: boolean; err?: string }>({ loading: false });
+  const [agendaStatus, setAgendaStatus] = useState<{ loading: boolean; ok?: string; err?: string }>({ loading: false });
   const [showSheetBox, setShowSheetBox] = useState(false);
   const [sheetUrl, setSheetUrl] = useState("");
   const [sheetStatus, setSheetStatus] = useState<{ loading: boolean; msg?: string; err?: string }>({ loading: false });
@@ -307,6 +309,17 @@ export function useDemoState(params: {
     }
     setVapiPhone("");
     setPayerPhone("");
+    // Las cuentas de sesión (alta manual/CRM sin admin en la demo pública)
+    // nunca existieron en la BD: pedir su detalle al servidor siempre
+    // devolvía 404. El panel ya calcula saldo/plan con los campos que trae
+    // la propia cuenta en cliente, así que detalle=null es suficiente.
+    // Se lee de un ref (no de `cuentas` como dependencia) para no resetear
+    // este efecto —y el cobro en curso— cada vez que la lista cambia por
+    // Realtime sin que `activeId` en sí haya cambiado.
+    if (cuentasRef.current.find((c) => c.id === activeId)?.sessionOnly) {
+      setDetalle(null);
+      return;
+    }
     void cargarDetalle(activeId);
   }, [activeId, cargarDetalle]);
 

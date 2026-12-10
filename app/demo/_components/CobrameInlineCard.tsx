@@ -13,20 +13,29 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { PhoneIcon, ZapIcon } from "@/components/Icons";
-import type { AuditLogItem, Cuenta } from "./types";
+import JudgeAuditModal, { type AuditoriaData } from "./JudgeAuditModal";
+import JudgeModeTimeline, { type JudgeStageState } from "./JudgeModeTimeline";
+import type { AuditLogItem, Cuenta, FacturaVistaItem } from "./types";
 
 const ESCALA_SEG = 35;
 
 type Fase = "idle" | "activando" | "persiguiendo" | "respondiendo" | "escalando" | "pagado" | "error";
 
+interface CobroInfo {
+  id: string;
+  numRef: string | null;
+}
+
 export default function CobrameInlineCard({
   cuentas,
   logs,
+  facturasVista,
   onCuentaCreada,
   onAutoClose,
 }: {
   cuentas: Cuenta[];
   logs: AuditLogItem[];
+  facturasVista: FacturaVistaItem[];
   onCuentaCreada: (cuenta: Cuenta) => void;
   onAutoClose?: () => void;
 }) {
@@ -39,6 +48,11 @@ export default function CobrameInlineCard({
   const [error, setError] = useState<string | null>(null);
   const [cuentaId, setCuentaId] = useState<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(ESCALA_SEG);
+  const [cobroInfo, setCobroInfo] = useState<CobroInfo | null>(null);
+  const [showAudit, setShowAudit] = useState(false);
+  const [auditData, setAuditData] = useState<AuditoriaData | null>(null);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
 
   const faseRef = useRef<Fase>("idle");
   faseRef.current = fase;
@@ -139,6 +153,7 @@ export default function CobrameInlineCard({
           has_phone: true,
         });
       }
+      setCobroInfo(data.cobroId ? { id: String(data.cobroId), numRef: data.numRef ?? null } : null);
       setCanal(data.canal ?? "whatsapp");
       setAviso(data.aviso ?? null);
       setSecondsLeft(ESCALA_SEG);
@@ -155,7 +170,37 @@ export default function CobrameInlineCard({
     setSecondsLeft(ESCALA_SEG);
     setAviso(null);
     setError(null);
+    setCobroInfo(null);
+    setShowAudit(false);
+    setAuditData(null);
+    setAuditError(null);
   }
+
+  async function abrirAuditoria() {
+    if (!cobroInfo) return;
+    setShowAudit(true);
+    setAuditLoading(true);
+    setAuditError(null);
+    try {
+      const res = await fetch(`/api/cobros/${cobroInfo.id}/auditoria`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error ?? "No se pudo cargar la auditoría");
+      setAuditData(data);
+    } catch (e) {
+      setAuditError(e instanceof Error ? e.message : "Error cargando auditoría");
+    } finally {
+      setAuditLoading(false);
+    }
+  }
+
+  const facturaCfdi = cobroInfo ? facturasVista.find((f) => f.cobro_id === cobroInfo.id) : undefined;
+  const judgeStages: JudgeStageState[] = [
+    { id: "contacto", label: "WhatsApp/Voz IA iniciado", done: fase !== "idle" && fase !== "activando" && fase !== "error" },
+    { id: "cobro", label: "Cobro CoDi emitido", done: Boolean(cobroInfo) },
+    { id: "webhook", label: "Webhook firmado recibido", done: fase === "pagado" },
+    { id: "cfdi", label: "CFDI 4.0 timbrado", done: Boolean(facturaCfdi?.uuid_cfdi) },
+    { id: "cuadre", label: "Cuadre conciliado", done: fase === "pagado" },
+  ];
 
   const phoneOk = /^(\+?52)?\s*\d{10}$/.test(telefono.replace(/[\s-]/g, ""));
   const puedeIniciar = nombre.trim().length >= 2 && phoneOk && consent && fase !== "activando";
@@ -244,7 +289,10 @@ export default function CobrameInlineCard({
         </>
       ) : (
         <>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+          <div
+            className="cc-cobrame-statusrow"
+            style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}
+          >
             <div style={{ fontSize: 11.5, fontWeight: 600 }}>
               {fase === "persiguiendo" && (
                 <span>
@@ -298,8 +346,18 @@ export default function CobrameInlineCard({
                       ? "Pago de $1.00 MXN recibido. ¡Gracias!"
                       : "Esperando respuesta o pago en tiempo real…"}
           </div>
+
+          {cobroInfo && <JudgeModeTimeline stages={judgeStages} onOpenAudit={() => void abrirAuditoria()} />}
         </>
       )}
+
+      <JudgeAuditModal
+        open={showAudit}
+        onClose={() => setShowAudit(false)}
+        loading={auditLoading}
+        error={auditError}
+        data={auditData}
+      />
     </div>
   );
 }

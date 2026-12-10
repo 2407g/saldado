@@ -1,0 +1,127 @@
+/* "Modo Jurado": timeline compacto dentro de la tarjeta Cóbrame + modal de auditoría técnica. */
+
+/* La fila de estado + botones ("Llamar ya"/"Cancelar") también necesita el
+   margen de la X del modal, igual que `.cc-voice-head` — sin esto el grupo de
+   botones queda flush a la derecha, justo donde flota la X de cierre. */
+.cc-modal-card .cc-cobrame-statusrow {
+  padding-right: 42px;
+}
+
+.cc-judge-timeline {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--cc-border);
+}
+.cc-judge-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.cc-judge-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.cc-judge-step-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--cc-border-strong);
+  color: var(--cc-muted);
+  font-size: 9px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.cc-judge-step-done .cc-judge-step-dot {
+  background: var(--cc-ok);
+  border-color: var(--cc-ok);
+  color: #052e1c;
+}
+.cc-judge-step-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--cc-muted);
+  white-space: nowrap;
+}
+.cc-judge-step-done .cc-judge-step-label {
+  color: var(--cc-text);
+}
+.cc-judge-audit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--cc-border);
+  background: transparent;
+  color: var(--cc-muted);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cc-judge-audit-btn:hover {
+  color: var(--cc-text);
+  border-color: var(--cc-gold);
+}
+
+.cc-judge-audit-card {
+  max-width: 520px;
+  padding: 24px 22px;
+}
+.cc-judge-audit-msg {
+  font-size: 13px;
+  color: var(--cc-muted);
+}
+.cc-judge-audit-error {
+  color: var(--cc-danger);
+}
+.cc-judge-audit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+@media (max-width: 480px) {
+  .cc-judge-audit-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.cc-judge-audit-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--cc-elevated);
+  border: 1px solid var(--cc-border);
+}
+.cc-judge-audit-grid span {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--cc-muted);
+  font-weight: 700;
+}
+.cc-judge-audit-grid strong {
+  font-size: 13px;
+}
+.cc-judge-audit-json {
+  max-height: 260px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--cc-elevated);
+  border: 1px solid var(--cc-border);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--cc-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}

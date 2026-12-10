@@ -4,7 +4,7 @@
  * Columna izquierda minimalista ("Deudores"): búsqueda, alta/OCR y tarjetas con avatar e indicadores.
  */
 import { useMemo, useRef, type Dispatch, type SetStateAction } from "react";
-import { CameraIcon, PlusIcon, SearchIcon, UploadIcon } from "@/components/Icons";
+import { CameraIcon, PlusIcon, SearchIcon, UploadIcon, ZapIcon } from "@/components/Icons";
 import { useTicketOcr, type AgendaFormState } from "../_hooks/useTicketOcr";
 import NuevoDeudorForm from "./NuevoDeudorForm";
 import { mxn, type Cuenta, type PlanResumen } from "./types";
@@ -40,6 +40,7 @@ export default function AgendaDeudores({
   setSheetUrl,
   sheetStatus,
   sincronizarCartera,
+  onOpenPiloto,
 }: {
   cuentas: Cuenta[];
   planesByCuenta: Record<string, PlanResumen>;
@@ -57,7 +58,7 @@ export default function AgendaDeudores({
   setShowSheetBox: Dispatch<SetStateAction<boolean>>;
   agendaForm: AgendaFormState;
   setAgendaForm: Dispatch<SetStateAction<AgendaFormState>>;
-  agendaStatus: { loading: boolean; err?: string };
+  agendaStatus: { loading: boolean; ok?: string; err?: string };
   registrarDeudor: () => void;
   sheetUrl: string;
   setSheetUrl: Dispatch<SetStateAction<string>>;
@@ -65,6 +66,7 @@ export default function AgendaDeudores({
   sincronizarCartera: (useDemoSheet: boolean) => void;
   creatingDemo?: boolean;
   crearCuentaDemo?: () => void;
+  onOpenPiloto: () => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { ocrState, setOcrState, remainingOcr, handleTicketFile } = useTicketOcr({
@@ -159,6 +161,16 @@ export default function AgendaDeudores({
         >
           <UploadIcon size={12} />
           Sheet
+        </button>
+
+        <button
+          className="btn btn-sm"
+          type="button"
+          onClick={onOpenPiloto}
+          title="Cobro CoDi real de $1.00 a tu propio celular, sin llenar este formulario"
+        >
+          <ZapIcon size={12} />
+          Probar con $1.00
         </button>
       </div>
 

@@ -31,7 +31,7 @@ export function useCarteraActions(deps: {
   setActiveId: Dispatch<SetStateAction<string | null>>;
   setAgendaForm: Dispatch<SetStateAction<AgendaFormState>>;
   setShowAgendaForm: Dispatch<SetStateAction<boolean>>;
-  setAgendaStatus: Dispatch<SetStateAction<{ loading: boolean; err?: string }>>;
+  setAgendaStatus: Dispatch<SetStateAction<{ loading: boolean; ok?: string; err?: string }>>;
   setSheetStatus: Dispatch<SetStateAction<{ loading: boolean; msg?: string; err?: string }>>;
   setPolitica: Dispatch<SetStateAction<PoliticaCobranza>>;
   setPoliticaForm: Dispatch<SetStateAction<PoliticaFormState>>;
@@ -57,7 +57,7 @@ export function useCarteraActions(deps: {
         : deps.agendaForm.concepto.trim().slice(0, 120);
 
     altaLockRef.current = true;
-    deps.setAgendaStatus({ loading: true });
+    deps.setAgendaStatus({ loading: true, ok: undefined });
     try {
       const res = await fetch("/api/cuentas", {
         method: "POST",
@@ -77,12 +77,20 @@ export function useCarteraActions(deps: {
         ...rawNueva,
         cliente_tel: maskPhone(rawNueva.cliente_tel),
         has_phone: rawNueva.has_phone ?? Boolean(rawNueva.cliente_tel),
+        sessionOnly: Boolean(data.sessionOnly),
       };
       deps.setCuentas((prev) => (prev.some((c) => c.id === nueva.id) ? prev : [nueva, ...prev]));
       deps.setActiveId(nueva.id);
       deps.setAgendaForm({ clienteNombre: "", telefono: "", concepto: "", referencia: "", montoPesos: "", venceEl: "" });
-      deps.setShowAgendaForm(false);
-      deps.setAgendaStatus({ loading: false });
+      // No se cierra el formulario de inmediato: así el aviso de abajo (sobre
+      // todo el de "cuenta de prueba, se borra al refrescar") queda visible en
+      // vez de desaparecer junto con la caja que lo contiene.
+      deps.setAgendaStatus({
+        loading: false,
+        ok: data.sessionOnly
+          ? "Cuenta de prueba creada solo en tu sesión (se borra al refrescar la página) — no se guarda en la base compartida."
+          : "Deudor registrado.",
+      });
     } catch (e) {
       deps.setAgendaStatus({ loading: false, err: e instanceof Error ? e.message : "Error guardando" });
     } finally {
