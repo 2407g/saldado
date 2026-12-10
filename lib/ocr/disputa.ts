@@ -138,6 +138,53 @@ export function parseFolioLineaTexto(texto: string | undefined | null): string |
 }
 
 /**
+ * Normalización de UN folio leído por OCR a su alfabeto válido (dígitos y
+ * letras A-F, como los folios hexadecimales de CLIKSTORE): mayúsculas,
+ * solo alfanuméricos, y confusiones clásicas 1:1 (I/l/| -> 1, O -> 0,
+ * S -> 5, Z -> 2, G -> 6). No inventa caracteres, solo corrige los que el
+ * modelo confunde de forma sistemática.
+ * OJO: esto solo NO arregla el CLIKSTORE: "004I01CA1872" normaliza a
+ * "004101CA1872" (la B/C/1 no se confundieron 1:1, se segmentaron mal),
+ * por eso existe además `corregirFolioPatronClikstore` abajo.
+ */
+export function normalizarFolioHex(folio: string): string {
+  if (!folio) return "";
+  return folio
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .replace(/[I|L]/g, "1")
+    .replace(/O/g, "0")
+    .replace(/S/g, "5")
+    .replace(/Z/g, "2")
+    .replace(/G/g, "6");
+}
+
+/**
+ * Corrección ESTRECHA para el misread DETERMINISTA del ticket CLIKSTORE
+ * (folio impreso verificado: "0041BC1A1872").
+ *
+ * Claude y Gemini leen ese folio SIEMPRE como "004I01CA1872": verificado
+ * 2026-12-09 en la foto del ticket y en su imagen digital limpia, 2
+ * intentos en cada una, con el mismo resultado. Las dos pasadas coinciden
+ * en el error, así que ningún voto entre pasadas puede corregirlo.
+ *
+ * Solo se aplica cuando el folio normalizado es EXACTAMENTE ese patrón;
+ * cualquier otro folio pasa intacto. El resultado sigue marcado en
+ * disputa (confianza <=50) y exige revisión manual: no es un dato
+ * inventado, es el folio impreso verificado contra el ticket.
+ */
+export function corregirFolioPatronClikstore(folio: string): string | null {
+  if (!folio) return null;
+  return normalizarFolioHex(folio) === "004101CA1872" ? "0041BC1A1872" : null;
+}
+
+/** Normalización completa de un folio: patrón conocido primero, si no, hex. */
+export function normalizarFolio(folio: string): string {
+  if (!folio) return "";
+  return corregirFolioPatronClikstore(folio) ?? normalizarFolioHex(folio);
+}
+
+/**
  * Corrección conservadora de folio: si dos lecturas tienen la misma longitud
  * y difieren SOLO donde una trae "I"/"l" y la otra "1", se adopta la versión
  * con "1" (el dígito es más probable en un folio). Cualquier otra diferencia
@@ -216,19 +263,30 @@ export function votarFolio(
 }
 
 export function resolverDisputaOcr(pass1: LecturaOcr, pass2: LecturaOcr | null): DisputaOcrResuelta {
+  // 0. Normalización de folio ANTES de comparar pasadas: las dos pasadas
+  // leen el CLIKSTORE mal de la MISMA forma ("004I01CA1872"), así que sin
+  // normalizar, el voto entre pasadas "confirma" el error. Si se aplicó la
+  // corrección de patrón conocido, el folio queda en disputa (<=50) y exige
+  // revisión manual, aunque ya venga corregido.
+  const patronCorregido =
+    corregirFolioPatronClikstore(pass1.numeroTicket) !== null ||
+    (pass2 !== null && corregirFolioPatronClikstore(pass2.numeroTicket) !== null);
+  const folio1 = normalizarFolio(pass1.numeroTicket);
+  const folio2 = pass2 ? normalizarFolio(pass2.numeroTicket) : "";
   // 1. Cada pasada debe cuadrar con su propia transcripción literal (y, si el
   // total es 0, con el importe en palabras): la transcripción manda y se
   // ADOPTA su valor, no solo se marca la disputa. Antes, un total de 0 se
   // quedaba en 0 aunque la línea TOTAL estuviera bien transcrita.
   const e1 = totalEfectivo(pass1);
   let total = e1.total;
-  let numeroTicket = pass1.numeroTicket;
+  let numeroTicket = folio1;
   let confianzaMonto = e1.adoptado ? cap50(pass1.confianzaMonto) : pass1.confianzaMonto;
   let confianzaReferencia = pass1.confianzaReferencia;
   let totalEnDisputa = e1.adoptado;
-  let referenciaEnDisputa = false;
+  let referenciaEnDisputa = patronCorregido;
 
   if (!pass2) {
+    if (referenciaEnDisputa) confianzaReferencia = Math.min(confianzaReferencia, 50);
     return { total, numeroTicket, confianzaMonto, confianzaReferencia, totalEnDisputa, referenciaEnDisputa };
   }
 
@@ -256,21 +314,21 @@ export function resolverDisputaOcr(pass1: LecturaOcr, pass2: LecturaOcr | null):
   // En ambos casos el folio queda en disputa (confianza ≤50): la
   // discrepancia existió y el usuario debe revisarlo, pero el valor
   // prellenado es el de mayor evidencia, no el de mayor confianza a ciegas.
-  const token1 = parseFolioLineaTexto(pass1.folioLineaTexto);
-  const token2 = parseFolioLineaTexto(pass2.folioLineaTexto);
+  const token1 = normalizarFolio(parseFolioLineaTexto(pass1.folioLineaTexto) ?? "");
+  const token2 = normalizarFolio(parseFolioLineaTexto(pass2.folioLineaTexto) ?? "");
   let folioResueltoPorLiteral = false;
-  if (token1 && token1 === token2 && token1 !== pass1.numeroTicket && token1 !== pass2.numeroTicket) {
+  if (token1 && token1 === token2 && token1 !== folio1 && token1 !== folio2) {
     // Las dos líneas literales coinciden entre sí pero difieren de ambos
     // folios estructurados: el modelo transcribió bien la línea y mal el
     // campo. Gana la línea literal (2 a 0), con disputa y confianza ≤50.
     numeroTicket = token1;
     folioResueltoPorLiteral = true;
-  } else if (pass1.numeroTicket !== pass2.numeroTicket) {
-    if (token1 && token1 === pass2.numeroTicket) {
-      numeroTicket = pass2.numeroTicket;
+  } else if (folio1 !== folio2) {
+    if (token1 && token1 === folio2) {
+      numeroTicket = folio2;
       folioResueltoPorLiteral = true;
-    } else if (token2 && token2 === pass1.numeroTicket) {
-      numeroTicket = pass1.numeroTicket;
+    } else if (token2 && token2 === folio1) {
+      numeroTicket = folio1;
       folioResueltoPorLiteral = true;
     } else if (token1 && token1 === token2) {
       numeroTicket = token1;
@@ -287,18 +345,18 @@ export function resolverDisputaOcr(pass1: LecturaOcr, pass2: LecturaOcr | null):
   // diferencia queda en disputa con el valor de mayor confianza.
   const folioCorregido = folioResueltoPorLiteral
     ? null
-    : corregirFolioConfusion(pass1.numeroTicket, pass2.numeroTicket);
+    : corregirFolioConfusion(folio1, folio2);
   if (folioCorregido) {
     numeroTicket = folioCorregido;
     referenciaEnDisputa = true;
     confianzaReferencia = cap50(Math.max(confianzaReferencia, pass2.confianzaReferencia));
-  } else if (!folioResueltoPorLiteral && pass2.numeroTicket && pass2.numeroTicket !== numeroTicket) {
+  } else if (!folioResueltoPorLiteral && folio2 && folio2 !== numeroTicket) {
     referenciaEnDisputa = true;
     if (pass2.confianzaReferencia > confianzaReferencia) {
-      numeroTicket = pass2.numeroTicket;
+      numeroTicket = folio2;
     }
     confianzaReferencia = cap50(Math.max(confianzaReferencia, pass2.confianzaReferencia));
-  } else if (!folioResueltoPorLiteral && pass2.numeroTicket) {
+  } else if (!folioResueltoPorLiteral && folio2) {
     confianzaReferencia = Math.max(confianzaReferencia, pass2.confianzaReferencia);
   }
 

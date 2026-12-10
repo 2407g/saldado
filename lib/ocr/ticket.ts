@@ -6,6 +6,7 @@ import { serverEnv } from "@/lib/env";
 import { extractTicketFieldsWithGemini } from "./gemini";
 import { FOLIO_PROMPT, FOLIO_SCHEMA, PASS1_PROMPT, PASS1_SCHEMA, PASS2_SCHEMA, buildPass2Prompt } from "./ticket-prompts";
 import {
+  normalizarFolio,
   parseFolioLineaTexto,
   parseTotalEnLetra,
   parseTotalLineaTexto,
@@ -305,14 +306,14 @@ export async function extractTicketFieldsFromDataUrl(
 
   // Lecturas crudas e independientes del total y folio (para el voto de mayoría).
   const lecturasTotal: Array<{ total: number; confianza: number }> = [{ total, confianza: confianzaMonto }];
-  const lecturasFolio: Array<{ folio: string; confianza: number }> = [{ folio: numeroTicket, confianza: confianzaReferencia }];
+  const lecturasFolio: Array<{ folio: string; confianza: number }> = [{ folio: normalizarFolio(numeroTicket), confianza: confianzaReferencia }];
 
   if (pass2.ok) {
     segundaPasada = true;
     const p2 = pass2.input;
     totalEnLetraPass2 = typeof p2.total_en_letra === "string" ? p2.total_en_letra : undefined;
     const p2Total = roundMoney(p2.total);
-    const p2Folio = sanitizeAlphanumericRef(p2.numero_ticket);
+    const p2Folio = normalizarFolio(sanitizeAlphanumericRef(p2.numero_ticket));
     const p2ConfMonto = clampPct(p2.confianza_monto, confianzaMonto);
     const p2ConfRef = clampPct(p2.confianza_referencia, confianzaReferencia);
     lecturasTotal.push({ total: p2Total, confianza: p2ConfMonto });
@@ -364,7 +365,7 @@ export async function extractTicketFieldsFromDataUrl(
       if (pass3.ok) {
         const p3 = pass3.input;
         lecturasTotal.push({ total: roundMoney(p3.total), confianza: clampPct(p3.confianza_monto, 0) });
-        lecturasFolio.push({ folio: sanitizeAlphanumericRef(p3.numero_ticket), confianza: clampPct(p3.confianza_referencia, 0) });
+        lecturasFolio.push({ folio: normalizarFolio(sanitizeAlphanumericRef(p3.numero_ticket)), confianza: clampPct(p3.confianza_referencia, 0) });
 
         if (totalEnDisputa) {
           const voto = votarTotal(lecturasTotal);
@@ -427,10 +428,10 @@ export async function extractTicketFieldsFromDataUrl(
       maxTokens: 300,
     });
     if (fz.ok) {
-      const zFolio = sanitizeAlphanumericRef(fz.input.numero_ticket);
+      const zFolio = normalizarFolio(sanitizeAlphanumericRef(fz.input.numero_ticket));
       const zConf = clampPct(fz.input.confianza_referencia, 0);
       const zLinea = typeof fz.input.folio_linea_texto === "string" ? fz.input.folio_linea_texto : "";
-      const zToken = parseFolioLineaTexto(zLinea);
+      const zToken = normalizarFolio(parseFolioLineaTexto(zLinea) ?? "");
       const zChars = Array.isArray(fz.input.caracteres) ? fz.input.caracteres : [];
       const zDeletreoOk =
         zChars.length === 0 ||
