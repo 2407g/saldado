@@ -13,6 +13,7 @@ import { sendProactivo, enviarRecordatorioProactivo } from "@/lib/messaging/twil
 import { iniciarLlamadaVapi } from "@/lib/vapi/call";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
 import { sincronizarPagosPendientesOrigen } from "@/lib/integraciones/push-estatus";
+import { reconciliarCobrosPendientes } from "./reconciliar";
 import { getPoliticaNegocio } from "./politica-store";
 import { listarSeguimientos, marcarSeguimiento } from "./seguimientos";
 import {
@@ -409,17 +410,61 @@ export async function ejecutarCicloAutonomo(input: {
     }
   }
 
+  // ── Paso E: Cuadre diario automático contra pey (reconciliación) ───────
+  // Si un webhook de pey se pierde (red, reinicio, etc.), este paso lo
+  // detecta y recupera el pago SOLO, todos los días, sin que nadie tenga que
+  // darle clic al botón manual. Misma reacción que el webhook (marca pagado,
+  // acumula abono, timbra CFDI); nunca duplica gracias al reclamo atómico.
+  let reconciliadosAuto = 0;
+  if (!onlySeguimientoId) {
+    if (dryRun) {
+      const { count: pendientesCount } = await sb
+        .from("cobros")
+        .select("id", { count: "exact", head: true })
+        .eq("negocio_id", negocioId)
+        .neq("estatus", "pagado");
+      if (pendientesCount) {
+        acciones.push({
+          tipo: "reconciliacion",
+          cuentaId: "-",
+          clienteNombre: "Cuadre diario",
+          canal: "sistema",
+          detalle: `Simulación: revisar ${pendientesCount} cobro(s) pendientes contra pey`,
+          estatus: "simulado",
+        });
+      }
+    } else {
+      try {
+        const rec = await reconciliarCobrosPendientes(sb, { negocioId, limit: 20 });
+        reconciliadosAuto = rec.reconciliados;
+        if (rec.revisados > 0) {
+          acciones.push({
+            tipo: "reconciliacion",
+            cuentaId: "-",
+            clienteNombre: "Cuadre diario",
+            canal: "sistema",
+            detalle: `Revisados ${rec.revisados} cobro(s) pendientes; recuperados ${rec.reconciliados} pago(s) perdido(s) por pey`,
+            estatus: rec.reconciliados > 0 ? "ejecutado" : "omitido",
+          });
+        }
+      } catch (err) {
+        console.warn("[scheduler] aviso en cuadre automático:", err instanceof Error ? err.message : "error");
+      }
+    }
+  }
+
   if (!dryRun) {
     await logAction(sb, {
       negocioId,
       accion: "cron.ejecutado",
-      detalle: `acciones=${ejecutadas} callbacksVencidos=${callbacksVencidosCount} cuotasVencidas=${cuotasRes.cuotasVencidasHoyCount} recurrentes=${recurrentesCobradas} pushOrigen=${estatusEmpujadosOrigen}`,
+      detalle: `acciones=${ejecutadas} callbacksVencidos=${callbacksVencidosCount} cuotasVencidas=${cuotasRes.cuotasVencidasHoyCount} recurrentes=${recurrentesCobradas} reconciliados=${reconciliadosAuto} pushOrigen=${estatusEmpujadosOrigen}`,
       meta: {
         fechaHoy: hoyIso,
         ejecutadas,
         callbacksVencidosCount,
         cuotasVencidasHoyCount: cuotasRes.cuotasVencidasHoyCount,
         recurrentesCobradas,
+        reconciliadosAuto,
         estatusEmpujadosOrigen,
       },
     });
@@ -437,6 +482,7 @@ export async function ejecutarCicloAutonomo(input: {
       cuotasFuturas: cuotasRes.cuotasFuturasCount,
       estatusEmpujadosOrigen,
       recurrentesCobradas,
+      reconciliadosAuto,
       accionesEjecutadas: ejecutadas,
     },
     acciones,
