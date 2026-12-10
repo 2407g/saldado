@@ -23,7 +23,8 @@ import { getNegocioConfig } from "@/lib/negocios";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { logAction } from "@/lib/audit";
 import { emitirCobroCodi, resolvePublicOrigin } from "@/lib/cobros";
-import { sendProactivo } from "@/lib/messaging/twilio";
+import { enviarRecordatorioProactivo } from "@/lib/messaging/twilio";
+import { fechaLargaMx } from "@/lib/dates-mx";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
 
 export const dynamic = "force-dynamic";
@@ -159,7 +160,10 @@ export async function POST(req: NextRequest) {
     // Continúa: aún mandamos el mensaje y el deudor puede responder para negociar.
   }
 
-  // 3. Primer contacto proactivo: WhatsApp real (fallback SMS).
+  // 3. Primer contacto proactivo: plantilla aprobada de WhatsApp (obligatoria
+  // para iniciar conversación fuera de la ventana de 24h) → si no está
+  // configurada o falla, cae a mensaje libre (funciona si ya existe sesión) →
+  // y por último a SMS. Nunca rompe el flujo.
   const linkNota = paymentUrl
     ? ` Ya te mandé el cobro CoDi a tu banco; también puedes pagar aquí: ${paymentUrl}`
     : "";
@@ -168,7 +172,15 @@ export async function POST(req: NextRequest) {
     `Tienes un saldo de $1.00 MXN pendiente.${linkNota} ` +
     `Si prefieres, respóndeme por aquí: puedo darte pronto pago o dividirlo en parcialidades.`;
 
-  const envio = await sendProactivo({ to: phone.e164, body: mensaje });
+  const envio = await enviarRecordatorioProactivo({
+    to: phone.e164,
+    nombreCliente: nombre,
+    nombreNegocio: "Taller Mecánico Torres",
+    montoCentavos: 100,
+    concepto: "Cobro de prueba Saldado",
+    fechaLimite: fechaLargaMx(ayer),
+    fallbackBody: mensaje,
+  });
 
   await logAction(sb, {
     negocioId: DEMO_NEGOCIO_ID,
