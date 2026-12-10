@@ -248,9 +248,9 @@
   position: absolute;
   top: 12px;
   right: 12px;
-  z-index: 2;
-  width: 32px;
-  height: 32px;
+  z-index: 10;
+  width: 34px;
+  height: 34px;
   border-radius: 8px;
   border: 1px solid var(--cc-border);
   background: var(--cc-elevated);
@@ -261,6 +261,11 @@
 }
 .cc-modal-close:hover {
   border-color: var(--cc-gold);
+}
+/* La X va en la esquina: deja espacio en el encabezado de la tarjeta para que
+   NO se monte sobre el texto de estado (ej. "Llamando en 35s"). */
+.cc-modal-card .cc-voice-head {
+  padding-right: 42px;
 }
 
 /* Widget inline Cóbrame ($1.00 MXN) en la franja superior */

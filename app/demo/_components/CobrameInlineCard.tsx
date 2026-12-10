@@ -140,9 +140,15 @@ export default function CobrameInlineCard({
   const phoneOk = /^(\+?52)?\s*\d{10}$/.test(telefono.replace(/[\s-]/g, ""));
   const puedeIniciar = nombre.trim().length >= 2 && phoneOk && consent && fase !== "activando";
 
-  const latestLog = cuentaId
-    ? logs.find((l) => String(l.meta?.cuentaId ?? "") === cuentaId) ?? logs[0]
-    : logs[0];
+  // Nunca exponemos detalles técnicos crudos (p. ej. el Account SID de Twilio
+  // "AC…" o "exceeded the 5 daily messages limit") en la tarjeta de prueba.
+  const avisoLimpio = aviso
+    ? aviso
+        .replace(/Account\s+AC[0-9a-zA-Z]+/gi, "")
+        .replace(/exceeded the \d+ daily messages? limit/gi, "no se pudo enviar el mensaje por ahora")
+        .replace(/\s{2,}/g, " ")
+        .trim() || null
+    : null;
 
   return (
     <div className="cc-panel cc-voice-card cc-cobrame-card" id="cc-cobrame-widget">
@@ -259,12 +265,18 @@ export default function CobrameInlineCard({
             </div>
           </div>
 
-          <div className="cc-voice-transcript" title={aviso ?? latestLog?.detalle ?? undefined}>
-            {aviso
-              ? aviso
-              : latestLog
-                ? `${latestLog.accion}: ${latestLog.detalle ?? "evento registrado"}`
-                : "Esperando respuesta o pago en tiempo real…"}
+          <div className="cc-voice-transcript">
+            {avisoLimpio
+              ? avisoLimpio
+              : fase === "persiguiendo"
+                ? `Cobro CoDi de $1.00 enviado por ${canal === "sms" ? "SMS" : "WhatsApp"}. Esperando tu pago o respuesta…`
+                : fase === "respondiendo"
+                  ? "Respuesta recibida · negociación por mensaje activa…"
+                  : fase === "escalando"
+                    ? "Llamada de Voz IA en curso…"
+                    : fase === "pagado"
+                      ? "Pago de $1.00 MXN recibido. ¡Gracias!"
+                      : "Esperando respuesta o pago en tiempo real…"}
           </div>
         </>
       )}
