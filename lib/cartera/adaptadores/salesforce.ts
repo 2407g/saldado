@@ -5,6 +5,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AdaptadorCartera, CuentaNormalizada } from "@/lib/cartera/normalizador";
+import { assertSafeExternalUrl } from "@/lib/net/ssrf";
 import { getValidOAuthToken } from "@/lib/oauth/tokens";
 
 interface SalesforceOpportunity {
@@ -42,9 +43,14 @@ export const adaptadorSalesforce: AdaptadorCartera = {
     const soql =
       "SELECT Id, Name, Amount, CloseDate, Account.Name, Account.Phone FROM Opportunity WHERE IsClosed = false AND Amount > 0 ORDER BY CloseDate ASC LIMIT 25";
     const base = auth.instanceUrl.replace(/\/+$/, "");
-    const url = `${base}/services/data/v60.0/query?q=${encodeURIComponent(soql)}`;
+    // `instanceUrl` puede venir de credenciales efímeras de un visitante sin login
+    // (POST /api/cartera/sync): se valida igual que el importador de Google Sheets
+    // (HTTPS + sin IP privada/metadata + lista blanca de hosts reales de Salesforce).
+    const safeUrl = assertSafeExternalUrl(`${base}/services/data/v60.0/query?q=${encodeURIComponent(soql)}`, {
+      allowedHosts: ["salesforce.com", "force.com"],
+    });
 
-    const res = await fetch(url, {
+    const res = await fetch(safeUrl.toString(), {
       headers: {
         Authorization: `Bearer ${auth.accessToken}`,
         Accept: "application/json",

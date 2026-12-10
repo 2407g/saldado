@@ -15,6 +15,7 @@ import { emitirCobroCodi } from "@/lib/cobros";
 import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
 import { crearSeguimiento } from "@/lib/cobranza/seguimientos";
 import { getNegocioConfig } from "@/lib/negocios";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { iniciarLlamadaVapi } from "@/lib/vapi/call";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
 export { MCP_TOOLS, type McpToolDef } from "./tools-catalog";
@@ -253,6 +254,12 @@ export async function executeMcpTool(
         result = { agendado: true, seguimiento: seg };
       } else {
         if (!tel) throw new Error("Falta teléfono mexicano de 10 dígitos para marcar.");
+        // Mismo límite que /api/vapi/llamar (3 cada 5 min): sin esto, un caller MCP
+        // solo heredaba el límite genérico del endpoint (30/min), hasta 10x más llamadas reales.
+        const rl = await checkRateLimit(`vapi:mcp:${negocioId}`, 3, 300_000, { failClosed: true });
+        if (!rl.ok) {
+          throw new Error("Límite de llamadas de Voz IA alcanzado (máx. 3 cada 5 minutos). Intenta de nuevo en unos minutos.");
+        }
         result = await iniciarLlamadaVapi({
           sb,
           cuentaId,

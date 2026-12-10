@@ -6,6 +6,7 @@
  * modo "menú" (abierto desde el "?" persistente) para saltar directo a
  * cualquiera de los 8 puntos sin repetir el tour completo.
  */
+import { useEffect } from "react";
 import { CheckIcon, XIcon } from "@/components/Icons";
 import { ONBOARDING_STEPS } from "./onboarding-data";
 import type { NavId } from "./CommandSidebar";
@@ -37,6 +38,15 @@ export default function OnboardingWizard({
   onNavigate: (nav: NavId) => void;
   onFinish: () => void;
 }) {
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
   const total = ONBOARDING_STEPS.length;
   const step = ONBOARDING_STEPS[Math.min(Math.max(0, stepIndex), total - 1)];
@@ -71,7 +81,7 @@ export default function OnboardingWizard({
               ))}
             </div>
             <div className="cc-wizard-footer">
-              <button type="button" className="cc-wizard-btn-ghost" onClick={onClose}>
+              <button type="button" className="cc-wizard-btn-ghost cc-wizard-push-left" onClick={onClose}>
                 Saltar tour
               </button>
               <button type="button" className="cc-wizard-btn-primary" onClick={onStart}>
@@ -111,7 +121,12 @@ export default function OnboardingWizard({
               {step.ctaLabel} →
             </button>
             <div className="cc-wizard-footer">
-              <button type="button" className="cc-wizard-btn-ghost" onClick={onPrev} disabled={stepIndex === 0}>
+              <button
+                type="button"
+                className="cc-wizard-btn-ghost cc-wizard-push-left"
+                onClick={onPrev}
+                disabled={stepIndex === 0}
+              >
                 Anterior
               </button>
               <button type="button" className="cc-wizard-btn-ghost" onClick={onOpenMenu}>

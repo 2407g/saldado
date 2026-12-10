@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
   }
 
   const rawNeg = req.headers.get("x-saldado-negocio-id")?.trim();
-  const negocioId = rawNeg && z.string().uuid().safeParse(rawNeg).success ? rawNeg : DEMO_NEGOCIO_ID;
+  const candidateNegocioId = rawNeg && z.string().uuid().safeParse(rawNeg).success ? rawNeg : DEMO_NEGOCIO_ID;
   const authHeader = req.headers.get("authorization") ?? "";
   const token = authHeader.replace(/^Bearer\s+/i, "").trim();
 
@@ -61,19 +61,27 @@ export async function POST(req: NextRequest) {
 
   const sb = supabaseAdmin();
   const envKey = serverEnv.saldadoMcpApiKey;
-  const conn = await obtenerConexion<{ apiKey?: string }>(sb, negocioId, "mcp");
+  const authorizedByEnvKey = Boolean(envKey) && safeMatch(token, envKey!);
+
+  // La clave global (env) nunca debe poder operar como un negocio arbitrario:
+  // solo se busca la clave por-negocio cuando la global no autorizó ya.
+  const conn = authorizedByEnvKey
+    ? null
+    : await obtenerConexion<{ apiKey?: string }>(sb, candidateNegocioId, "mcp");
   const storedKey = conn?.credenciales?.apiKey;
+  const authorizedByStoredKey = Boolean(storedKey) && safeMatch(token, storedKey!);
 
-  const authorized =
-    (Boolean(envKey) && safeMatch(token, envKey!)) ||
-    (Boolean(storedKey) && safeMatch(token, storedKey!));
-
-  if (!authorized) {
+  if (!authorizedByEnvKey && !authorizedByStoredKey) {
     return NextResponse.json(
       { jsonrpc: "2.0", error: { code: -32001, message: "API key MCP inválida" }, id: null },
       { status: 401 },
     );
   }
+
+  // La clave por-negocio ya prueba pertenencia a `candidateNegocioId`; la clave
+  // global (env) solo puede operar como el negocio demo, nunca suplantar el
+  // negocioId que el cliente pase por header.
+  const negocioId = authorizedByEnvKey ? DEMO_NEGOCIO_ID : candidateNegocioId;
 
   const rpc = (await req.json().catch(() => null)) as {
     jsonrpc?: string;

@@ -78,9 +78,12 @@ export async function POST(req: NextRequest) {
 
   const isAdmin = isAdminRequest(req);
   const dryRun = isAdmin ? parsed.data.dryRun : true;
+  // Sin admin, ignora el negocioId del body: evita que cualquiera simule (y
+  // filtre nombres/montos de cartera) de un negocio ajeno solo adivinando su UUID.
+  const negocioId = isAdmin ? parsed.data.negocioId ?? DEMO_NEGOCIO_ID : DEMO_NEGOCIO_ID;
   const res = await ejecutarCicloAutonomo({
     sb: supabaseAdmin(),
-    negocioId: parsed.data.negocioId ?? DEMO_NEGOCIO_ID,
+    negocioId,
     origin: resolvePublicOrigin(req.nextUrl.origin),
     dryRun,
     onlySeguimientoId: parsed.data.seguimientoId,

@@ -131,6 +131,11 @@
 @media (max-width: 1100px) {
   .cc-topbar {
     flex-wrap: wrap;
+    /* El header tenía altura FIJA (03-landing-sections.css): con 4 controles
+       en .cc-topbar-right (MCP, "?", tema, Cóbrame) ya no cabían en 1 línea
+       en celular y la 2da fila se pintaba encima de SessionStatusBar. */
+    height: auto;
+    min-height: 64px;
     padding: 8px 14px;
   }
   .cc-topbar-tabs {
