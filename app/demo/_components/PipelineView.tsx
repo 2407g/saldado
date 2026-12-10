@@ -42,7 +42,12 @@ export default function PipelineView({
         : Number(c.monto_centavos)
       : Number(c.pagado_centavos ?? 0);
     if (isHistoricalSeedRow(c)) {
-      if (c.origen === "historial_pagado") pagadas.push(c);
+      // Clasifica por saldo real, no solo por el string de `origen`: una fila
+      // histórica abonada al 100% es "pagada" aunque su origen no sea
+      // literalmente "historial_pagado" (antes mostraba $0.00 dentro de
+      // "Plan parcial activo" en vez de "Saldado & Timbrado").
+      const saldoHist = Math.max(0, Number(c.monto_centavos) - abonado);
+      if (saldoHist <= 0) pagadas.push(c);
       else parciales.push(c);
       continue;
     }

@@ -123,14 +123,38 @@ export default function DemoClient({
 
   function abrirCuentaDesdeVista(cuentaId: string) {
     const foundActive = s.cuentasCartera.find((c) => c.id === cuentaId);
-    if (foundActive) s.setActiveId(foundActive.id);
-    else {
-      const hist = s.cuentas.find((c) => c.id === cuentaId);
-      const matchByName = hist ? s.cuentasCartera.find((c) => c.cliente_nombre === hist.cliente_nombre) : undefined;
-      if (matchByName) s.setActiveId(matchByName.id);
+    if (foundActive) {
+      s.setActiveId(foundActive.id);
+      s.setActiveView("cobranza");
+      s.setActiveNav("cobranza");
+      return;
     }
-    s.setActiveView("cobranza");
-    s.setActiveNav("cobranza");
+    const hist = s.cuentas.find((c) => c.id === cuentaId);
+    const matchByName = hist ? s.cuentasCartera.find((c) => c.cliente_nombre === hist.cliente_nombre) : undefined;
+    if (matchByName) {
+      s.setActiveId(matchByName.id);
+      s.setActiveView("cobranza");
+      s.setActiveNav("cobranza");
+      return;
+    }
+    // Sin contraparte "viva" en cartera (cuenta histórica ya liquidada, p. ej.
+    // desde Pipeline o el botón "Expediente" de CoDi): no hay cobro que operar,
+    // así que se muestra directamente su comprobante CFDI en vez de dejar la
+    // vista de Cobranza vacía ("0 deudores") sin ninguna explicación.
+    const factura = s.facturasVista.find((f) => f.cuenta_id === cuentaId);
+    if (factura) {
+      s.setVerifyTarget({
+        cuentaId: factura.cuenta_id,
+        cobroId: factura.cobro_id,
+        clienteNombre: factura.cliente_nombre,
+        concepto: factura.concepto,
+        montoCentavos: factura.monto_centavos,
+        numRef: factura.num_ref,
+        uuidCfdi: factura.uuid_cfdi,
+        pagadoEl: factura.timbrado_el,
+        merkleRoot: factura.merkleRoot,
+      });
+    }
   }
 
   function openVerifyFromAccount(abono?: AbonoDetalle) {
