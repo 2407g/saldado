@@ -7,6 +7,10 @@
 
 ---
 
+## Modelo de cobranza (sin custodia de fondos de terceros)
+
+Saldado es software de cobranza para que cada negocio cobre facturas y servicios con su propia cuenta y CLABE en `pey`. Saldado nunca concentra, retiene ni dispersa fondos de terceros: el dinero va directo del cliente a la cuenta bancaria del negocio.
+
 ## Qué resuelve
 
 El flujo de efectivo es el dolor #1 de toda PyME mexicana: se persiguen facturas vencidas a mano (WhatsApp, llamadas, capturas difíciles de conciliar), se pagan comisiones altas en tarjetas (`~4.176%` vs `0%` en CoDi), un humano revisa el banco y apenas entonces se factura. **Saldado automatiza el ciclo completo.**
