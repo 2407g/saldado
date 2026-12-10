@@ -1,0 +1,12 @@
+-- 009: agrega la columna 'actor' a logs_auditoria.
+--
+-- CAUSA RAÍZ de un fallo silencioso detectado en vivo (10 dic): el commit
+-- 21fe2b6 (8 dic) agregó `actor: entry.actor ?? "sistema"` al INSERT de
+-- `logAction()` (lib/audit.ts), pero la columna nunca se creó en la BD.
+-- Como `logAction` atrapa sus propios errores (nunca debe tumbar el flujo de
+-- cobro/pago que la llama), TODA inserción en `logs_auditoria` falló en
+-- silencio desde entonces (`console.error`, sin romper nada visible): el
+-- feed de actividad del dashboard dejó de recibir eventos nuevos, aunque
+-- cobros, pagos, webhooks y CFDI siguieron funcionando con normalidad (viven
+-- en otras tablas). Esta migración restaura la bitácora sin tocar código.
+alter table logs_auditoria add column if not exists actor text not null default 'sistema';
