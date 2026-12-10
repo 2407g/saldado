@@ -15,6 +15,7 @@ import { getNegocioConfig } from "@/lib/negocios";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { emitirCobroCodi, ReceptorSchema, resolvePublicOrigin } from "@/lib/cobros";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
+import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
 
 const BodySchema = z.object({
   cuentaId: z.string().uuid(),
@@ -99,7 +100,12 @@ export async function POST(req: NextRequest) {
       phoneE164: inputPhone.e164,
       cuentaId: String(cuenta.id),
     });
-    if (!matchesSaved && !hasConsent && !isAdminRequest(req)) {
+    // El negocio DEMO es un sandbox público para pruebas/jurado: ahí sí se
+    // permite el Push al número que el usuario escribe (sigue con rate-limit).
+    // Para negocios REALES se mantiene el guard anti-acoso (Regla 19): solo al
+    // número registrado o con consentimiento firmado/clave admin.
+    const esDemo = String(cuenta.negocio_id) === DEMO_NEGOCIO_ID;
+    if (!matchesSaved && !hasConsent && !isAdminRequest(req) && !esDemo) {
       return NextResponse.json(
         {
           error: "consentimiento_requerido",
