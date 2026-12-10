@@ -124,28 +124,38 @@ export async function POST(req: NextRequest) {
     return resSinPey;
   }
 
-  // 2. Emitir el cobro CoDi real (Push a su banco, con enlace de respaldo).
+  // 2. Emitir el cobro CoDi real. Intentamos Push CoDi (notificación directa al
+  // banco); si el teléfono no está registrado en Banxico/CoDi o pey falla por
+  // cualquier otro motivo, caemos a "enlace" (funciona para cualquier número)
+  // — igual que ya hace /api/cuentas/[id]/recordar. Crítico aquí: este es el
+  // botón "Cóbrame" que prueban jueces con números que pueden no estar en CoDi;
+  // sin este fallback el piloto se quedaba sin ninguna forma de pagar.
   let paymentUrl: string | null = null;
   let numRef: string | null = null;
   let cobroId: string | null = null;
+  const cobroBase = {
+    sb,
+    negocio,
+    cuentaId: cuenta.id,
+    concepto: "Cobro de prueba Saldado",
+    montoCentavos: 100,
+    clienteTel: phone.e164,
+    enviarSms: false, // Se envía el mensaje proactivo abajo con copy personalizado.
+    origin,
+  };
   try {
-    const cobro = await emitirCobroCodi({
-      sb,
-      negocio,
-      cuentaId: cuenta.id,
-      concepto: "Cobro de prueba Saldado",
-      montoCentavos: 100,
-      metodo: "pn",
-      payerPhone: phone.local10,
-      clienteTel: phone.e164,
-      enviarSms: false, // Se envía el mensaje proactivo abajo con copy personalizado.
-      origin,
-    });
+    let cobro;
+    try {
+      cobro = await emitirCobroCodi({ ...cobroBase, metodo: "pn", payerPhone: phone.local10 });
+    } catch (errPn) {
+      console.warn("[piloto] Push CoDi falló, fallback a enlace:", errPn instanceof Error ? errPn.message : errPn);
+      cobro = await emitirCobroCodi({ ...cobroBase, metodo: "enlace" });
+    }
     paymentUrl = cobro.paymentUrl;
     numRef = cobro.numRef;
     cobroId = cobro.cobroId;
   } catch (err) {
-    console.error("[piloto] cobro CoDi falló:", err instanceof Error ? err.message : err);
+    console.error("[piloto] cobro CoDi falló (pn y enlace):", err instanceof Error ? err.message : err);
     // Continúa: aún mandamos el mensaje y el deudor puede responder para negociar.
   }
 
