@@ -198,18 +198,29 @@ export async function procesarCuotasPlanes(input: {
 
     const phone = normalizeMexicanPhone(cuenta.cliente_tel ?? "");
     try {
-      const cobro = await emitirCobroCodi({
+      const cobroBase = {
         sb,
         negocio,
         cuentaId: cuenta.id,
         concepto: `Cuota ${siguiente.numero}/${plan.parcialidades} ${cuenta.concepto}`,
         montoCentavos: siguiente.pendienteCentavos,
-        metodo: phone ? "pn" : "enlace",
-        payerPhone: phone?.local10,
         clienteTel: phone?.e164 ?? cuenta.cliente_tel,
         enviarSms: false,
         origin,
-      });
+      };
+      // Push CoDi exige que el teléfono esté registrado en Banxico; no todo
+      // deudor real lo tiene. Sin este fallback, una cuota autónoma con
+      // teléfono no registrado fallaría para siempre sin intervención manual
+      // (mismo patrón ya resuelto en /api/piloto y /api/cuentas/demo).
+      let cobro;
+      try {
+        cobro = phone
+          ? await emitirCobroCodi({ ...cobroBase, metodo: "pn", payerPhone: phone.local10 })
+          : await emitirCobroCodi({ ...cobroBase, metodo: "enlace" });
+      } catch (errPn) {
+        if (!phone) throw errPn;
+        cobro = await emitirCobroCodi({ ...cobroBase, metodo: "enlace" });
+      }
       let detalle = `Cuota ${siguiente.numero}/${plan.parcialidades} emitida por $${(siguiente.pendienteCentavos / 100).toFixed(2)} MXN (Ref. #${cobro.numRef})`;
       if (phone) {
         const envio = await sendProactivo({

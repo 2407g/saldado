@@ -207,18 +207,27 @@ export async function ejecutarCicloAutonomo(input: {
       }
     } else if (negocio?.peyApiKey) {
       try {
-        const cobro = await emitirCobroCodi({
+        const cobroBase = {
           sb,
           negocio,
           cuentaId: seg.cuentaId,
           concepto: `Seguimiento ${cuenta.concepto}`,
           montoCentavos: saldo,
-          metodo: phone ? "pn" : "enlace",
-          payerPhone: phone?.local10,
           clienteTel: phone?.e164 ?? cuenta.cliente_tel,
           enviarSms: false,
           origin,
-        });
+        };
+        // Mismo fallback pn→enlace que el resto del motor autónomo: no todo
+        // teléfono real está registrado para Push CoDi.
+        let cobro;
+        try {
+          cobro = phone
+            ? await emitirCobroCodi({ ...cobroBase, metodo: "pn", payerPhone: phone.local10 })
+            : await emitirCobroCodi({ ...cobroBase, metodo: "enlace" });
+        } catch (errPn) {
+          if (!phone) throw errPn;
+          cobro = await emitirCobroCodi({ ...cobroBase, metodo: "enlace" });
+        }
         let detalleEnvio = `Cobro CoDi generado (Ref. #${cobro.numRef})`;
         if (phone) {
           const envio = await sendProactivo({
@@ -354,18 +363,29 @@ export async function ejecutarCicloAutonomo(input: {
         }
         const nuevaCuentaId = String((cuentaNueva as { id: string }).id);
 
-        const cobro = await emitirCobroCodi({
+        const cobroBase = {
           sb,
           negocio,
           cuentaId: nuevaCuentaId,
           concepto: `${aut.concepto} ${mesTexto}`,
           montoCentavos: cobroMonto,
-          metodo: phone ? "pn" : "enlace",
-          payerPhone: phone?.local10,
           clienteTel: phone?.e164 ?? aut.clienteTel,
           enviarSms: false,
           origin,
-        });
+        };
+        // Push CoDi exige teléfono registrado en Banxico; si el mandato no lo
+        // tiene registrado (o pey lo rechaza por cualquier otro motivo), cae a
+        // enlace en vez de fallar el ciclo completo (mismo patrón que
+        // /api/piloto y la cuota 2..N de scheduler-cuotas.ts).
+        let cobro;
+        try {
+          cobro = phone
+            ? await emitirCobroCodi({ ...cobroBase, metodo: "pn", payerPhone: phone.local10 })
+            : await emitirCobroCodi({ ...cobroBase, metodo: "enlace" });
+        } catch (errPn) {
+          if (!phone) throw errPn;
+          cobro = await emitirCobroCodi({ ...cobroBase, metodo: "enlace" });
+        }
 
         let detalle = `Cobro CoDi recurrente generado (Ref. #${cobro.numRef}) por $${(cobroMonto / 100).toFixed(2)}`;
         if (phone) {
