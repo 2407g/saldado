@@ -6,8 +6,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAction } from "@/lib/audit";
 import { hoyMxIso, fechaLargaMx } from "@/lib/dates-mx";
 import { decryptPhone, encryptPhone } from "@/lib/phone-crypto";
-import { listarAutorizacionesVencidas, avanzarProximoCobro } from "./autorizaciones";
-import { getNegocioConfig } from "@/lib/negocios";
+import { listarAutorizacionesVencidas, avanzarProximoCobro, type AutorizacionRecurrente } from "./autorizaciones";
+import { getNegocioConfig, type NegocioConfig } from "@/lib/negocios";
 import { emitirCobroCodi } from "@/lib/cobros";
 import { sendProactivo, enviarRecordatorioProactivo } from "@/lib/messaging/twilio";
 import { iniciarLlamadaVapi } from "@/lib/vapi/call";
@@ -26,6 +26,111 @@ import {
 } from "./scheduler-cuotas";
 
 export type { AccionCron, ProximaCuotaItem, ProximoCallbackItem, ResultadoCicloAutonomo } from "./scheduler-cuotas";
+
+/**
+ * Procesa UN mandato recurrente ya vencido: crea la cuenta del mes, emite el
+ * cobro CoDi real (con fallback pn→enlace) y avisa por WhatsApp. Extraído del
+ * Paso D para reutilizarse también desde el botón de demo "Simular fecha de
+ * corte hoy" (POST /api/autorizaciones/[id]/simular-corte), que solo opera
+ * sobre mandatos con `consentimientoCanal === "demo"`.
+ */
+export async function procesarAutorizacionRecurrente(input: {
+  sb: SupabaseClient;
+  negocio: NegocioConfig;
+  negocioId: string;
+  autorizacion: AutorizacionRecurrente;
+  origin: string;
+  hoyIso: string;
+  mesTexto: string;
+}): Promise<AccionCron> {
+  const { sb, negocio, negocioId, autorizacion: aut, origin, hoyIso, mesTexto } = input;
+  const cobroMonto = Math.min(aut.montoCentavos, aut.montoMaxCentavos ?? aut.montoCentavos);
+  const phone = normalizeMexicanPhone(aut.clienteTel ?? "");
+
+  try {
+    // Cuenta del mes (cada ciclo es su propia cuenta_por_cobrar).
+    const { data: cuentaNueva, error: cuentaErr } = await sb
+      .from("cuentas_por_cobrar")
+      .insert({
+        negocio_id: negocioId,
+        cliente_nombre: aut.clienteNombre,
+        cliente_tel: phone ? encryptPhone(phone.e164) : null,
+        concepto: `${aut.concepto} ${mesTexto}`.slice(0, 110),
+        monto_centavos: cobroMonto,
+        vence_el: hoyIso,
+        estatus: "en_cobro",
+        origen: "recurrente",
+      })
+      .select("id")
+      .maybeSingle();
+    if (cuentaErr || !cuentaNueva) {
+      throw new Error(cuentaErr?.message ?? "no se pudo crear la cuenta del mes");
+    }
+    const nuevaCuentaId = String((cuentaNueva as { id: string }).id);
+
+    const cobroBase = {
+      sb,
+      negocio,
+      cuentaId: nuevaCuentaId,
+      concepto: `${aut.concepto} ${mesTexto}`,
+      montoCentavos: cobroMonto,
+      clienteTel: phone?.e164 ?? aut.clienteTel,
+      enviarSms: false,
+      origin,
+    };
+    // Push CoDi exige teléfono registrado en Banxico; si el mandato no lo
+    // tiene registrado (o pey lo rechaza por cualquier otro motivo), cae a
+    // enlace en vez de fallar el ciclo completo (mismo patrón que
+    // /api/piloto y la cuota 2..N de scheduler-cuotas.ts).
+    let cobro;
+    try {
+      cobro = phone
+        ? await emitirCobroCodi({ ...cobroBase, metodo: "pn", payerPhone: phone.local10 })
+        : await emitirCobroCodi({ ...cobroBase, metodo: "enlace" });
+    } catch (errPn) {
+      if (!phone) throw errPn;
+      cobro = await emitirCobroCodi({ ...cobroBase, metodo: "enlace" });
+    }
+
+    let detalle = `Cobro CoDi recurrente generado (Ref. #${cobro.numRef}) por $${(cobroMonto / 100).toFixed(2)}`;
+    if (phone) {
+      // Cobro recurrente que inicia el negocio → plantilla aprobada
+      // (fuera de 24 h). Fallback controlado a mensaje libre si no hay SID.
+      const bodyLibre = `Hola ${aut.clienteNombre}, este es tu cobro de ${aut.concepto} (${mesTexto}) de ${negocio.nombre}: $${(cobroMonto / 100).toFixed(2)} MXN (Ref. #${cobro.numRef}). Autorizaste este cobro recurrente; paga sin comisiones aquí: ${cobro.paymentUrl} — Para cancelarlo responde BAJA.`;
+      const envio = await enviarRecordatorioProactivo({
+        to: phone.e164,
+        nombreCliente: aut.clienteNombre,
+        nombreNegocio: negocio.nombre,
+        montoCentavos: cobroMonto,
+        concepto: `${aut.concepto} ${mesTexto}`,
+        fechaLimite: fechaLargaMx(hoyIso),
+        fallbackBody: bodyLibre,
+      });
+      detalle += envio.ok ? ` y enviado vía ${envio.canal}${envio.viaPlantilla ? " (plantilla)" : ""}` : ` (sin envío: ${envio.error ?? "opcional"})`;
+    }
+
+    await avanzarProximoCobro(sb, aut);
+    return {
+      tipo: "recurrente",
+      cuentaId: nuevaCuentaId,
+      clienteNombre: aut.clienteNombre,
+      canal: phone ? "whatsapp" : "enlace",
+      detalle,
+      estatus: "ejecutado",
+      cobroId: cobro.cobroId,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Error cobro recurrente";
+    return {
+      tipo: "recurrente",
+      cuentaId: aut.id,
+      clienteNombre: aut.clienteNombre,
+      canal: "whatsapp",
+      detalle: msg,
+      estatus: "error",
+    };
+  }
+}
 
 export async function ejecutarCicloAutonomo(input: {
   sb: SupabaseClient;
@@ -305,7 +410,9 @@ export async function ejecutarCicloAutonomo(input: {
   // Por cada autorización activa cuyo proximo_cobro ya venció, se CREA la
   // cuenta del mes y se emite un cobro CoDi real + aviso; el webhook de pey
   // marca pagado y timbra CFDI igual que siempre. No es débito automático:
-  // el cliente aprueba el cobro en su app bancaria.
+  // el cliente aprueba el cobro en su app bancaria. El cuerpo por mandato
+  // vive en `procesarAutorizacionRecurrente` (reutilizado también por
+  // POST /api/autorizaciones/[id]/simular-corte para el botón de demo).
   if (!onlySeguimientoId && negocio?.peyApiKey) {
     const vencidas = await listarAutorizacionesVencidas(sb, negocioId, hoyIso);
     const mesTexto = new Intl.DateTimeFormat("es-MX", {
@@ -316,7 +423,6 @@ export async function ejecutarCicloAutonomo(input: {
 
     for (const aut of vencidas) {
       const cobroMonto = Math.min(aut.montoCentavos, aut.montoMaxCentavos ?? aut.montoCentavos);
-      const phone = normalizeMexicanPhone(aut.clienteTel ?? "");
 
       if (dryRun) {
         acciones.push({
@@ -342,91 +448,10 @@ export async function ejecutarCicloAutonomo(input: {
         continue;
       }
 
-      try {
-        // Cuenta del mes (cada ciclo es su propia cuenta_por_cobrar).
-        const { data: cuentaNueva, error: cuentaErr } = await sb
-          .from("cuentas_por_cobrar")
-          .insert({
-            negocio_id: negocioId,
-            cliente_nombre: aut.clienteNombre,
-            cliente_tel: phone ? encryptPhone(phone.e164) : null,
-            concepto: `${aut.concepto} ${mesTexto}`.slice(0, 110),
-            monto_centavos: cobroMonto,
-            vence_el: hoyIso,
-            estatus: "en_cobro",
-            origen: "recurrente",
-          })
-          .select("id")
-          .maybeSingle();
-        if (cuentaErr || !cuentaNueva) {
-          throw new Error(cuentaErr?.message ?? "no se pudo crear la cuenta del mes");
-        }
-        const nuevaCuentaId = String((cuentaNueva as { id: string }).id);
-
-        const cobroBase = {
-          sb,
-          negocio,
-          cuentaId: nuevaCuentaId,
-          concepto: `${aut.concepto} ${mesTexto}`,
-          montoCentavos: cobroMonto,
-          clienteTel: phone?.e164 ?? aut.clienteTel,
-          enviarSms: false,
-          origin,
-        };
-        // Push CoDi exige teléfono registrado en Banxico; si el mandato no lo
-        // tiene registrado (o pey lo rechaza por cualquier otro motivo), cae a
-        // enlace en vez de fallar el ciclo completo (mismo patrón que
-        // /api/piloto y la cuota 2..N de scheduler-cuotas.ts).
-        let cobro;
-        try {
-          cobro = phone
-            ? await emitirCobroCodi({ ...cobroBase, metodo: "pn", payerPhone: phone.local10 })
-            : await emitirCobroCodi({ ...cobroBase, metodo: "enlace" });
-        } catch (errPn) {
-          if (!phone) throw errPn;
-          cobro = await emitirCobroCodi({ ...cobroBase, metodo: "enlace" });
-        }
-
-        let detalle = `Cobro CoDi recurrente generado (Ref. #${cobro.numRef}) por $${(cobroMonto / 100).toFixed(2)}`;
-        if (phone) {
-          // Cobro recurrente que inicia el negocio → plantilla aprobada
-          // (fuera de 24 h). Fallback controlado a mensaje libre si no hay SID.
-          const bodyLibre = `Hola ${aut.clienteNombre}, este es tu cobro de ${aut.concepto} (${mesTexto}) de ${negocio.nombre}: $${(cobroMonto / 100).toFixed(2)} MXN (Ref. #${cobro.numRef}). Autorizaste este cobro recurrente; paga sin comisiones aquí: ${cobro.paymentUrl} — Para cancelarlo responde BAJA.`;
-          const envio = await enviarRecordatorioProactivo({
-            to: phone.e164,
-            nombreCliente: aut.clienteNombre,
-            nombreNegocio: negocio.nombre,
-            montoCentavos: cobroMonto,
-            concepto: `${aut.concepto} ${mesTexto}`,
-            fechaLimite: fechaLargaMx(hoyIso),
-            fallbackBody: bodyLibre,
-          });
-          detalle += envio.ok ? ` y enviado vía ${envio.canal}${envio.viaPlantilla ? " (plantilla)" : ""}` : ` (sin envío: ${envio.error ?? "opcional"})`;
-        }
-
-        await avanzarProximoCobro(sb, aut);
-        recurrentesCobradas += 1;
-        ejecutadas += 1;
-        acciones.push({
-          tipo: "recurrente",
-          cuentaId: nuevaCuentaId,
-          clienteNombre: aut.clienteNombre,
-          canal: phone ? "whatsapp" : "enlace",
-          detalle,
-          estatus: "ejecutado",
-          cobroId: cobro.cobroId,
-        });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : "Error cobro recurrente";
-        acciones.push({
-          tipo: "recurrente",
-          cuentaId: aut.id,
-          clienteNombre: aut.clienteNombre,
-          canal: "whatsapp",
-          detalle: msg,
-          estatus: "error",
-        });
-      }
+      const accion = await procesarAutorizacionRecurrente({ sb, negocio, negocioId, autorizacion: aut, origin, hoyIso, mesTexto });
+      if (accion.estatus === "ejecutado") recurrentesCobradas += 1;
+      ejecutadas += 1;
+      acciones.push(accion);
     }
   }
 

@@ -21,6 +21,9 @@ interface AutorizacionItem {
   estatus: "activa" | "revocada" | "pausada";
   proximoCobro: string;
   ciclosCobrados: number;
+  /** "demo" = creado directo en /demo (sin verificación real de teléfono).
+   * Solo estos mandatos pueden usar "Simular fecha de corte hoy". */
+  consentimientoCanal?: string;
 }
 
 const mxn = (c: number) => new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(c / 100);
@@ -48,6 +51,7 @@ export default function AutorizacionesView() {
   const [status, setStatus] = useState<{ loading: boolean; ok?: string; err?: string }>({ loading: false });
   const [sessionOnly, setSessionOnly] = useState(false);
   const [enlace, setEnlace] = useState<{ loading: boolean; url?: string; err?: string }>({ loading: false });
+  const [simulando, setSimulando] = useState<Set<string>>(new Set());
 
   async function generarEnlace() {
     const monto = Number(form.montoPesos);
@@ -155,6 +159,37 @@ export default function AutorizacionesView() {
       setStatus({ loading: false, ok: "Mandato revocado: no se generarán más cobros." });
     } catch (err) {
       setStatus({ loading: false, err: err instanceof Error ? err.message : "Error al revocar." });
+    }
+  }
+
+  // "Simular fecha de corte hoy": dispara el cron real de ESTE mandato en el
+  // acto (nunca un timer de segundos — el modelo de datos es por día), solo
+  // para mandatos consentimientoCanal === "demo". Ver candado real en
+  // POST /api/autorizaciones/[id]/simular-corte.
+  async function simularCorte(id: string) {
+    setSimulando((prev) => new Set(prev).add(id));
+    try {
+      const res = await fetch(`/api/autorizaciones/${id}/simular-corte`, { method: "POST" });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        detail?: string;
+        resultado?: { estatus: string; detalle: string };
+      };
+      if (!res.ok || !data.ok || !data.resultado) throw new Error(data.detail ?? "No se pudo simular el corte.");
+      if (data.resultado.estatus === "ejecutado") {
+        setStatus({ loading: false, ok: `Corte simulado — cron real disparado: ${data.resultado.detalle}` });
+        await cargar();
+      } else {
+        setStatus({ loading: false, err: `El cron real respondió sin ejecutar: ${data.resultado.detalle}` });
+      }
+    } catch (err) {
+      setStatus({ loading: false, err: err instanceof Error ? err.message : "Error al simular el corte." });
+    } finally {
+      setSimulando((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   }
 
@@ -298,6 +333,17 @@ export default function AutorizacionesView() {
                     <span className={`cc-ocr-chip`} style={{ color: revocada ? "var(--cc-muted)" : "var(--cc-ok)" }}>
                       {revocada ? "revocado" : "activo"}
                     </span>
+                    {!revocada && a.consentimientoCanal === "demo" && (
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        type="button"
+                        disabled={simulando.has(a.id)}
+                        onClick={() => void simularCorte(a.id)}
+                        title="Dispara el cron real de cobro CoDi para este mandato, hoy mismo — no un acelerador de tiempo, es el mismo motor autónomo del día de corte real"
+                      >
+                        {simulando.has(a.id) ? "Simulando…" : "Simular fecha de corte hoy"}
+                      </button>
+                    )}
                     {!revocada && (
                       <button className="btn btn-secondary btn-sm" type="button" onClick={() => void revocar(a.id)}>
                         Revocar

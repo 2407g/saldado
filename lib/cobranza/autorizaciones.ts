@@ -32,6 +32,10 @@ export interface AutorizacionRecurrente {
   ultimoCobroEl: string | null;
   ciclosCobrados: number;
   otorgadoEl: string;
+  /** "demo" = creado directo por el admin en /demo (sin verificación real de
+   * teléfono); "whatsapp"/"otp" = consentimiento real del titular. Úsalo como
+   * candado para cualquier acción de "simular" — nunca sobre un mandato real. */
+  consentimientoCanal: string;
 }
 
 interface AutorizacionRow {
@@ -50,6 +54,7 @@ interface AutorizacionRow {
   ultimo_cobro_el: string | null;
   ciclos_cobrados: number;
   otorgado_el: string;
+  consentimiento_canal: string;
 }
 
 function mapRow(r: AutorizacionRow): AutorizacionRecurrente {
@@ -69,11 +74,12 @@ function mapRow(r: AutorizacionRow): AutorizacionRecurrente {
     ultimoCobroEl: r.ultimo_cobro_el ? String(r.ultimo_cobro_el) : null,
     ciclosCobrados: Number(r.ciclos_cobrados ?? 0),
     otorgadoEl: String(r.otorgado_el),
+    consentimientoCanal: String(r.consentimiento_canal ?? "demo"),
   };
 }
 
 const SELECT_COLS =
-  "id, negocio_id, cuenta_origen_id, cliente_nombre, cliente_tel, concepto, monto_centavos, monto_max_centavos, dia_cobro, canal, estatus, proximo_cobro, ultimo_cobro_el, ciclos_cobrados, otorgado_el";
+  "id, negocio_id, cuenta_origen_id, cliente_nombre, cliente_tel, concepto, monto_centavos, monto_max_centavos, dia_cobro, canal, estatus, proximo_cobro, ultimo_cobro_el, ciclos_cobrados, otorgado_el, consentimiento_canal";
 
 export interface CrearAutorizacionInput {
   sb: SupabaseClient;
@@ -155,6 +161,22 @@ export async function revocarAutorizacion(
 }
 
 /** Lista todos los mandatos de un negocio (para la UI). Degrada a [] si no hay tabla. */
+/** Un solo mandato por id (para acciones puntuales, p. ej. simular corte en demo). */
+export async function obtenerAutorizacion(
+  sb: SupabaseClient,
+  negocioId: string,
+  id: string,
+): Promise<AutorizacionRecurrente | null> {
+  const { data, error } = await sb
+    .from("autorizaciones_recurrentes")
+    .select(SELECT_COLS)
+    .eq("id", id)
+    .eq("negocio_id", negocioId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return mapRow(data as AutorizacionRow);
+}
+
 export async function listarAutorizaciones(
   sb: SupabaseClient,
   negocioId: string,
@@ -203,4 +225,24 @@ export async function avanzarProximoCobro(
     })
     .eq("id", autorizacion.id)
     .eq("negocio_id", autorizacion.negocioId);
+}
+
+/**
+ * SOLO demo: adelanta `proximo_cobro` a una fecha (hoy) para que el mandato
+ * quede vencido de inmediato. El llamador es responsable de verificar
+ * `consentimientoCanal === "demo"` antes de invocar esto — nunca sobre un
+ * mandato con consentimiento real.
+ */
+export async function adelantarProximoCobro(
+  sb: SupabaseClient,
+  negocioId: string,
+  id: string,
+  fechaIso: string,
+): Promise<boolean> {
+  const { error } = await sb
+    .from("autorizaciones_recurrentes")
+    .update({ proximo_cobro: fechaIso })
+    .eq("id", id)
+    .eq("negocio_id", negocioId);
+  return !error;
 }

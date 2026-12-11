@@ -33,10 +33,10 @@ const BodySchema = z.object({
   consentimiento: z.literal(true, { errorMap: () => ({ message: "Falta el consentimiento del cliente." }) }),
 });
 
-export async function GET(req: NextRequest) {
-  if (!isAdminRequest(req)) {
-    return NextResponse.json({ ok: true, sessionOnly: true, autorizaciones: [] });
-  }
+// Listar es de solo lectura de lo que ya existe (igual que Deudores, Pipeline,
+// CoDi y CFDI, también públicos en /demo): no requiere admin. Lo que sí sigue
+// protegido es CREAR (POST, abajo) — ahí vive la regla anti-acoso real.
+export async function GET() {
   const autorizaciones = await listarAutorizaciones(supabaseAdmin(), DEMO_NEGOCIO_ID);
   return NextResponse.json({
     ok: true,
