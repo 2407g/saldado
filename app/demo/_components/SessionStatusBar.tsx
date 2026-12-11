@@ -4,7 +4,8 @@
  * Sub-barra discreta de sesión debajo del header:
  * - "Sesión de prueba, tus claves no se guardan" + /privacidad
  * - Botón "Reiniciar demo"
- * - Pill "● 4/5 Canales" marcando explícitamente Twilio como LÍMITE DIARIO (nunca ACTIVO)
+ * - Pill "● N/5 Canales": refleja si cada canal está configurado en producción
+ *   (mismo criterio que los otros 4 — no es un ping de salud en vivo).
  */
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -16,7 +17,6 @@ export default function SessionStatusBar({
   onResetDemo,
 }: {
   channels: ChannelStatus;
-  twilioDegraded?: boolean;
   onResetDemo: () => void;
 }) {
   const [showPopover, setShowPopover] = useState(false);
@@ -36,7 +36,7 @@ export default function SessionStatusBar({
     { key: "cfdi", label: "CFDI 4.0 (Facturapi + SAT)", status: channels.cfdiFacturapi ? "ok" : "standby" },
     { key: "claude", label: "Cerebro IA & OCR (Claude)", status: channels.claudeIa ? "ok" : "standby" },
     { key: "vapi", label: "Voz IA (Vapi)", status: channels.vozVapi ? "ok" : "standby" },
-    { key: "twilio", label: "WhatsApp / SMS (Twilio)", status: "limit" },
+    { key: "twilio", label: "WhatsApp / SMS (Twilio)", status: channels.mensajeriaTwilio ? "ok" : "standby" },
   ] as const;
 
   const activeCount = items.filter((i) => i.status === "ok").length;
@@ -74,11 +74,8 @@ export default function SessionStatusBar({
           aria-expanded={showPopover}
         >
           <span className="cc-channels-title">
-            <span className="dot dot-standby" />
-            {activeCount}/5 Canales
-          </span>
-          <span style={{ fontSize: 10, fontFamily: "var(--font-mono)", fontWeight: 700, color: "var(--warn)" }}>
-            · Twilio: LÍMITE DIARIO
+            <span className={`dot ${activeCount === items.length ? "dot-on" : "dot-standby"}`} />
+            {activeCount}/{items.length} Canales
           </span>
         </button>
 
@@ -121,7 +118,7 @@ export default function SessionStatusBar({
                       fontWeight: 700,
                     }}
                   >
-                    {item.status === "ok" ? "ACTIVO" : "LÍMITE DIARIO"}
+                    {item.status === "ok" ? "ACTIVO" : "NO CONFIGURADO"}
                   </span>
                 </div>
               ))}

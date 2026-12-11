@@ -201,7 +201,7 @@ export async function POST(req: NextRequest) {
     telefono: { local10: maskPhone(phone.local10) },
     aviso: envio.ok
       ? null
-      : "No se pudo enviar el mensaje (revisa que el teléfono se haya unido al Sandbox de WhatsApp o esté verificado en Twilio).",
+      : "No se pudo enviar el mensaje por ahora. La llamada de Voz IA sigue su curso de todas formas.",
   });
   res.cookies.set("saldado_consent", consentToken, {
     httpOnly: true,

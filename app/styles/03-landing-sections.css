@@ -254,6 +254,20 @@
     border-bottom: 1px solid var(--cc-sidebar-border);
     overflow-x: auto;
   }
+  /* Pista visual de que el nav se puede deslizar (Política/Integraciones
+     quedan fuera de la primera pantalla en celular). Sticky al final del
+     propio contenedor con scroll, nunca tapa el botón activo. */
+  .cc-sidebar::after {
+    content: "";
+    position: sticky;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: 28px;
+    flex-shrink: 0;
+    pointer-events: none;
+    background: linear-gradient(to right, transparent, var(--cc-sidebar-bg));
+  }
   .cc-sidebar-nav {
     flex-direction: row;
     width: auto;
