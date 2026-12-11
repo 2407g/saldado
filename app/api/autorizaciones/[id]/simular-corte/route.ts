@@ -21,7 +21,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { logAction } from "@/lib/audit";
 import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
 import { adelantarProximoCobro, obtenerAutorizacion } from "@/lib/cobranza/autorizaciones";
-import { procesarAutorizacionRecurrente } from "@/lib/cobranza/scheduler";
+import { procesarAutorizacionRecurrente } from "@/lib/cobranza/scheduler-recurrente";
 
 export const dynamic = "force-dynamic";
 
