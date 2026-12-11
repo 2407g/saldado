@@ -1,0 +1,10 @@
+[     843ms] Error: Minified React error #418; visit https://react.dev/errors/418?args[]=text&args[]= for the full message or use the non-minified dev environment for full errors and additional helpful warnings.
+    at rD (https://saldado-zeta.vercel.app/_next/static/chunks/4bd1b696-f785427dddbba9fb.js:1:35057)
+    at rO (https://saldado-zeta.vercel.app/_next/static/chunks/4bd1b696-f785427dddbba9fb.js:1:36090)
+    at https://saldado-zeta.vercel.app/_next/static/chunks/4bd1b696-f785427dddbba9fb.js:1:118078
+    at ix (https://saldado-zeta.vercel.app/_next/static/chunks/4bd1b696-f785427dddbba9fb.js:1:122950)
+    at ik (https://saldado-zeta.vercel.app/_next/static/chunks/4bd1b696-f785427dddbba9fb.js:1:114738)
+    at https://saldado-zeta.vercel.app/_next/static/chunks/4bd1b696-f785427dddbba9fb.js:1:110725
+    at iu (https://saldado-zeta.vercel.app/_next/static/chunks/4bd1b696-f785427dddbba9fb.js:1:110826)
+    at iX (https://saldado-zeta.vercel.app/_next/static/chunks/4bd1b696-f785427dddbba9fb.js:1:132929)
+    at MessagePort.w (https://saldado-zeta.vercel.app/_next/static/chunks/1255-b84741b894bb9354.js:1:114974)

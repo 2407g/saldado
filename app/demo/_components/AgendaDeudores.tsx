@@ -240,9 +240,17 @@ export default function AgendaDeudores({
                   ? `${pagosRestantes} ${pagosRestantes === 1 ? "pago restante" : "pagos restantes"} de ${mxn(plan.montoParcialCentavos)}`
                   : "Pago único";
 
+            // timeZone fijo: esta tarjeta se renderiza en SSR (SSR en Vercel
+            // usa UTC) y vuelve a renderizarse al hidratar en el navegador
+            // del visitante; sin un huso explícito, los dos textos pueden no
+            // coincidir y React tira error de hidratación (#418).
             const venceTexto =
               c.vence_el && saldoEfectivo > 0
-                ? new Date(`${c.vence_el}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" })
+                ? new Date(`${c.vence_el}T12:00:00`).toLocaleDateString("es-MX", {
+                    day: "numeric",
+                    month: "short",
+                    timeZone: "America/Mexico_City",
+                  })
                 : null;
 
             return (

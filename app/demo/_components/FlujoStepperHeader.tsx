@@ -6,14 +6,19 @@
 import { CheckIcon } from "@/components/Icons";
 import { mxn, type AbonoDetalle, type Cuenta, type DetalleResponse } from "./types";
 
+// Zona horaria fija (igual que lib/dates-mx.ts): sin esto, formatear con el
+// huso del runtime hace que el servidor (Vercel, UTC) y el navegador del
+// visitante difieran en el texto renderizado -> error de hidratación de React.
+const MX_TZ = "America/Mexico_City";
+
 function shortDateOrTime(iso?: string | null): string | null {
   if (!iso) return null;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
   return (
-    d.toLocaleDateString("es-MX", { day: "numeric", month: "short" }) +
+    d.toLocaleDateString("es-MX", { day: "numeric", month: "short", timeZone: MX_TZ }) +
     " " +
-    d.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false })
+    d.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: MX_TZ })
   );
 }
 
