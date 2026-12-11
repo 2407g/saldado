@@ -163,15 +163,18 @@ export default function NuevoDeudorForm({
               )}
             </div>
 
-            {(ocrState.fromOcr || Boolean(agendaForm.venceEl)) && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
               <input
                 className="input"
                 type="date"
-                aria-label="Fecha del ticket"
+                aria-label="Fecha de vencimiento"
                 value={agendaForm.venceEl ?? ""}
                 onChange={(e) => setAgendaForm((p) => ({ ...p, venceEl: e.target.value }))}
               />
-            )}
+              <span className="hint" style={{ fontSize: 10 }}>
+                {agendaForm.venceEl ? "Fecha de vencimiento" : "Vacío = vencida desde ayer (default)"}
+              </span>
+            </div>
           </div>
 
           {ocrState.fromOcr && Number.isFinite(montoNum) && montoNum >= 2 && (

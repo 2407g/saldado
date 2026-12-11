@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
       estatus: "vencida",
       origen: "piloto",
     })
-    .select("id, cliente_nombre, cliente_tel, concepto, monto_centavos, estatus, origen, vence_el")
+    .select("id, cliente_nombre, cliente_tel, concepto, monto_centavos, estatus, origen, vence_el, creado_el")
     .single();
 
   if (errCuenta || !cuenta) {

@@ -5,9 +5,8 @@
  * probar el flujo completo sin borrar jamás `eventos_webhook`, `facturas` ni
  * `logs_auditoria`.
  */
-import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { hoyMxIso, sumarDiasMxIso } from "@/lib/dates-mx";
+import { sumarDiasMxIso } from "@/lib/dates-mx";
 import { isAdminRequest } from "@/lib/env";
 import { encryptPhone } from "@/lib/phone-crypto";
 import { maskPhone } from "@/lib/privacy";
@@ -36,24 +35,12 @@ export async function POST(req: NextRequest) {
   const pick = PLANTILLAS_DEMO[Math.floor(Math.random() * PLANTILLAS_DEMO.length)];
   const ayer = sumarDiasMxIso(-1);
 
-  if (!isAdminRequest(req)) {
-    return NextResponse.json({
-      ok: true,
-      sessionOnly: true,
-      cuenta: {
-        id: crypto.randomUUID(),
-        cliente_nombre: pick.cliente,
-        cliente_tel: maskPhone(pick.tel),
-        has_phone: true,
-        concepto: pick.concepto,
-        monto_centavos: 100,
-        pagado_centavos: 0,
-        estatus: "vencida",
-        origen: "demo",
-        vence_el: ayer,
-      },
-    });
-  }
+  // Siempre se inserta de verdad (antes: sessionOnly para no-admin devolvía un
+  // id que nunca existió en la BD, y "QR CoDi" sobre esa cuenta tronaba con
+  // cuenta_no_encontrada). `origen=agenda_visitante` la excluye del listado
+  // compartido en `app/demo/page.tsx` para no ensuciarle el tablero al
+  // siguiente juez; la propia sesión la ve de inmediato por estado local.
+  const origen = isAdminRequest(req) ? "demo" : "agenda_visitante";
 
   const sb = supabaseAdmin();
   const { data: cuenta, error } = await sb
@@ -66,9 +53,9 @@ export async function POST(req: NextRequest) {
       monto_centavos: 100,
       vence_el: ayer,
       estatus: "vencida",
-      origen: "demo",
+      origen,
     })
-    .select("id, cliente_nombre, cliente_tel, concepto, monto_centavos, estatus, origen, vence_el")
+    .select("id, cliente_nombre, cliente_tel, concepto, monto_centavos, estatus, origen, vence_el, creado_el")
     .single();
 
   if (error || !cuenta) {

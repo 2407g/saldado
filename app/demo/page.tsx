@@ -35,7 +35,7 @@ export default async function DemoPage() {
     const [{ data }, { count }, politicaCargada, vistas] = await Promise.all([
       sb
         .from("cuentas_por_cobrar")
-        .select("id, cliente_nombre, cliente_tel, concepto, monto_centavos, pagado_centavos, estatus, origen, vence_el")
+        .select("id, cliente_nombre, cliente_tel, concepto, monto_centavos, pagado_centavos, estatus, origen, vence_el, creado_el")
         .eq("negocio_id", DEMO_NEGOCIO_ID)
         .order("creado_el", { ascending: false })
         .limit(40),
@@ -45,7 +45,7 @@ export default async function DemoPage() {
     ]);
 
     cuentas = (data ?? [])
-      .filter((row) => row.origen !== "piloto")
+      .filter((row) => row.origen !== "piloto" && row.origen !== "agenda_visitante")
       .map((row) => {
         const decTel = decryptPhone((row.cliente_tel as string | null) ?? null);
         return {
@@ -59,6 +59,7 @@ export default async function DemoPage() {
           estatus: row.estatus as Cuenta["estatus"],
           origen: (row.origen as string | null) ?? null,
           vence_el: (row.vence_el as string | null) ?? null,
+          creado_el: (row.creado_el as string | null) ?? null,
         };
       });
 

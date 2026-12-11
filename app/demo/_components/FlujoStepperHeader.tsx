@@ -42,12 +42,17 @@ export default function FlujoStepperHeader({
 
   const verifiedDone = abonadoCentavos > 0 || isPagada;
   const stampedDone = Boolean(primerAbono?.factura);
+  const negociado = Boolean(detalle?.plan);
   const steps = [
-    { label: "Agenda", sub: "15 oct 09:30", state: "done" as const },
-    { label: "Negociación", sub: shortDateOrTime(detalle?.plan?.acordadoEl) ?? "16 oct 14:20", state: "done" as const },
+    { label: "Agenda", sub: shortDateOrTime(activeCuenta.creado_el) ?? "Registrada", state: "done" as const },
+    {
+      label: "Negociación",
+      sub: negociado ? (shortDateOrTime(detalle?.plan?.acordadoEl) ?? "Acordada") : "Pago único",
+      state: negociado ? ("done" as const) : ("pending" as const),
+    },
     {
       label: "Cobro",
-      sub: verifiedDone ? (shortDateOrTime(primerAbono?.pagadoEl) ?? "Completado") : "Hoy 10:45",
+      sub: verifiedDone ? (shortDateOrTime(primerAbono?.pagadoEl) ?? "Completado") : "En curso",
       state: verifiedDone ? ("done" as const) : ("active" as const),
     },
     {
@@ -102,7 +107,7 @@ export default function FlujoStepperHeader({
           >
             <div className="cc-tabstep-top">
               <div className="cc-tabstep-circle">
-                {st.state === "done" || st.state === "active" ? <CheckIcon size={11} /> : null}
+                {st.state === "done" ? <CheckIcon size={11} /> : st.state === "active" ? <span className="cc-tabstep-dot" /> : null}
               </div>
               <span className="cc-tabstep-title">{st.label}</span>
             </div>

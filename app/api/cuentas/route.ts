@@ -4,7 +4,6 @@
  * Permite registrar un cliente moroso con nombre, celular (10 dígitos MX),
  * concepto y monto en pesos MXN para cobrarlo por CoDi, WhatsApp o Voz IA.
  */
-import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { sumarDiasMxIso } from "@/lib/dates-mx";
@@ -68,24 +67,14 @@ export async function POST(req: NextRequest) {
   const ayer = sumarDiasMxIso(-1);
   const fechaVence = venceEl && venceEl.trim() ? venceEl.trim() : ayer;
 
-  if (!isAdminRequest(req)) {
-    return NextResponse.json({
-      ok: true,
-      sessionOnly: true,
-      cuenta: {
-        id: crypto.randomUUID(),
-        cliente_nombre: clienteNombre,
-        cliente_tel: maskPhone(plainTel),
-        has_phone: Boolean(plainTel),
-        concepto,
-        monto_centavos: montoCentavos,
-        pagado_centavos: 0,
-        estatus: "vencida",
-        origen: "agenda",
-        vence_el: fechaVence,
-      },
-    });
-  }
+  // Siempre se inserta de verdad (antes: sessionOnly para no-admin devolvía un
+  // id que nunca existió en la BD, y "QR CoDi" sobre esa cuenta tronaba con
+  // cuenta_no_encontrada — justo el primer paso que RUNBOOK_DEMO le pide
+  // probar al jurado). El resguardo contra ensuciar la cartera compartida de
+  // otros visitantes sigue vivo: se marca `origen=agenda_visitante` (igual
+  // que `piloto`) y se excluye del listado inicial en `app/demo/page.tsx`;
+  // la sesión que la creó la ve de inmediato por estado local de React.
+  const origen = isAdminRequest(req) ? "agenda" : "agenda_visitante";
 
   const sb = supabaseAdmin();
   const { data: cuenta, error } = await sb
@@ -99,9 +88,9 @@ export async function POST(req: NextRequest) {
       pagado_centavos: 0,
       vence_el: fechaVence,
       estatus: "vencida",
-      origen: "agenda",
+      origen,
     })
-    .select("id, cliente_nombre, cliente_tel, concepto, monto_centavos, pagado_centavos, estatus, origen, vence_el")
+    .select("id, cliente_nombre, cliente_tel, concepto, monto_centavos, pagado_centavos, estatus, origen, vence_el, creado_el")
     .single();
 
   if (error || !cuenta) {
@@ -113,7 +102,7 @@ export async function POST(req: NextRequest) {
     negocioId: DEMO_NEGOCIO_ID,
     accion: "cuenta.creada",
     detalle: `${clienteNombre} · $${(montoCentavos / 100).toFixed(2)} MXN`,
-    meta: { cuentaId: cuenta.id, montoCentavos, origen: "agenda" },
+    meta: { cuentaId: cuenta.id, montoCentavos, origen },
   });
 
   return NextResponse.json({

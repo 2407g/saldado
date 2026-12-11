@@ -21,6 +21,9 @@ export interface Cuenta {
   estatus: "vigente" | "vencida" | "en_cobro" | "pagada" | "cancelada";
   origen?: string | null;
   vence_el?: string | null;
+  /** Timestamp real de alta en la BD; usado para el stepper de Flujo de cobro
+   * (nunca una fecha fija de relleno). */
+  creado_el?: string | null;
   /** true = creada por un visitante sin admin (alta manual o CRM/ERP efímero);
    * vive solo en esta sesión del navegador, nunca existió en la BD compartida. */
   sessionOnly?: boolean;

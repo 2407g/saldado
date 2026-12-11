@@ -223,13 +223,14 @@
   border-color: rgba(52, 211, 153, 0.55);
   border-top: 2px solid #34D399;
 }
+/* "active" = en curso, todavía NO pagado: acento dorado (nunca verde de
+   "hecho") para que un paso en progreso no se lea como completado. */
 .cc-tabstep-active {
-  border-color: var(--cc-ok);
-  border-top: 2px solid #34D399;
-  background: rgba(52, 211, 153, 0.08);
+  border-color: var(--cc-gold);
+  border-top: 2px solid var(--cc-gold);
+  background: rgba(212, 175, 55, 0.08);
 }
-.demo-shell[data-theme="light"] .cc-tabstep-done,
-.demo-shell[data-theme="light"] .cc-tabstep-active {
+.demo-shell[data-theme="light"] .cc-tabstep-done {
   border-color: rgba(5, 150, 105, 0.45);
   border-top: 2px solid #059669;
 }
@@ -249,17 +250,25 @@
   color: var(--cc-muted);
   flex-shrink: 0;
 }
-.cc-tabstep-done .cc-tabstep-circle,
-.cc-tabstep-active .cc-tabstep-circle {
+.cc-tabstep-done .cc-tabstep-circle {
   background: #34D399;
   border-color: #34D399;
   color: #052E1C;
 }
-.demo-shell[data-theme="light"] .cc-tabstep-done .cc-tabstep-circle,
-.demo-shell[data-theme="light"] .cc-tabstep-active .cc-tabstep-circle {
+.demo-shell[data-theme="light"] .cc-tabstep-done .cc-tabstep-circle {
   background: #059669;
   border-color: #059669;
   color: #FFFFFF;
+}
+.cc-tabstep-active .cc-tabstep-circle {
+  background: transparent;
+  border-color: var(--cc-gold);
+}
+.cc-tabstep-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--cc-gold);
 }
 .cc-tabstep-title {
   font-size: 13px;

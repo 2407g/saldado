@@ -230,11 +230,14 @@ export default function AgendaDeudores({
                   : saldoRaw;
 
             const plan = planesByCuenta[c.id];
+            const pagosRestantes = plan
+              ? Math.max(1, Math.ceil(saldoEfectivo / Math.max(100, plan.montoParcialCentavos)))
+              : 0;
             const cuotaTexto =
               saldoEfectivo === 0
                 ? "Liquidado"
                 : plan && plan.parcialidades > 1
-                  ? `${Math.max(1, Math.ceil(saldoEfectivo / Math.max(100, plan.montoParcialCentavos)))} pagos de ${mxn(plan.montoParcialCentavos)}`
+                  ? `${pagosRestantes} ${pagosRestantes === 1 ? "pago restante" : "pagos restantes"} de ${mxn(plan.montoParcialCentavos)}`
                   : "Pago único";
 
             const venceTexto =
