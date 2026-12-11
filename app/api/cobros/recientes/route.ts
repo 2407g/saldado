@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { computeReceiptMerkle } from "@/lib/audit/merkle";
 import { issueArchivoToken } from "@/lib/consent-token";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { aliasNombreCliente } from "@/lib/demo-filtro";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +59,7 @@ export async function GET() {
     const cobroIds = lista.map((c) => String(c.id));
 
     const [{ data: cuentas }, { data: facturas }] = await Promise.all([
-      sb.from("cuentas_por_cobrar").select("id, cliente_nombre, concepto").in("id", cuentaIds),
+      sb.from("cuentas_por_cobrar").select("id, cliente_nombre, concepto, origen").in("id", cuentaIds),
       sb
         .from("facturas")
         .select("cobro_id, uuid_cfdi, receptor_rfc, timbrado_el")
@@ -69,7 +70,10 @@ export async function GET() {
     const nombrePorCuenta = new Map(
       (cuentas ?? []).map((c) => [
         String(c.id),
-        { nombre: String(c.cliente_nombre), concepto: String(c.concepto) },
+        {
+          nombre: aliasNombreCliente(String(c.cliente_nombre ?? ""), (c.origen as string | null) ?? null),
+          concepto: String(c.concepto),
+        },
       ]),
     );
 

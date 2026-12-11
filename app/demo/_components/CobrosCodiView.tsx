@@ -31,14 +31,16 @@ export default function CobrosCodiView({
 
   const stats = useMemo(() => {
     const pagados = cobros.filter((c) => c.estatus === "pagado");
-    const pendientes = cobros.filter((c) => c.estatus !== "pagado");
+    // "Pendientes" = de verdad en curso; un intento abandonado >24h ya se
+    // reclasifica como "expirado" en el servidor y no debe inflar este número.
+    const pendientes = cobros.filter((c) => c.estatus !== "pagado" && c.estatus !== "expirado");
     const volumenPagado = pagados.reduce((acc, c) => acc + Number(c.monto_centavos), 0);
     return { total: cobros.length, pagados: pagados.length, pendientes: pendientes.length, volumenPagado };
   }, [cobros]);
 
   const filtered = useMemo(() => {
     if (filter === "pagado") return cobros.filter((c) => c.estatus === "pagado");
-    if (filter === "pendiente") return cobros.filter((c) => c.estatus !== "pagado");
+    if (filter === "pendiente") return cobros.filter((c) => c.estatus !== "pagado" && c.estatus !== "expirado");
     return cobros;
   }, [cobros, filter]);
 
@@ -130,7 +132,11 @@ export default function CobrosCodiView({
                     </td>
                     <td className="tabular" style={{ fontWeight: 700 }}>{mxn(c.monto_centavos)}</td>
                     <td>
-                      <span className={`badge ${c.estatus === "pagado" ? "badge-pagada" : "badge-en_cobro"}`}>
+                      <span
+                        className={`badge ${
+                          c.estatus === "pagado" ? "badge-pagada" : c.estatus === "expirado" ? "badge-cancelada" : "badge-en_cobro"
+                        }`}
+                      >
                         {c.estatus}
                       </span>
                     </td>

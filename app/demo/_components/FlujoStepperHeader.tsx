@@ -45,29 +45,54 @@ export default function FlujoStepperHeader({
   const primerAbono = detalle?.abonos?.[0] ?? null;
   const idSuffix = activeCuenta.id.replace(/-/g, "").slice(-4).toUpperCase();
 
-  const verifiedDone = abonadoCentavos > 0 || isPagada;
+  // Liquidada de verdad (saldo $0) — a diferencia de "tuvo algún abono", que
+  // antes marcaba "Cobro" como completado incluso con saldo pendiente (p. ej.
+  // cuota 2 de 3 ya abonada, $2 de $3 aún por cobrar).
+  const liquidada = isPagada || saldoCuentaActiva <= 0;
+  const haAbonado = abonadoCentavos > 0 || isPagada;
   const stampedDone = Boolean(primerAbono?.factura);
+  const totalCuotas = detalle?.plan && detalle.plan.parcialidades > 1 ? detalle.plan.parcialidades : null;
   const negociado = Boolean(detalle?.plan);
+  // Cuántas cuotas del calendario ya están marcadas `pagada` (fuente real del
+  // propio detalle, no una inferencia local) — sirve tanto para "Cobro" como
+  // para "Verificación" sin duplicar lógica de conteo.
+  const cuotasPagadas = detalle?.calendario?.filter((c) => c.pagada).length ?? (haAbonado ? 1 : 0);
+  const cuotaEnCurso = detalle?.siguienteCuota?.numero ?? (totalCuotas ? Math.min(totalCuotas, cuotasPagadas + 1) : null);
+
   const steps = [
     { label: "Agenda", sub: shortDateOrTime(activeCuenta.creado_el) ?? "Registrada", state: "done" as const },
     {
       label: "Negociación",
-      sub: negociado ? (shortDateOrTime(detalle?.plan?.acordadoEl) ?? "Acordada") : "Pago único",
+      sub: negociado
+        ? `Plan de ${detalle!.plan!.parcialidades} pagos · ${shortDateOrTime(detalle!.plan!.acordadoEl) ?? "acordado"}`
+        : "Pago único",
       state: negociado ? ("done" as const) : ("pending" as const),
     },
     {
       label: "Cobro",
-      sub: verifiedDone ? (shortDateOrTime(primerAbono?.pagadoEl) ?? "Completado") : "En curso",
-      state: verifiedDone ? ("done" as const) : ("active" as const),
+      sub: liquidada
+        ? (shortDateOrTime(primerAbono?.pagadoEl) ?? "Completado")
+        : totalCuotas && cuotaEnCurso
+          ? `Pago ${cuotaEnCurso} de ${totalCuotas} en curso`
+          : "En curso",
+      state: liquidada ? ("done" as const) : ("active" as const),
     },
     {
       label: "Verificación",
-      sub: verifiedDone ? (shortDateOrTime(primerAbono?.pagadoEl) ?? "Validado") : "Pendiente",
-      state: verifiedDone ? ("done" as const) : ("pending" as const),
+      sub: !haAbonado
+        ? "Pendiente"
+        : totalCuotas
+          ? `Cuota ${Math.max(1, cuotasPagadas)}/${totalCuotas} validada`
+          : (shortDateOrTime(primerAbono?.pagadoEl) ?? "Validado"),
+      state: haAbonado ? ("done" as const) : ("pending" as const),
     },
     {
       label: "Timbrado",
-      sub: stampedDone ? (shortDateOrTime(primerAbono?.factura?.timbradoEl) ?? "CFDI 4.0 ✓") : "Pendiente",
+      sub: !stampedDone
+        ? "Pendiente"
+        : totalCuotas
+          ? `CFDI cuota ${Math.max(1, cuotasPagadas)}/${totalCuotas}`
+          : (shortDateOrTime(primerAbono?.factura?.timbradoEl) ?? "CFDI 4.0 ✓"),
       state: stampedDone ? ("done" as const) : ("pending" as const),
     },
   ];

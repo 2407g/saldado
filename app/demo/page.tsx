@@ -7,6 +7,7 @@ import { isTwilioConfigured } from "@/lib/messaging/twilio";
 import { POLITICA_DEFAULT, type PoliticaCobranza } from "@/lib/cobranza/policy";
 import { DEMO_NEGOCIO_ID, getPoliticaNegocio } from "@/lib/cobranza/politica-store";
 import { cargarVistasDemo, type DemoVistasSnapshot } from "@/lib/demo-vistas";
+import { esCuentaDePrueba } from "@/lib/demo-filtro";
 import { decryptPhone } from "@/lib/phone-crypto";
 import { maskPhone } from "@/lib/privacy";
 import DemoClient, { type ChannelStatus, type Cuenta } from "./DemoClient";
@@ -45,7 +46,7 @@ export default async function DemoPage() {
     ]);
 
     cuentas = (data ?? [])
-      .filter((row) => row.origen !== "piloto" && row.origen !== "agenda_visitante")
+      .filter((row) => !esCuentaDePrueba(row.origen as string | null))
       .map((row) => {
         const decTel = decryptPhone((row.cliente_tel as string | null) ?? null);
         return {

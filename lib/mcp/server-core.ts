@@ -18,6 +18,7 @@ import { getNegocioConfig } from "@/lib/negocios";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { iniciarLlamadaVapi } from "@/lib/vapi/call";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
+import { esCuentaDePrueba, aliasNombreCliente } from "@/lib/demo-filtro";
 export { MCP_TOOLS, type McpToolDef } from "./tools-catalog";
 
 const UuidSchema = z.string().uuid();
@@ -49,21 +50,27 @@ export async function executeMcpTool(
 
       result = {
         negocioId,
-        cuentas: (data ?? []).map((c) => {
-          const total = Number(c.monto_centavos);
-          const pagado = Number(c.pagado_centavos ?? 0);
-          return {
-            id: c.id,
-            clienteNombre: c.cliente_nombre,
-            concepto: c.concepto,
-            montoPesos: Number((total / 100).toFixed(2)),
-            pagadoPesos: Number((pagado / 100).toFixed(2)),
-            saldoPesos: Number((Math.max(0, total - pagado) / 100).toFixed(2)),
-            estatus: c.estatus,
-            origen: c.origen,
-            venceEl: c.vence_el,
-          };
-        }),
+        // Mismo filtro que la cartera pública de /demo: las cuentas efímeras
+        // de un visitante (agenda_visitante) o de "Cóbrame" de prueba
+        // (piloto) no son cartera real del negocio — UI, API y MCP deben
+        // contar la misma historia.
+        cuentas: (data ?? [])
+          .filter((c) => !esCuentaDePrueba(c.origen as string | null))
+          .map((c) => {
+            const total = Number(c.monto_centavos);
+            const pagado = Number(c.pagado_centavos ?? 0);
+            return {
+              id: c.id,
+              clienteNombre: aliasNombreCliente(String(c.cliente_nombre ?? ""), c.origen as string | null),
+              concepto: c.concepto,
+              montoPesos: Number((total / 100).toFixed(2)),
+              pagadoPesos: Number((pagado / 100).toFixed(2)),
+              saldoPesos: Number((Math.max(0, total - pagado) / 100).toFixed(2)),
+              estatus: c.estatus,
+              origen: c.origen,
+              venceEl: c.vence_el,
+            };
+          }),
       };
       break;
     }
@@ -180,7 +187,7 @@ export async function executeMcpTool(
       const { data: cuenta } = targetCuentaId
         ? await sb
             .from("cuentas_por_cobrar")
-            .select("id, cliente_nombre, monto_centavos, pagado_centavos, estatus")
+            .select("id, cliente_nombre, monto_centavos, pagado_centavos, estatus, origen")
             .eq("id", targetCuentaId)
             .maybeSingle()
         : { data: null };
@@ -209,7 +216,7 @@ export async function executeMcpTool(
         cuenta: cuenta
           ? {
               id: cuenta.id,
-              clienteNombre: cuenta.cliente_nombre,
+              clienteNombre: aliasNombreCliente(String(cuenta.cliente_nombre ?? ""), (cuenta.origen as string | null) ?? null),
               estatus: cuenta.estatus,
               saldoPesos: Number(
                 (Math.max(0, Number(cuenta.monto_centavos) - Number(cuenta.pagado_centavos ?? 0)) / 100).toFixed(2),

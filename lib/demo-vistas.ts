@@ -8,6 +8,7 @@ import { computeReceiptMerkle } from "@/lib/audit/merkle";
 import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
 import { issueArchivoToken } from "@/lib/consent-token";
 import { sanitizeAuditMeta, sanitizePhoneText } from "@/lib/privacy";
+import { aliasNombreCliente, sanitizeNombreRealEnTexto } from "@/lib/demo-filtro";
 
 export interface AuditLogItem {
   id: string;
@@ -78,7 +79,7 @@ export async function cargarVistasDemo(
         .limit(80),
       sb
         .from("cuentas_por_cobrar")
-        .select("id, cliente_nombre, concepto")
+        .select("id, cliente_nombre, concepto, origen")
         .eq("negocio_id", negocioId)
         .limit(200),
       sb
@@ -91,7 +92,10 @@ export async function cargarVistasDemo(
   const cuentasMap = new Map<string, { cliente_nombre: string; concepto: string }>();
   for (const c of cuentasRaw ?? []) {
     cuentasMap.set(String(c.id), {
-      cliente_nombre: String(c.cliente_nombre ?? "Cliente"),
+      // Los cobros/CFDI de cuentas de prueba (piloto/agenda_visitante) NO se
+      // ocultan de estas vistas (son evidencia real de ejecución en
+      // producción) — solo se alias el nombre real a uno neutro.
+      cliente_nombre: aliasNombreCliente(String(c.cliente_nombre ?? "Cliente"), (c.origen as string | null) ?? null),
       concepto: String(c.concepto ?? ""),
     });
   }
@@ -105,6 +109,7 @@ export async function cargarVistasDemo(
       pey_charge_id: string | null;
     }
   >();
+  const hace24h = Date.now() - 24 * 60 * 60 * 1000;
   const cobrosRawAll: CobroVistaItem[] = (cobrosRaw ?? []).map((row) => {
     const cid = String(row.cuenta_id);
     const cta = cuentasMap.get(cid);
@@ -114,6 +119,13 @@ export async function cargarVistasDemo(
       pey_transaction_id: (row.pey_transaction_id as string | null) ?? null,
       pey_charge_id: (row.pey_charge_id as string | null) ?? null,
     });
+    const estatusRaw = String(row.estatus ?? "pendiente");
+    const creadoEl = String(row.creado_el ?? "");
+    // "Pendientes" no debe inflarse con intentos abandonados: un cobro que
+    // nunca se pagó ni se canceló en 24h se muestra como expirado (solo en
+    // pantalla — nunca se borra ni se reescribe el estatus real en BD).
+    const estatus =
+      estatusRaw === "creado" && creadoEl && Date.parse(creadoEl) < hace24h ? "expirado" : estatusRaw;
     return {
       id: String(row.id),
       cuenta_id: cid,
@@ -122,10 +134,10 @@ export async function cargarVistasDemo(
       metodo: String(row.metodo ?? "qr"),
       num_ref: String(row.num_ref ?? ""),
       monto_centavos: Number(row.monto_centavos ?? 0),
-      estatus: String(row.estatus ?? "pendiente"),
+      estatus,
       payment_url: (row.payment_url as string | null) ?? null,
       pey_transaction_id: (row.pey_transaction_id as string | null) ?? null,
-      creado_el: String(row.creado_el ?? ""),
+      creado_el: creadoEl,
       pagado_el: (row.pagado_el as string | null) ?? null,
     };
   });
@@ -145,7 +157,10 @@ export async function cargarVistasDemo(
     .map((row) => ({
       id: String(row.id),
       accion: String(row.accion),
-      detalle: sanitizePhoneText((row.detalle as string | null) ?? null),
+      detalle: (() => {
+        const d = sanitizePhoneText((row.detalle as string | null) ?? null);
+        return d === null ? null : sanitizeNombreRealEnTexto(d);
+      })(),
       meta: sanitizeAuditMeta((row.meta as Record<string, unknown> | null) ?? {}),
       creado_el: String(row.creado_el ?? ""),
     }));
@@ -182,8 +197,8 @@ export async function cargarVistasDemo(
     });
   }
 
-  // Única fuente de verdad de Recuperado: cobros CoDi pagados (incluye el
-  // $1.00 piloto de German, cuya cuenta origen=piloto no está en la cartera
+  // Única fuente de verdad de Recuperado: cobros CoDi pagados (incluye los
+  // $1.00 de "Cóbrame" (origen=piloto), cuya cuenta no está en la cartera
   // visible pero cuyo cobro sí está en esta tabla).
   const recuperadoCobrosCentavos = cobrosRawAll
     .filter((c) => c.estatus === "pagado")
