@@ -162,7 +162,7 @@ export default function AutorizacionesView() {
     <div className="cc-panel" style={{ padding: 18 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
         <CalendarIcon size={20} />
-        <h1 style={{ fontSize: 20, margin: 0, letterSpacing: "-0.02em" }}>Cobro recurrente · Pix MX</h1>
+        <h1 style={{ fontSize: 20, margin: 0, letterSpacing: "-0.02em" }}>Cobro recurrente · CoDi MX</h1>
       </div>
       <p className="hint" style={{ fontSize: 12.5, margin: "0 0 14px", maxWidth: "70ch" }}>
         El cliente autoriza una vez y cada mes se genera el cobro CoDi solo, con aviso por WhatsApp. No es
