@@ -3,6 +3,7 @@
 /**
  * Tarjetas de ERP México (Alegra / Bind), Webhook HMAC y Servidor MCP para el panel Integraciones.
  */
+import { useState } from "react";
 import { CopyIcon } from "@/components/Icons";
 
 interface Props {
@@ -37,6 +38,10 @@ export default function IntegracionesInfraCards({
   mcpConnected,
   onImportarEfimero,
 }: Props) {
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const mcpPublicUrl =
+    (typeof window !== "undefined" ? window.location.origin : "https://saldado-zeta.vercel.app") + "/api/mcp";
+
   return (
     <>
       {/* ERP México: Alegra + Bind */}
@@ -124,24 +129,39 @@ export default function IntegracionesInfraCards({
         </div>
       </div>
 
-      {/* Servidor MCP — protegido en demo */}
+      {/* Servidor MCP — conexión pública sin key + modo completo con key */}
       <div className="receipt-box" style={{ marginTop: 0, padding: "12px 14px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
           <strong style={{ fontSize: 13 }}>Servidor MCP de Saldado (Claude / Agentes IA)</strong>
-          <span className="badge badge-vigente">Protegido en demo</span>
+          <span className="badge badge-vigente">{mcpConnected ? "API key activa" : "Sin key: modo demo público"}</span>
         </div>
         <p className="hint" style={{ fontSize: 11.5, margin: "8px 0" }}>
-          6 herramientas MCP productivas ({mcpConnected ? "API key activa cifrada en servidor" : "requiere auth"}).
-          La rotación pública está deshabilitada para evitar sobrescribir credenciales ajenas.
+          Conecta esta URL directo en Claude Web (Configuración → Conectores → Personalizado) sin clonar nada ni
+          pedir una llave: consulta la cartera, el estatus de pago y genera un cobro CoDi real (QR/enlace). Nunca
+          dispara WhatsApp/SMS ni Voz IA sin API key de comercio — esas se prueban en vivo directo en /demo.
         </p>
         <div className="kv">
           <span>Endpoint remoto</span>
-          <code>POST /api/mcp</code>
+          <code>{mcpPublicUrl}</code>
         </div>
-        <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 8 }} onClick={onCopyMcp}>
-          <CopyIcon size={12} />
-          {copiedMcp ? "Plantilla MCP copiada ✓" : "Copiar plantilla claude_desktop_config.json"}
-        </button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={async () => {
+              await navigator.clipboard.writeText(mcpPublicUrl);
+              setCopiedUrl(true);
+              setTimeout(() => setCopiedUrl(false), 2000);
+            }}
+          >
+            <CopyIcon size={12} />
+            {copiedUrl ? "URL copiada ✓" : "Copiar URL (sin key)"}
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onCopyMcp}>
+            <CopyIcon size={12} />
+            {copiedMcp ? "Plantilla copiada ✓" : "Copiar plantilla local (6 herramientas, con tu key)"}
+          </button>
+        </div>
       </div>
     </>
   );
