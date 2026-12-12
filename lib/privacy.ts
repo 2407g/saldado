@@ -70,6 +70,11 @@ export function maskSecret(raw: string, prefixLen = 8, suffixLen = 4): string {
 export function sanitizeSensitiveText(text?: string | null): string | null {
   if (!text) return text ?? null;
   return text
+    // El error crudo de Twilio ("Account AC… exceeded the 5 daily messages
+    // limit") no le dice nada útil a un juez y expone de paso el SID — se
+    // colapsa a un texto neutro ANTES de las máscaras genéricas de abajo,
+    // que sí deben seguir cubriendo cualquier otra mención suelta del SID.
+    .replace(/Account\s+AC[0-9a-f]+\s+exceeded\s+the\s+\d+\s+daily\s+messages?\s+limit\.?/gi, "Envío no completado.")
     .replace(/\bAC[0-9a-f]{32}\b/gi, "AC••••••••")
     .replace(/\bSM[0-9a-f]{32}\b/gi, "SM••••••••")
     .replace(/Account\s+AC[0-9a-f]{8,}/gi, "Account AC••••••••")

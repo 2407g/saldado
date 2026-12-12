@@ -51,9 +51,7 @@ export default function SimuladorChatBox({
               </div>
             ) : (
               <div key={idx} className="cc-chat-asst">
-                <div className="cc-chat-asst-head">
-                  Saldado · Asistente{m.badge ? ` (${m.badge})` : ""}
-                </div>
+                <div className="cc-chat-asst-head">Saldado · Asistente</div>
                 <div className="cc-chat-asst-body">{m.text}</div>
               </div>
             ),

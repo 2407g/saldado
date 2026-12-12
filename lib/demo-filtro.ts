@@ -9,7 +9,10 @@
  *     se sustituye el nombre real por un alias neutro en las vistas públicas
  *     y en MCP.
  */
-const ORIGENES_PRUEBA = new Set(["piloto", "agenda_visitante"]);
+// "mcp": cada cuenta que un agente/juez crea desde el MCP público ("cóbrale
+// $50 a Juan") sin API key — se queda en la cartera compartida de la demo si
+// no se trata como de prueba, igual que piloto/agenda_visitante.
+const ORIGENES_PRUEBA = new Set(["piloto", "agenda_visitante", "mcp"]);
 
 export function esCuentaDePrueba(origen: string | null | undefined): boolean {
   return Boolean(origen && ORIGENES_PRUEBA.has(origen));
@@ -29,6 +32,13 @@ const NOMBRE_REAL_SOURCE = "german(\\s+arturo\\s+torres\\s+alvarado)?";
 export function aliasNombreCliente(nombre: string, origen?: string | null): string {
   if (esCuentaDePrueba(origen) || new RegExp(NOMBRE_REAL_SOURCE, "i").test(nombre)) return ALIAS_CLIENTE_PILOTO;
   return nombre;
+}
+
+const CONCEPTO_PRUEBA = "Servicio de prueba";
+
+/** Para un `concepto` exacto: alias neutro si la cuenta es de prueba (ej. "Prueba de jurado" -> "Servicio de prueba"). */
+export function aliasConceptoCliente(concepto: string, origen?: string | null): string {
+  return esCuentaDePrueba(origen) ? CONCEPTO_PRUEBA : concepto;
 }
 
 /** Para texto libre (p. ej. `detalle` de logs_auditoria): sustituye solo la coincidencia. */
@@ -66,4 +76,67 @@ export function sanitizeNombrePruebaEnDetalle(accion: string, detalle: string): 
     return ALIAS_CLIENTE_PILOTO + detalle.slice(idx);
   }
   return detalle;
+}
+
+// `cuenta=<uuid>` aparece en el `detalle` de muchas acciones (agente.negociacion,
+// vapi.llamada, seguimiento.programado, etc.). Nunca es información útil para
+// un juez — ni siquiera cuando el UUID está intacto — así que se oculta por
+// completo en la vista, en vez de intentar distinguir caso por caso cuáles
+// quedaron mutilados por el bug (ya corregido) de `sanitizePhoneText`.
+const CUENTA_ID_FRAGMENTO = /\bcuenta=.*?(?=\s+\S+=|$)/gi;
+
+/** Quita cualquier fragmento `cuenta=...` de un `detalle` de auditoría, sin tocar el resto del texto. */
+export function ocultarCuentaIdEnDetalle(detalle: string): string {
+  return detalle.replace(CUENTA_ID_FRAGMENTO, "").replace(/\s{2,}/g, " ").trim();
+}
+
+const FIN_LLAMADA_ES: Record<string, string> = {
+  "twilio-failed-to-connect-call": "No se pudo conectar la llamada",
+  "customer-ended-call": "El cliente colgó",
+  "customer-did-not-answer": "El cliente no contestó",
+  "assistant-ended-call": "Terminó normal",
+  "assistant-forwarded-call": "Transferida",
+  "exceeded-max-duration": "Se agotó el tiempo máximo",
+  "silence-timed-out": "Silencio prolongado",
+};
+
+// El resumen de reportes viejos de Vapi (antes de fijar el analysisPlan en
+// español) quedó en inglés; en vez de traducir texto libre arbitrario, se
+// detecta por palabras delatoras y se sustituye por un texto genérico fijo.
+const RESUMEN_INGLES_HINT = /\b(the|and|assistant|called|offered|collect|customer|charge|pending)\b/i;
+const RESUMEN_GENERICO_ES = "Llamada de cobranza, se envió enlace de pago CoDi.";
+
+/**
+ * Limpia el `detalle` de `vapi.reporte` ("{duración}s · fin=... · {resumen}"):
+ * traduce el motivo de fin conocido (o "Otro motivo" si no se reconoce) y, si
+ * el resumen quedó en inglés, lo reemplaza por un texto genérico en español.
+ */
+/** Nombre libre para una cuenta nueva vía MCP: 60 caracteres máximo, sin saltos de línea (rompían el layout de Deudores/Cobros CoDi). */
+export function limpiarNombreLibreMcp(nombre: string): string {
+  return nombre.replace(/\s*\n+\s*/g, " ").trim().slice(0, 60);
+}
+
+/**
+ * Tope de monto para cuentas NUEVAS creadas vía MCP en modo público (sin API
+ * key): sin esto, cualquier visitante podía generar un cobro CoDi real por
+ * cualquier cantidad contra la cuenta pey del negocio demo.
+ */
+export function validarMontoNuevaCuentaMcp(montoPesos: number, publicMode: boolean): void {
+  if (publicMode && montoPesos > 10) {
+    throw new Error("En modo demo público el monto máximo para cuentas nuevas es $10.00 MXN.");
+  }
+}
+
+export function limpiarReporteVapi(accion: string, detalle: string): string {
+  if (accion !== "vapi.reporte") return detalle;
+  return detalle
+    .split(" · ")
+    .map((parte) => {
+      if (parte.startsWith("fin=")) {
+        const razon = parte.slice(4);
+        return `fin=${FIN_LLAMADA_ES[razon] ?? "Otro motivo"}`;
+      }
+      return RESUMEN_INGLES_HINT.test(parte) ? RESUMEN_GENERICO_ES : parte;
+    })
+    .join(" · ");
 }

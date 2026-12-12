@@ -25,6 +25,8 @@ function shortDateOrTime(iso?: string | null): string | null {
 interface Props {
   activeCuenta: Cuenta;
   detalle: DetalleResponse | null;
+  /** `true` mientras se pide `/api/cuentas/[id]/detalle` al cambiar de cuenta. */
+  detalleLoading?: boolean;
   saldoCuentaActiva: number;
   prontoPagoPct: number;
   isPagada: boolean;
@@ -34,6 +36,7 @@ interface Props {
 export default function FlujoStepperHeader({
   activeCuenta,
   detalle,
+  detalleLoading,
   saldoCuentaActiva,
   prontoPagoPct,
   isPagada,
@@ -130,20 +133,37 @@ export default function FlujoStepperHeader({
       </div>
 
       <div className="cc-tabsteps" id="cc-pipeline-stepper">
-        {steps.map((st) => (
-          <div
-            key={st.label}
-            className={`cc-tabstep ${st.state === "done" ? "cc-tabstep-done" : st.state === "active" ? "cc-tabstep-active" : ""}`}
-          >
-            <div className="cc-tabstep-top">
-              <div className="cc-tabstep-circle">
-                {st.state === "done" ? <CheckIcon size={11} /> : st.state === "active" ? <span className="cc-tabstep-dot" /> : null}
+        {detalleLoading && !detalle
+          ? // Esqueleto mientras carga el detalle real (plan, calendario de
+            // cuotas): sin esto se alcanzaba a ver "Pago único / En curso"
+            // durante ~1s y luego saltaba al estado real ("Plan de 3 pagos
+            // / Pago 2 de 3"), un parpadeo que se nota feo frente al jurado.
+            steps.map((st) => (
+              <div key={st.label} className="cc-tabstep" style={{ opacity: 0.55 }}>
+                <div className="cc-tabstep-top">
+                  <div className="cc-tabstep-circle" />
+                  <span className="cc-tabstep-title">{st.label}</span>
+                </div>
+                <span
+                  className="cc-tabstep-sub"
+                  style={{ display: "inline-block", width: "70%", height: 11, borderRadius: 4, background: "currentColor", opacity: 0.18 }}
+                />
               </div>
-              <span className="cc-tabstep-title">{st.label}</span>
-            </div>
-            <span className="cc-tabstep-sub">{st.sub}</span>
-          </div>
-        ))}
+            ))
+          : steps.map((st) => (
+              <div
+                key={st.label}
+                className={`cc-tabstep ${st.state === "done" ? "cc-tabstep-done" : st.state === "active" ? "cc-tabstep-active" : ""}`}
+              >
+                <div className="cc-tabstep-top">
+                  <div className="cc-tabstep-circle">
+                    {st.state === "done" ? <CheckIcon size={11} /> : st.state === "active" ? <span className="cc-tabstep-dot" /> : null}
+                  </div>
+                  <span className="cc-tabstep-title">{st.label}</span>
+                </div>
+                <span className="cc-tabstep-sub">{st.sub}</span>
+              </div>
+            ))}
       </div>
 
       {isPagada && (

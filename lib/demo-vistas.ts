@@ -8,7 +8,14 @@ import { computeReceiptMerkle } from "@/lib/audit/merkle";
 import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
 import { issueArchivoToken } from "@/lib/consent-token";
 import { sanitizeAuditMeta, sanitizePhoneText, sanitizeSensitiveText } from "@/lib/privacy";
-import { aliasNombreCliente, sanitizeNombreRealEnTexto, sanitizeNombrePruebaEnDetalle } from "@/lib/demo-filtro";
+import {
+  aliasConceptoCliente,
+  aliasNombreCliente,
+  limpiarReporteVapi,
+  ocultarCuentaIdEnDetalle,
+  sanitizeNombreRealEnTexto,
+  sanitizeNombrePruebaEnDetalle,
+} from "@/lib/demo-filtro";
 
 export interface AuditLogItem {
   id: string;
@@ -96,7 +103,7 @@ export async function cargarVistasDemo(
       // ocultan de estas vistas (son evidencia real de ejecución en
       // producción) — solo se alias el nombre real a uno neutro.
       cliente_nombre: aliasNombreCliente(String(c.cliente_nombre ?? "Cliente"), (c.origen as string | null) ?? null),
-      concepto: String(c.concepto ?? ""),
+      concepto: aliasConceptoCliente(String(c.concepto ?? ""), (c.origen as string | null) ?? null),
     });
   }
 
@@ -166,7 +173,9 @@ export async function cargarVistasDemo(
         if (d === null) return null;
         const d2 = sanitizeSensitiveText(d) ?? d;
         const d3 = sanitizeNombreRealEnTexto(d2);
-        return sanitizeNombrePruebaEnDetalle(accion, d3);
+        const d4 = sanitizeNombrePruebaEnDetalle(accion, d3);
+        const d5 = limpiarReporteVapi(accion, d4);
+        return ocultarCuentaIdEnDetalle(d5);
       })();
       return {
         id: String(row.id),

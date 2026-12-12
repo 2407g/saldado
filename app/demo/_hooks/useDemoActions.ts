@@ -250,7 +250,6 @@ export function useDemoActions(deps: {
       deps.appendChat(targetCuentaId, {
         role: "bot",
         text: data.mensajeAgente ?? data.resultado?.resumen ?? "Propuesta procesada.",
-        badge: `${data.resultado?.politica ?? "ia"} · ${data.motor}`,
       });
 
       if (data.resultado?.politica === "pronto_pago") {

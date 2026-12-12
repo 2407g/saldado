@@ -144,7 +144,6 @@ export interface CronReport {
 export interface ChatItem {
   role: "user" | "bot";
   text: string;
-  badge?: string;
 }
 
 export interface CobroActivo {

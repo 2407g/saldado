@@ -10,9 +10,18 @@ import { recuperadoFromCobrosPagados } from "@/app/demo/_components/demo-kpis";
 import { issueArchivoToken, verifyArchivoToken } from "@/lib/consent-token";
 
 describe("quirúrgico 2026-12-08: SID Twilio enmascarado", () => {
-  it("enmascara el Account SID en el mensaje de límite diario", () => {
+  it("colapsa el mensaje de límite diario a un texto neutro en español (nunca el SID ni el inglés crudo)", () => {
+    // Tanda 3: el mensaje completo se reemplaza por "Envío no completado." —
+    // ya no solo se enmascara el SID y se deja el resto en inglés.
     const sid = "AC" + "a1".repeat(16);
     const out = sanitizeSensitiveText(`Account ${sid} exceeded the 5 daily messages limit`);
+    expect(out).not.toContain(sid);
+    expect(out).toContain("Envío no completado");
+  });
+
+  it("sigue enmascarando un SID suelto que no venga en esa frase exacta", () => {
+    const sid = "AC" + "a1".repeat(16);
+    const out = sanitizeSensitiveText(`ref=${sid} otro mensaje`);
     expect(out).not.toContain(sid);
     expect(out).toContain("AC••••••••");
   });

@@ -7,6 +7,7 @@
  * Si la llave falta o la llamada falla, cae de inmediato a `parseDeterminista`.
  */
 import { sanearParaPrompt } from "@/lib/ai/sanear";
+import { diasHastaProximoDiaSemana, hoyMxIso } from "@/lib/dates-mx";
 import { serverEnv } from "@/lib/env";
 import {
   etiquetaFrecuencia,
@@ -62,16 +63,49 @@ function extraerCantidad(norm: string): number | undefined {
   return undefined;
 }
 
-function extraerDiasReagendar(norm: string): number {
+const DIAS_SEMANA: Record<string, number> = {
+  domingo: 0,
+  lunes: 1,
+  martes: 2,
+  miercoles: 3,
+  jueves: 4,
+  viernes: 5,
+  sabado: 6,
+};
+
+export interface ResultadoFechaReagendar {
+  /** Ausente cuando `ambiguo` es `true`: no hay fecha que agendar. */
+  dias?: number;
+  /** `true` cuando el texto no trae ninguna fecha reconocible — nunca se debe inventar un plazo por defecto. */
+  ambiguo: boolean;
+}
+
+/**
+ * Interpreta la fecha pedida para el reagendamiento. "el/este/próximo
+ * <día> (que viene)" son la MISMA regla para las 3 formas (pedido explícito
+ * del negocio): buscan la próxima ocurrencia de ese día de la semana y, si
+ * hoy ya es ese día, saltan a la semana siguiente — nunca "hoy mismo".
+ * `hoyIso` es inyectable para pruebas con fecha fija; en producción usa la
+ * fecha real de Ciudad de México.
+ */
+export function extraerDiasReagendar(norm: string, hoyIso: string = hoyMxIso()): ResultadoFechaReagendar {
   const diasMatch = norm.match(/\ben\s+(\d{1,2})\s+dias?\b/);
-  if (diasMatch) return Math.min(90, Math.max(1, Number(diasMatch[1])));
+  if (diasMatch) return { dias: Math.min(90, Math.max(1, Number(diasMatch[1]))), ambiguo: false };
   const semMatch = norm.match(/\ben\s+(\d{1,2})\s+semanas?\b/);
-  if (semMatch) return Math.min(90, Math.max(7, Number(semMatch[1]) * 7));
-  if (/\bmanana\b/.test(norm)) return 1;
-  if (/una\s+semana|proxima\s+semana|semana\s+que\s+viene/.test(norm)) return 7;
-  if (/dos\s+semanas|quincena/.test(norm)) return 15;
-  if (/un\s+mes|proximo\s+mes|mes\s+que\s+viene/.test(norm)) return 30;
-  return 7;
+  if (semMatch) return { dias: Math.min(90, Math.max(7, Number(semMatch[1]) * 7)), ambiguo: false };
+
+  for (const [nombre, objetivo] of Object.entries(DIAS_SEMANA)) {
+    if (new RegExp(`\\b${nombre}\\b`).test(norm)) {
+      return { dias: diasHastaProximoDiaSemana(hoyIso, objetivo), ambiguo: false };
+    }
+  }
+
+  if (/\bpasado\s+manana\b/.test(norm)) return { dias: 2, ambiguo: false };
+  if (/\bmanana\b/.test(norm)) return { dias: 1, ambiguo: false };
+  if (/una\s+semana|proxima\s+semana|semana\s+que\s+viene/.test(norm)) return { dias: 7, ambiguo: false };
+  if (/dos\s+semanas|quincena/.test(norm)) return { dias: 15, ambiguo: false };
+  if (/un\s+mes|proximo\s+mes|mes\s+que\s+viene/.test(norm)) return { dias: 30, ambiguo: false };
+  return { ambiguo: true };
 }
 
 /**
@@ -100,15 +134,18 @@ export function parseDeterminista(mensaje: string): IntencionDeudor {
   }
 
   if (
-    /(no tengo dinero|no tengo ahorita|no puedo pagar|llamame|hablame|marcame|reagend|proxima semana|proximo mes|\bmanana\b|en\s+\d{1,2}\s+dias?|en\s+un\s+mes|en\s+una\s+semana|para despues|luego te pago)/.test(
+    /(no tengo dinero|no tengo ahorita|no puedo pagar|llamame|hablame|marcame|reagend|proxima semana|proximo mes|\bmanana\b|en\s+\d{1,2}\s+dias?|en\s+un\s+mes|en\s+una\s+semana|para despues|luego te pago|\blunes\b|\bmartes\b|\bmiercoles\b|\bjueves\b|\bviernes\b|\bsabado\b|\bdomingo\b)/.test(
       norm,
     )
   ) {
-    return {
-      tipo: "reagendar",
-      dias: extraerDiasReagendar(norm),
-      motivo: mensaje.trim().slice(0, 140),
-    };
+    const fecha = extraerDiasReagendar(norm);
+    const motivo = mensaje.trim().slice(0, 140);
+    // Nunca inventar un plazo por defecto: si no hay fecha reconocible, el
+    // asistente debe preguntar en vez de agendar a ciegas (antes caía
+    // siempre en +7 días).
+    return fecha.ambiguo
+      ? { tipo: "reagendar", ambiguo: true, motivo }
+      : { tipo: "reagendar", dias: fecha.dias, motivo };
   }
 
   if (/(parcialidad|\bpagos\b|abonos?|plazos?|quincenas?|mitad|partes?|divid|diferir|mensualidad|\bmeses\b)/.test(norm)) {

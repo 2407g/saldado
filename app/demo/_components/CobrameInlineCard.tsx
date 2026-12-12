@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { PhoneIcon, ZapIcon } from "@/components/Icons";
+import { sanitizeSensitiveText } from "@/lib/privacy";
 import JudgeAuditModal, { type AuditoriaData } from "./JudgeAuditModal";
 import JudgeModeTimeline, { type JudgeStageState } from "./JudgeModeTimeline";
 import type { AuditLogItem, Cuenta, FacturaVistaItem } from "./types";
@@ -207,13 +208,9 @@ export default function CobrameInlineCard({
 
   // Nunca exponemos detalles técnicos crudos (p. ej. el Account SID de Twilio
   // "AC…" o "exceeded the 5 daily messages limit") en la tarjeta de prueba.
-  const avisoLimpio = aviso
-    ? aviso
-        .replace(/Account\s+AC[0-9a-zA-Z]+/gi, "")
-        .replace(/exceeded the \d+ daily messages? limit/gi, "no se pudo enviar el mensaje por ahora")
-        .replace(/\s{2,}/g, " ")
-        .trim() || null
-    : null;
+  // `sanitizeSensitiveText` es la MISMA función que usa VozLogsView para que
+  // ambas vistas digan exactamente lo mismo ante el mismo error de Twilio.
+  const avisoLimpio = aviso ? (sanitizeSensitiveText(aviso)?.replace(/\s{2,}/g, " ").trim() || null) : null;
 
   return (
     <div className="cc-panel cc-voice-card cc-cobrame-card" id="cc-cobrame-widget">

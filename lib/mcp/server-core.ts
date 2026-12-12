@@ -18,7 +18,7 @@ import { getNegocioConfig } from "@/lib/negocios";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { iniciarLlamadaVapi } from "@/lib/vapi/call";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
-import { esCuentaDePrueba, aliasNombreCliente } from "@/lib/demo-filtro";
+import { esCuentaDePrueba, aliasNombreCliente, limpiarNombreLibreMcp, validarMontoNuevaCuentaMcp } from "@/lib/demo-filtro";
 export { MCP_TOOLS, type McpToolDef } from "./tools-catalog";
 
 const UuidSchema = z.string().uuid();
@@ -87,18 +87,19 @@ export async function executeMcpTool(
         : null;
 
       if (!cuentaId) {
-        const clienteNombre = typeof rawArgs.clienteNombre === "string" ? rawArgs.clienteNombre.trim() : "";
+        const clienteNombre = typeof rawArgs.clienteNombre === "string" ? limpiarNombreLibreMcp(rawArgs.clienteNombre) : "";
         const concepto = typeof rawArgs.concepto === "string" ? rawArgs.concepto.trim() : "";
         const montoPesos = Number(rawArgs.montoPesos ?? 0);
         if (!clienteNombre || !concepto || !Number.isFinite(montoPesos) || montoPesos <= 0) {
           throw new Error("Indica cuentaId o (clienteNombre, concepto, montoPesos > 0).");
         }
+        validarMontoNuevaCuentaMcp(montoPesos, publicMode);
         const phone = typeof rawArgs.telefono === "string" ? normalizeMexicanPhone(rawArgs.telefono) : null;
         const { data: nueva, error } = await sb
           .from("cuentas_por_cobrar")
           .insert({
             negocio_id: negocioId,
-            cliente_nombre: clienteNombre.slice(0, 120),
+            cliente_nombre: clienteNombre,
             cliente_tel: phone?.e164 ? encryptPhone(phone.e164) : null,
             concepto: concepto.slice(0, 120),
             monto_centavos: Math.round(montoPesos * 100),
@@ -180,19 +181,25 @@ export async function executeMcpTool(
       const cuentaIdParam = typeof rawArgs.cuentaId === "string" && UuidSchema.safeParse(rawArgs.cuentaId).success ? rawArgs.cuentaId : null;
       if (!cobroId && !cuentaIdParam) throw new Error("Indica cobroId o cuentaId UUID válido.");
 
+      // Sin filtrar por negocio_id, cualquier caller (público o con key de
+      // OTRO negocio) podía pasar el cobroId/cuentaId de un tercero y leer
+      // su cliente, saldo, CFDI y Merkle (IDOR de lectura). `negocioId` ya
+      // viene resuelto arriba, igual que en `saldado_generar_cobro_codi`.
       let cobroRow: Record<string, unknown> | null = null;
       if (cobroId) {
         const { data } = await sb
           .from("cobros")
-          .select("id, cuenta_id, estatus, metodo, num_ref, monto_centavos, pey_charge_id, pey_transaction_id, pagado_el")
+          .select("id, cuenta_id, negocio_id, estatus, metodo, num_ref, monto_centavos, pey_charge_id, pey_transaction_id, pagado_el")
           .eq("id", cobroId)
+          .eq("negocio_id", negocioId)
           .maybeSingle();
         cobroRow = data as Record<string, unknown> | null;
       } else if (cuentaIdParam) {
         const { data } = await sb
           .from("cobros")
-          .select("id, cuenta_id, estatus, metodo, num_ref, monto_centavos, pey_charge_id, pey_transaction_id, pagado_el")
+          .select("id, cuenta_id, negocio_id, estatus, metodo, num_ref, monto_centavos, pey_charge_id, pey_transaction_id, pagado_el")
           .eq("cuenta_id", cuentaIdParam)
+          .eq("negocio_id", negocioId)
           .order("creado_el", { ascending: false })
           .limit(1)
           .maybeSingle();
@@ -205,6 +212,7 @@ export async function executeMcpTool(
             .from("cuentas_por_cobrar")
             .select("id, cliente_nombre, monto_centavos, pagado_centavos, estatus, origen")
             .eq("id", targetCuentaId)
+            .eq("negocio_id", negocioId)
             .maybeSingle()
         : { data: null };
 

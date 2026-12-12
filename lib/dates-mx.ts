@@ -85,6 +85,23 @@ export function fechaLargaMx(fechaIso: string): string {
   }).format(new Date(parsed));
 }
 
+/** Día de la semana (0=domingo..6=sábado) de una fecha `YYYY-MM-DD`, sin depender de la hora local del proceso que corre el código. */
+export function diaSemanaIso(fechaIso: string): number {
+  const [y, m, d] = fechaIso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay();
+}
+
+/**
+ * Días naturales desde `fechaIso` hasta la PRÓXIMA ocurrencia de
+ * `diaSemanaObjetivo` (0=domingo..6=sábado). Nunca regresa 0: si `fechaIso`
+ * ya es ese día de la semana, salta a la semana siguiente (criterio de
+ * "el/este/próximo <día>" en el Cerebro de Cobranza: nunca "hoy mismo").
+ */
+export function diasHastaProximoDiaSemana(fechaIso: string, diaSemanaObjetivo: number): number {
+  const delta = (diaSemanaObjetivo - diaSemanaIso(fechaIso) + 7) % 7;
+  return delta === 0 ? 7 : delta;
+}
+
 /** Formatea una fecha `YYYY-MM-DD` en español de México legible (ej. `8 dic`). */
 export function formatearFechaCortaMx(fechaIso: string): string {
   const parsed = Date.parse(`${fechaIso}T12:00:00-06:00`);

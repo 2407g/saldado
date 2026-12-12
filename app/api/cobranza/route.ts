@@ -134,6 +134,22 @@ export async function POST(req: NextRequest) {
   };
 
   if (intencion.tipo === "reagendar") {
+    // Sin fecha reconocible, nunca inventamos un plazo (antes caía siempre
+    // en +7 días, ej. "el próximo viernes" agendaba +7 días naturales en
+    // lugar del viernes real): se pregunta y no se agenda nada.
+    if (intencion.ambiguo) {
+      const resumenAmbiguo = "No alcancé a identificar bien la fecha. ¿Qué día te queda mejor?";
+      return NextResponse.json({
+        ok: true,
+        motor,
+        intencion,
+        resultado: { ...resultado, resumen: resumenAmbiguo },
+        mensajeAgente: resumenAmbiguo,
+        seguimiento: null,
+        cobro: null,
+      });
+    }
+
     // En modo visitante (no admin) no escribimos en `seguimientos_programados`
     // ni disparamos el cron real: el simulador de chat del jurado debe poder
     // negociar libremente sin dejar citas reales ni consumir llamadas Vapi.

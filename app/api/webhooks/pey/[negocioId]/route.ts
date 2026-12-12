@@ -129,10 +129,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ neg
 
   const { data: cuentaRow } = await sb
     .from("cuentas_por_cobrar")
-    .select("monto_centavos")
+    .select("monto_centavos, concepto")
     .eq("id", cobro.cuenta_id)
     .maybeSingle();
   const totalCuenta = Number(cuentaRow?.monto_centavos ?? cobro.monto_centavos);
+  const conceptoCfdi = String(cuentaRow?.concepto ?? "").trim() || "Pago de servicio";
   const { data: abonos } = await sb
     .from("cobros")
     .select("monto_centavos")
@@ -192,7 +193,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ neg
             : undefined;
         const factura = await timbrarCfdi({
           facturapiKey: negocio.facturapiKey,
-          concepto: `Pago cuenta ${String(cobro.cuenta_id).slice(0, 8)}`,
+          concepto: conceptoCfdi,
           montoMxn: Number(cobro.monto_centavos) / 100,
           receptor,
         });

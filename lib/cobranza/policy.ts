@@ -17,7 +17,7 @@ export type IntencionDeudor =
   | { tipo: "parcialidades"; cantidad?: number }
   | { tipo: "pronto_pago" } // pagar hoy a cambio de un pequeño descuento
   | { tipo: "pide_descuento"; porcentaje?: number }
-  | { tipo: "reagendar"; dias?: number; fechaIso?: string; motivo?: string }
+  | { tipo: "reagendar"; dias?: number; fechaIso?: string; motivo?: string; ambiguo?: boolean }
   | { tipo: "confirma_pago" }
   | { tipo: "sin_intencion" };
 

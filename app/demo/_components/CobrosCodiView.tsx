@@ -150,7 +150,7 @@ export default function CobrosCodiView({
                     </td>
                     <td>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        {c.estatus !== "pagado" && (
+                        {c.estatus !== "pagado" && c.estatus !== "expirado" && (
                           <>
                             <Link className="btn btn-secondary btn-sm" href={`/pagar/${c.id}`}>
                               <ExternalLinkIcon size={12} />

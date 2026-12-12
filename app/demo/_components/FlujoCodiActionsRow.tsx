@@ -100,7 +100,7 @@ export default function FlujoCodiActionsRow({
         <PhoneIcon size={17} style={{ flexShrink: 0 }} />
         <div style={{ minWidth: 0 }}>
           <div className="cc-codi-5btn-title">{vapiDialing ? "Marcando…" : "Llamar con Voz IA"}</div>
-          <div className="cc-codi-5btn-sub">Llamar con Voz IA</div>
+          <div className="cc-codi-5btn-sub">Llamada con agente de voz</div>
         </div>
       </button>
 

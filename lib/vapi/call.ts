@@ -13,6 +13,7 @@ import { etiquetaFrecuencia, negociar } from "@/lib/cobranza/policy";
 import { getPoliticaNegocio } from "@/lib/cobranza/politica-store";
 import { pesosEnPalabras } from "./money-words";
 import { normalizeMexicanPhone } from "./phone";
+import { VAPI_ANALYSIS_PLAN_ES } from "./analysis-plan";
 
 export interface IniciarLlamadaVapiInput {
   sb: SupabaseClient;
@@ -197,6 +198,8 @@ export async function iniciarLlamadaVapi(
             fallbackPlan: { voices: [{ provider: "azure", voiceId: "es-MX-DaliaNeural" }] },
           };
 
+    const analysisPlan = VAPI_ANALYSIS_PLAN_ES;
+
     const callBody = vapiAssistantId
       ? {
           phoneNumberId: vapiPhoneId,
@@ -213,6 +216,7 @@ export async function iniciarLlamadaVapi(
             server: serverConfig,
             maxDurationSeconds: 300,
             firstMessageInterruptionsEnabled: true,
+            analysisPlan,
             variableValues: {
               cuentaId,
               clienteNombre: String(cuenta.cliente_nombre),
@@ -238,6 +242,7 @@ export async function iniciarLlamadaVapi(
             maxDurationSeconds: 300,
             firstMessageInterruptionsEnabled: true,
             endCallMessage: "Quedamos atentos. ¡Que tengas excelente día!",
+            analysisPlan,
             transcriber: {
               provider: "deepgram",
               model: "nova-2",

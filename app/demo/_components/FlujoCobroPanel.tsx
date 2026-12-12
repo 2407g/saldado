@@ -61,6 +61,7 @@ export default function FlujoCobroPanel({
   activeCuenta,
   activePlan,
   detalle,
+  detalleLoading,
   saldoCuentaActiva,
   montoACobrar,
   cuotaActivaCentavos,
@@ -185,7 +186,7 @@ export default function FlujoCobroPanel({
   const assistantGreeting = isPagada
     ? `Hola ${primerNombre}, confirmamos tu pago total de ${mxn(activeCuenta.monto_centavos)}. Tu CFDI 4.0 y recibo Merkle están listos.`
     : hasPlan
-      ? `Hola ${primerNombre}, tienes un saldo de ${mxn(saldoCuentaActiva)} dividido en ${cuotasRestantes} pago${cuotasRestantes === 1 ? "" : "s"} de ${mxn(cuotaActivaCentavos)}. ¿Quieres liquidar ${cuotaNumeroActual === 1 ? "tu primera cuota" : `tu cuota ${cuotaNumeroActual}`} de ${mxn(cuotaActivaCentavos)} hoy con CoDi?`
+      ? `Hola ${primerNombre}, te quedan ${cuotasRestantes} de ${totalCuotasPlan} pagos de ${mxn(cuotaActivaCentavos)} (saldo ${mxn(saldoCuentaActiva)}). ¿Quieres liquidar ${cuotaNumeroActual === 1 ? "tu primera cuota" : `tu cuota ${cuotaNumeroActual}`} de ${mxn(cuotaActivaCentavos)} hoy con CoDi?`
       : `Hola ${primerNombre}, tienes un saldo pendiente de ${mxn(montoACobrar)} por ${activeCuenta.concepto}. ¿Te gustaría liquidarlo ahora con CoDi sin comisiones?`;
 
   const initialClientReply = `Sí, envíame el QR o enlace para pagar los ${mxn(montoACobrar)}`;
@@ -195,6 +196,7 @@ export default function FlujoCobroPanel({
       <FlujoStepperHeader
         activeCuenta={activeCuenta}
         detalle={detalle}
+        detalleLoading={Boolean(detalleLoading)}
         saldoCuentaActiva={saldoCuentaActiva}
         prontoPagoPct={prontoPagoPct}
         isPagada={isPagada}
