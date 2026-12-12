@@ -25,6 +25,7 @@ import {
   ZapIcon,
 } from "@/components/Icons";
 import CobrosEnVivo from "../CobrosEnVivo";
+import Comparativa from "./Comparativa";
 import FeatureCarousel, { type Feat } from "./FeatureCarousel";
 import HeroScroll, { type HeroCopy } from "./HeroScroll";
 import MotionLayer from "./Motion";
@@ -250,6 +251,8 @@ export default function Landing() {
         />
       </section>
 
+      <Comparativa />
+
       <section id="economia" className="lv-wrap lv-pad">
         <div className="lv-econ">
           <div>
@@ -292,6 +295,13 @@ export default function Landing() {
               </tbody>
             </table>
             <p className="lv-table-note">Ahorro neto = la comisión completa de tarjeta.</p>
+            <p className="lv-table-note">
+              En México, las PyMEs cobran con tarjeta pagando alrededor de 3.6% + IVA por venta. Fuente:{" "}
+              <a href="https://www.tiendanube.com/mx/blog/clip" target="_blank" rel="noopener noreferrer">
+                comisión base de Clip según Tienda Nube (2026)
+              </a>
+              .
+            </p>
           </div>
         </div>
       </section>

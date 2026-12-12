@@ -10,6 +10,7 @@ import { useEffect } from "react";
 import { CheckIcon, XIcon } from "@/components/Icons";
 import { ONBOARDING_STEPS } from "./onboarding-data";
 import type { NavId } from "./CommandSidebar";
+import McpPruebaPanel from "./McpPruebaPanel";
 
 export type WizardMode = "welcome" | "step" | "menu";
 
@@ -110,6 +111,7 @@ export default function OnboardingWizard({
                 </li>
               ))}
             </ul>
+            {step.id === "mcp" && <McpPruebaPanel />}
             <button
               type="button"
               className="cc-wizard-btn-cta"

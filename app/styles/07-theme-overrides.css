@@ -347,3 +347,46 @@
 @media (prefers-reduced-motion: reduce) {
   .cc-typing span { animation: none; opacity: 0.8; }
 }
+
+/* Panel "Pruébalo desde tu IA" dentro del paso MCP del asistente */
+.cc-mcp-try {
+  margin: 4px 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--cc-border);
+  border-radius: 12px;
+  background: var(--cc-card);
+  font-size: 12.5px;
+}
+.cc-mcp-try-title { font-weight: 700; font-size: 14px; color: var(--cc-gold); }
+.cc-mcp-try-sub { margin: 2px 0 8px; color: var(--cc-muted); }
+.cc-mcp-try-label { margin-top: 8px; font-size: 11px; color: var(--cc-muted); }
+.cc-mcp-try-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.cc-mcp-try-row code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.cc-mcp-try-row button {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--cc-gold);
+  background: transparent;
+  color: var(--cc-gold);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.cc-mcp-try-frases { margin: 4px 0 0; padding-left: 18px; }
+.cc-mcp-try-frases li { margin: 2px 0; }
