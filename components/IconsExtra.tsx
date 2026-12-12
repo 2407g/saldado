@@ -181,41 +181,15 @@ export function SaldadoCheckLogo({ size = 26, ...props }: IconProps) {
   );
 }
 
+/**
+ * Símbolo de marca: la S dorada entrelazada con verde (PNG transparente en
+ * public/brand). Se envuelve en un <svg> para conservar la misma firma de
+ * props que el resto de íconos y no romper a quien ya lo usa.
+ */
 export function SaldadoLogo({ size = 28, ...props }: IconProps) {
   return (
-    <svg width={size} height={size} viewBox="0 0 36 36" fill="none" aria-hidden="true" {...props}>
-      <defs>
-        <linearGradient id="saldado-gold-grad" x1="9" y1="8" x2="27" y2="28" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#F5DF8E" />
-          <stop offset="52%" stopColor="#D4AF37" />
-          <stop offset="100%" stopColor="#9E7B1C" />
-        </linearGradient>
-      </defs>
-      <rect
-        x="1"
-        y="1"
-        width="34"
-        height="34"
-        rx="9"
-        fill="#14161A"
-        stroke="rgba(212, 175, 55, 0.35)"
-        strokeWidth="1.25"
-      />
-      <path d="M27.2 9.4A5.4 5.4 0 0 1 29.4 13.6" stroke="#D4AF37" strokeOpacity="0.5" strokeWidth="1.35" strokeLinecap="round" />
-      <path d="M8.8 26.6A5.4 5.4 0 0 1 6.6 22.4" stroke="#22C55E" strokeOpacity="0.55" strokeWidth="1.35" strokeLinecap="round" />
-      <path
-        d="M24 11.4C24 9.5 21.7 8.4 18.1 8.4C14.1 8.4 11.6 10.3 11.6 13C11.6 16.1 14.8 17 18.4 17.8"
-        stroke="url(#saldado-gold-grad)"
-        strokeWidth="3.1"
-        strokeLinecap="round"
-      />
-      <path
-        d="M17.6 18.2C21.2 19 24.4 19.9 24.4 23C24.4 25.7 21.9 27.6 17.9 27.6C14.8 27.6 12.6 26.7 11.9 25.1"
-        stroke="url(#saldado-gold-grad)"
-        strokeWidth="3.1"
-        strokeLinecap="round"
-      />
-      <circle cx="11.6" cy="24.8" r="2.2" fill="#22C55E" />
+    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true" {...props}>
+      <image href="/brand/saldado-simbolo.png" x="0" y="0" width="64" height="64" />
     </svg>
   );
 }

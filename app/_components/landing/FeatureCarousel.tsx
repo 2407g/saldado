@@ -1,0 +1,139 @@
+"use client";
+
+/**
+ * Funciones en tarjetas tipo carrusel de Instagram (mismo método que Aurbit
+ * Dispatch). La sección se queda fija mientras bajas: el scroll vertical
+ * corre las tarjetas hacia la izquierda, de la primera completa a la última
+ * completa, y solo entonces la página sigue bajando.
+ * Con movimiento reducido: fila que se desliza con el dedo, sin fijar nada.
+ * Las imágenes son cuadros del video propio de la portada (public/funciones).
+ */
+import type { ComponentType, ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { IconProps } from "@/components/IconsExtra";
+import { prefersReducedMotion } from "./Motion";
+
+export type Feat = { t: string; d: string; tag: string; img: string; Icon: ComponentType<IconProps> };
+
+export default function FeatureCarousel({ feats, head }: { feats: readonly Feat[]; head: ReactNode }) {
+  const outer = useRef<HTMLDivElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const [reduced, setReduced] = useState(false);
+  // Cuánto se corre la fila (px) = cuánto scroll extra dura la sección fija.
+  const [distance, setDistance] = useState(0);
+
+  useEffect(() => {
+    setReduced(prefersReducedMotion());
+  }, []);
+
+  useEffect(() => {
+    if (reduced) return;
+    const box = wrap.current;
+    const row = track.current;
+    if (!box || !row) return;
+    const measure = () => setDistance(Math.max(0, Math.ceil(row.scrollWidth - box.clientWidth)));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(box);
+    ro.observe(row);
+    return () => ro.disconnect();
+  }, [reduced]);
+
+  useEffect(() => {
+    if (reduced) return;
+    const sec = outer.current;
+    const row = track.current;
+    if (!sec || !row) return;
+
+    let raf = 0;
+    let running = false;
+    let cur = 0;
+
+    const frame = () => {
+      const r = sec.getBoundingClientRect();
+      const vh = window.innerHeight;
+      // Scroll disponible mientras está fija; al final queda una pausa corta
+      // (25% de pantalla) con la última tarjeta quieta.
+      const pinned = Math.max(1, r.height - vh);
+      const travel = Math.max(1, pinned - vh * 0.25);
+      const p = Math.min(1, Math.max(0, -r.top / travel));
+      const target = -p * distance;
+      cur += (target - cur) * 0.18;
+      if (Math.abs(target - cur) < 0.3) cur = target;
+      row.style.transform = `translate3d(${cur.toFixed(1)}px, 0, 0)`;
+      if (running) raf = requestAnimationFrame(frame);
+    };
+
+    const io = new IntersectionObserver(
+      ([e]) => {
+        if (e?.isIntersecting && !running) {
+          running = true;
+          raf = requestAnimationFrame(frame);
+        } else if (!e?.isIntersecting) {
+          running = false;
+          cancelAnimationFrame(raf);
+        }
+      },
+      { rootMargin: "100px 0px" }
+    );
+    io.observe(sec);
+    return () => {
+      running = false;
+      cancelAnimationFrame(raf);
+      io.disconnect();
+    };
+  }, [reduced, distance]);
+
+  const total = feats.length;
+  const cards = feats.map((f, i) => (
+    <article key={f.t} className="lv-card">
+      <div className="lv-card-media">
+        <img src={f.img} alt="" loading="lazy" decoding="async" />
+        <div className="lv-card-shade" aria-hidden />
+        <span className="lv-card-ico" aria-hidden>
+          <f.Icon size={22} />
+        </span>
+        <span className="lv-card-count">
+          {i + 1}/{total}
+        </span>
+      </div>
+      <div className="lv-card-body">
+        <p className="lv-card-tag">{f.tag}</p>
+        <h3 className="lv-card-t">{f.t}</h3>
+        <p className="lv-card-d">{f.d}</p>
+        <div className="lv-card-dots" aria-hidden>
+          {feats.map((g, j) => (
+            <span key={g.t} className={j === i ? "is-on" : undefined} />
+          ))}
+        </div>
+      </div>
+    </article>
+  ));
+
+  if (reduced) {
+    return (
+      <div className="lv-wrap lv-pad">
+        {head}
+        <div className="lv-cards-scroll">
+          <div className="lv-cards-row">{cards}</div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div ref={outer} className="lv-cards-outer" style={{ height: `calc(125svh + ${distance}px)` }}>
+      <div className="lv-cards-sticky">
+        <div className="lv-wrap">
+          {head}
+          <div ref={wrap} className="lv-cards-window">
+            <div ref={track} className="lv-cards-row">
+              {cards}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
