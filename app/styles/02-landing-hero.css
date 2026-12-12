@@ -328,3 +328,14 @@
    ══════════════════════════════════════════════════════════════════════════ */
 /* Mientras avanza solo (computadora) no se ajusta a cada tarjeta, para que se mueva fluido. */
 .ig-carousel-track.is-auto { scroll-snap-type: none; scroll-behavior: auto; }
+
+/* Contador en vivo sobre el carrusel de cobros reales (Tanda 4, F1) */
+.cobros-cifras {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 0 0 18px;
+}
+.cobros-cifra { padding: 4px 0; }
+.cobros-cifra-v { font-size: clamp(24px, 3vw, 34px); font-weight: 700; color: var(--gold); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.cobros-cifra-l { font-size: 13px; color: var(--faint); }

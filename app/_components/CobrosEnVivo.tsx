@@ -24,6 +24,11 @@ const METODO_LABEL: Record<string, string> = {
 
 export default function CobrosEnVivo() {
   const [cobros, setCobros] = useState<CobroReciente[]>([]);
+  const [cifras, setCifras] = useState<{
+    cobrosLiquidados: number;
+    pesosCobradosCentavos: number;
+    cfdiTimbrados: number;
+  } | null>(null);
   const [selectedProof, setSelectedProof] = useState<CobroReciente | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [liveVerify, setLiveVerify] = useState<{
@@ -59,6 +64,7 @@ export default function CobrosEnVivo() {
       const res = await fetch("/api/cobros/recientes", { cache: "no-store" });
       const data = await res.json();
       if (data?.ok && Array.isArray(data.cobros)) setCobros(data.cobros as CobroReciente[]);
+      if (data?.ok && data.cifras) setCifras(data.cifras);
     } catch (err) {
       console.warn("[cobros-en-vivo] error consultando cobros recientes:", err instanceof Error ? err.message : "error");
     }
@@ -216,6 +222,8 @@ export default function CobrosEnVivo() {
         </p>
       </div>
 
+      {cifras && <CifrasEnVivo cifras={cifras} />}
+
       {cobros.length > 0 && (
         <div ref={wrapRef} className="ig-carousel-wrap">
           <button
@@ -309,5 +317,29 @@ export default function CobrosEnVivo() {
         />
       )}
     </section>
+  );
+}
+
+/** Contador en vivo sobre el carrusel; una cifra en 0 no se muestra. */
+function CifrasEnVivo({
+  cifras,
+}: {
+  cifras: { cobrosLiquidados: number; pesosCobradosCentavos: number; cfdiTimbrados: number };
+}) {
+  const items = [
+    { v: cifras.cobrosLiquidados, txt: cifras.cobrosLiquidados.toLocaleString("es-MX"), l: "cobros CoDi liquidados" },
+    { v: cifras.pesosCobradosCentavos, txt: mxn(cifras.pesosCobradosCentavos), l: "cobrados por CoDi" },
+    { v: cifras.cfdiTimbrados, txt: cifras.cfdiTimbrados.toLocaleString("es-MX"), l: "CFDI 4.0 timbrados" },
+  ].filter((i) => i.v > 0);
+  if (items.length === 0) return null;
+  return (
+    <div className="cobros-cifras" aria-label="Cifras en vivo de la base de datos">
+      {items.map((i) => (
+        <div key={i.l} className="cobros-cifra">
+          <div className="cobros-cifra-v">{i.txt}</div>
+          <div className="cobros-cifra-l">{i.l}</div>
+        </div>
+      ))}
+    </div>
   );
 }
