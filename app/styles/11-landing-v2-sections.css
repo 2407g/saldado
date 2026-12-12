@@ -25,6 +25,8 @@
 .lv-metric-v { font-family: var(--font-display-stack); font-size: clamp(30px, 3.4vw, 42px); font-weight: 600; letter-spacing: -0.035em; }
 .lv-metric-l { margin-top: 6px; color: var(--lv-fg-2); font-size: 14px; line-height: 1.5; }
 @media (max-width: 860px) { .lv-metrics { grid-template-columns: repeat(2, 1fr); gap: 28px 20px; } }
+/* En escritorio las cifras suben sobre la parte baja (vacía y en penumbra) de la portada fija. */
+@media (min-width: 861px) { .lv-metrics { position: relative; z-index: 1; margin-top: -20vh; padding-top: 24px; } }
 
 /* Cómo funciona */
 .lv-steps { position: relative; margin-top: 64px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; }
