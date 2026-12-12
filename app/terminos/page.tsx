@@ -48,7 +48,7 @@ const SECCIONES: ReadonlyArray<{ t: string; d: React.ReactNode }> = [
     t: "4. Demostración pública",
     d: (
       <>
-        La demo de <Link href="/demo">/demo</Link> usa montos de <strong>$1.00 MXN</strong> y personajes de
+        La demo de <Link href="/demo" style={{ color: "var(--gold)", textDecoration: "underline" }}>/demo</Link> usa montos de <strong>$1.00 MXN</strong> y personajes de
         demostración. Los cobros que generes en ella son reales: el pago se procesa por CoDi en producción y se
         timbra su CFDI a Público en General. Puedes cancelar cualquier flujo activo desde el tablero.
       </>
@@ -69,7 +69,7 @@ const SECCIONES: ReadonlyArray<{ t: string; d: React.ReactNode }> = [
     t: "6. Datos personales",
     d: (
       <>
-        El tratamiento de datos personales se rige por el <Link href="/privacidad">Aviso de Privacidad</Link>.
+        El tratamiento de datos personales se rige por el <Link href="/privacidad" style={{ color: "var(--gold)", textDecoration: "underline" }}>Aviso de Privacidad</Link>.
       </>
     ),
   },
