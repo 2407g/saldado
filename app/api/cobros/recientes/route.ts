@@ -8,7 +8,8 @@ import { NextResponse } from "next/server";
 import { computeReceiptMerkle } from "@/lib/audit/merkle";
 import { issueArchivoToken } from "@/lib/consent-token";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { aliasNombreCliente } from "@/lib/demo-filtro";
+import { aliasNombreCliente, esCuentaDePrueba, personajeDemoPorCobro } from "@/lib/demo-filtro";
+import { ordenarCobrosCarrusel } from "@/lib/cobros-carrusel";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,8 @@ export interface CobroRecienteDTO {
   reciboUrl: string;
   merkleRoot: string;
   banxicoCepUrl: string;
+  /** Solo para ordenar en el servidor; el cliente no lo muestra. */
+  esPrueba: boolean;
 }
 
 export async function GET() {
@@ -50,7 +53,9 @@ export async function GET() {
       .eq("estatus", "pagado")
       .order("pagado_el", { ascending: false, nullsFirst: false })
       .order("creado_el", { ascending: false })
-      .limit(12);
+      // Se piden 24 y se recortan a 12 después de ordenar, para que los cobros
+      // de cuentas con nombre tengan lugar aunque haya muchas pruebas recientes.
+      .limit(24);
 
     const lista = cobros ?? [];
     if (lista.length === 0) return NextResponse.json({ ok: true, cobros: [] });
@@ -73,6 +78,7 @@ export async function GET() {
         {
           nombre: aliasNombreCliente(String(c.cliente_nombre ?? ""), (c.origen as string | null) ?? null),
           concepto: String(c.concepto),
+          origen: (c.origen as string | null) ?? null,
         },
       ]),
     );
@@ -95,6 +101,10 @@ export async function GET() {
       const cobroId = String(c.id);
       const cuentaId = String(c.cuenta_id);
       const info = nombrePorCuenta.get(cuentaId);
+      // Cobros de cuentas de prueba: personaje de demostración estable por
+      // cobro (solo presentación; la base de datos, el CFDI y pey no cambian).
+      const prueba = esCuentaDePrueba(info?.origen ?? null);
+      const personaje = prueba ? personajeDemoPorCobro(cobroId) : null;
       const fac = facturaPorCobro.get(cobroId);
       const peyTransactionId = (c.pey_transaction_id as string | null) ?? null;
       const peyChargeId = (c.pey_charge_id as string | null) ?? null;
@@ -108,8 +118,9 @@ export async function GET() {
       return {
         id: cobroId,
         cuentaId,
-        clienteNombre: info?.nombre ?? "Cliente",
-        concepto: info?.concepto ?? "Servicio",
+        clienteNombre: personaje?.nombre ?? info?.nombre ?? "Cliente",
+        concepto: personaje?.concepto ?? info?.concepto ?? "Servicio",
+        esPrueba: prueba,
         metodo: String(c.metodo),
         montoCentavos: Number(c.monto_centavos),
         numRef: String(c.num_ref),
@@ -130,7 +141,7 @@ export async function GET() {
       };
     });
 
-    return NextResponse.json({ ok: true, cobros: dto });
+    return NextResponse.json({ ok: true, cobros: ordenarCobrosCarrusel(dto).slice(0, 12) });
   } catch {
     return NextResponse.json({ ok: true, cobros: [] });
   }

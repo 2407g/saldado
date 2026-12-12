@@ -140,3 +140,32 @@ export function limpiarReporteVapi(accion: string, detalle: string): string {
     })
     .join(" · ");
 }
+
+// Personajes inventados (nombres comunes, ninguno de una persona conocida) que
+// sustituyen a "Cliente piloto / Cobro de prueba" SOLO en la capa de
+// presentación del carrusel de cobros reales y su modal. El cobro, el CFDI y
+// el registro de pey no cambian; la sección avisa que los nombres son de la demo.
+const PERSONAJES_DEMO: ReadonlyArray<{ nombre: string; concepto: string }> = [
+  { nombre: "Luis Hernández", concepto: "Afinación menor" },
+  { nombre: "Sofía Ramírez", concepto: "Cambio de balatas" },
+  { nombre: "Jorge Méndez", concepto: "Servicio de frenos" },
+  { nombre: "Daniela Castro", concepto: "Alineación y balanceo" },
+  { nombre: "Miguel Ortega", concepto: "Cambio de aceite" },
+  { nombre: "Valeria Soto", concepto: "Diagnóstico eléctrico" },
+  { nombre: "Ricardo Vega", concepto: "Cambio de llantas" },
+  { nombre: "Andrea Molina", concepto: "Afinación mayor" },
+];
+
+/**
+ * Personaje de demostración estable para un cobro: el mismo `cobroId` siempre
+ * da el mismo nombre (hash FNV-1a de 32 bits, módulo el tamaño de la lista),
+ * para que la tarjeta y el modal digan lo mismo en cada visita.
+ */
+export function personajeDemoPorCobro(cobroId: string): { nombre: string; concepto: string } {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < cobroId.length; i++) {
+    h ^= cobroId.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return PERSONAJES_DEMO[h % PERSONAJES_DEMO.length];
+}

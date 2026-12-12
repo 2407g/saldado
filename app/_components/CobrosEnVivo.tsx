@@ -211,8 +211,8 @@ export default function CobrosEnVivo() {
           Cobros reales CoDi liquidados<span className="gold">.</span>
         </h2>
         <p className="section-sub">
-          Muestra curada de operaciones reales liquidadas directo vía Banxico CoDi y timbradas en CFDI 4.0. Haz
-          clic en cualquier tarjeta para inspeccionar su referencia de Banxico, sello Merkle y factura SAT.
+          Pagos CoDi reales en producción vía pey, cada uno con su CFDI 4.0 y recibo Merkle. Los nombres son de la
+          demo; el dinero sí se movió. Haz clic en una tarjeta para verificarlo.
         </p>
       </div>
 
@@ -270,6 +270,11 @@ export default function CobrosEnVivo() {
             ›
           </button>
         </div>
+      )}
+      {cobros.length > 1 && (
+        <p className="ig-carousel-hint" aria-hidden="true">
+          Desliza para ver más →
+        </p>
       )}
 
       <CobrosPilotoCard
