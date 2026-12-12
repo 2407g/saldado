@@ -10,6 +10,7 @@ import { z } from "zod";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { computeReceiptMerkle, verifyReceiptMerkle } from "@/lib/audit/merkle";
 import { issueArchivoToken } from "@/lib/consent-token";
+import { esCuentaDePrueba, personajeDemoPorCobro } from "@/lib/demo-filtro";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const sb = supabaseAdmin();
   const { data: cuenta } = await sb
     .from("cuentas_por_cobrar")
-    .select("id, negocio_id, cliente_nombre, concepto, monto_centavos, estatus, actualizado_el")
+    .select("id, negocio_id, cliente_nombre, concepto, monto_centavos, estatus, actualizado_el, origen")
     .eq("id", id)
     .maybeSingle();
 
@@ -76,7 +77,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     ok: true,
     cuenta: {
       id: cuenta.id,
-      clienteNombre: cuenta.cliente_nombre,
+      // Cuentas de prueba: el recibo público muestra el mismo personaje de demo que el carrusel.
+      clienteNombre: esCuentaDePrueba(cuenta.origen as string | null)
+        ? personajeDemoPorCobro(cobro.id).nombre
+        : cuenta.cliente_nombre,
       concepto: cuenta.concepto,
       montoCentavos: Number(cuenta.monto_centavos),
       estatus: cuenta.estatus,
