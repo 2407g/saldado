@@ -57,6 +57,7 @@ export default function AppError({
         <p style={{ fontSize: 13.5, color: "#A1A1AA", margin: "0 0 20px", lineHeight: 1.5 }}>
           Ocurrió un fallo inesperado al consultar los datos. Tus pagos e historial en producción permanecen seguros.
         </p>
+        <pre data-debug style={{ fontSize: 11, whiteSpace: "pre-wrap", textAlign: "left", color: "#f88" }}>{String(error?.message)}{"\n"}{String(error?.stack).slice(0, 1500)}</pre>
         <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
           <button
             type="button"
