@@ -107,6 +107,13 @@
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   text-align: center; will-change: transform;
 }
+/* Sombra suave detrás del titular para que se lea sobre la onda dorada */
+.lv-hero-intro::before {
+  content: ""; position: absolute; left: 50%; top: 52%; z-index: -1;
+  width: min(980px, 110vw); height: 460px; transform: translate(-50%, -50%);
+  background: radial-gradient(closest-side, rgba(8, 9, 11, 0.72), rgba(8, 9, 11, 0) 100%);
+  pointer-events: none;
+}
 .lv-h1 {
   max-width: 15ch; margin: 0; text-wrap: balance;
   font-size: clamp(42px, 7.4vw, 92px); font-weight: 600; line-height: 0.98; letter-spacing: -0.045em;

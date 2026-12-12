@@ -303,7 +303,7 @@ export default function Landing() {
       {/* Cierre */}
       <section className="lv-wrap lv-pad-b">
         <div className="lv-final">
-          <img className="lv-final-bg" src="/end.jpg" alt="" loading="lazy" decoding="async" />
+          <img className="lv-final-bg" src="/end-cta.webp" alt="" loading="lazy" decoding="async" />
           <div className="lv-final-shade" aria-hidden />
           <div className="lv-final-copy">
             <p className="lv-eyebrow">Demo abierta en producción</p>
