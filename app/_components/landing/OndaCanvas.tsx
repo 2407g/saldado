@@ -113,10 +113,14 @@ export default function OndaCanvas({
       for (const [x, y, w, h] of list) {
         const px = W * x + shift;
         const g = ctx.createLinearGradient(px, 0, px + W * w, 0);
-        g.addColorStop(0, "rgba(255, 255, 255, 0.045)");
-        g.addColorStop(1, "rgba(255, 255, 255, 0.012)");
+        g.addColorStop(0, "rgba(255, 255, 255, 0.028)");
+        g.addColorStop(1, "rgba(255, 255, 255, 0.006)");
         ctx.fillStyle = g;
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.09)";
+        const edge = ctx.createLinearGradient(0, H * y, 0, H * (y + h));
+        edge.addColorStop(0, "rgba(255, 255, 255, 0.14)");
+        edge.addColorStop(0.5, "rgba(255, 255, 255, 0.03)");
+        edge.addColorStop(1, "rgba(255, 255, 255, 0.07)");
+        ctx.strokeStyle = edge;
         ctx.lineWidth = 1;
         ctx.beginPath();
         if (typeof ctx.roundRect === "function") ctx.roundRect(px, H * y, W * w, H * h, 10);
@@ -129,7 +133,7 @@ export default function OndaCanvas({
     // Franjas verdes en diagonal con un pulso de luz que baja.
     const streaks = (t: number, ep: number) => {
       ctx.globalCompositeOperation = "lighter";
-      const glow = 0.55 + 0.45 * ep;
+      const glow = 0.75 + 0.25 * ep;
       const offs = small ? [0, 0.07, 0.15] : [0, 0.035, 0.08];
       offs.forEach((k, i) => {
         const x1 = W * ((small ? 0.74 : 0.66) + k);
@@ -145,12 +149,14 @@ export default function OndaCanvas({
         g.addColorStop(1, `rgba(${GREEN}, 0.08)`);
         ctx.strokeStyle = g;
         const passes: [number, number][] = [
-          [26, 0.06],
-          [9, 0.18],
-          [2.2, 0.85],
+          [70, 0.05],
+          [30, 0.1],
+          [12, 0.28],
+          [4, 0.7],
+          [1.6, 1],
         ];
         for (const [w, a] of passes) {
-          ctx.globalAlpha = a * glow * (i === 1 ? 1 : 0.7);
+          ctx.globalAlpha = Math.min(1, a * glow * (i === 1 ? 1.1 : 0.75));
           ctx.lineWidth = w;
           ctx.beginPath();
           ctx.moveTo(x1, y1);
@@ -170,7 +176,7 @@ export default function OndaCanvas({
       const span = xb - xa;
       const breath = 1 + 0.06 * Math.sin(t * 1.3);
       const base = small ? Math.min(H * 0.2, W * 0.4) : H * 0.2;
-      const amp = base * (0.42 + 0.58 * ep) * breath;
+      const amp = base * (0.6 + 0.4 * ep) * breath;
       const lobes = 4.2 + 1.6 * ep;
       const shift = 0.35 * Math.sin(t * 0.35) + ep * 1.4;
       const n = small ? 15 : 19;
@@ -185,9 +191,9 @@ export default function OndaCanvas({
       axis.addColorStop(1, `rgba(${GREEN}, 0.4)`);
       ctx.strokeStyle = axis;
       for (const [w, a] of [
-        [10, 0.12],
-        [3, 0.4],
-        [1.2, 1],
+        [14, 0.1],
+        [4, 0.3],
+        [1.2, 0.9],
       ] as [number, number][]) {
         ctx.globalAlpha = a;
         ctx.lineWidth = w;
@@ -196,6 +202,32 @@ export default function OndaCanvas({
         ctx.lineTo(W, cy);
         ctx.stroke();
       }
+
+      // Halo cálido detrás de la onda.
+      const hx = xa + span * 0.5;
+      const halo = ctx.createRadialGradient(hx, cy, 0, hx, cy, span * 0.45);
+      halo.addColorStop(0, `rgba(${GOLD}, ${(0.16 + 0.1 * ep).toFixed(3)})`);
+      halo.addColorStop(1, `rgba(${GOLD}, 0)`);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = halo;
+      ctx.save();
+      ctx.translate(hx, cy);
+      ctx.scale(1, 0.35);
+      ctx.translate(-hx, -cy);
+      ctx.fillRect(xa, cy - span * 0.5, span, span);
+      ctx.restore();
+
+      // Los hilos se desvanecen en las puntas, sin cortes.
+      const fadeGold = (rgb: string) => {
+        const g = ctx.createLinearGradient(xa, 0, xb, 0);
+        g.addColorStop(0, `rgba(${rgb}, 0)`);
+        g.addColorStop(0.14, `rgba(${rgb}, 1)`);
+        g.addColorStop(0.86, `rgba(${rgb}, 1)`);
+        g.addColorStop(1, `rgba(${rgb}, 0)`);
+        return g;
+      };
+      const glowStroke = fadeGold(GOLD);
+      const coreStroke = fadeGold(GOLD_HI);
 
       for (let j = 0; j < n; j++) {
         const f = -1 + (2 * j) / (n - 1);
@@ -210,12 +242,12 @@ export default function OndaCanvas({
           if (x === Math.max(0, xa)) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
-        ctx.strokeStyle = `rgb(${GOLD})`;
-        ctx.globalAlpha = 0.07 * alpha;
-        ctx.lineWidth = 6;
+        ctx.strokeStyle = glowStroke;
+        ctx.globalAlpha = 0.11 * alpha;
+        ctx.lineWidth = 7;
         ctx.stroke();
-        ctx.strokeStyle = `rgb(${GOLD_HI})`;
-        ctx.globalAlpha = 0.85 * alpha;
+        ctx.strokeStyle = coreStroke;
+        ctx.globalAlpha = 0.9 * alpha;
         ctx.lineWidth = small ? 0.9 : 1.1;
         ctx.stroke();
       }
