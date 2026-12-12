@@ -124,6 +124,23 @@
   text-shadow: 0 2px 18px rgba(0, 0, 0, 0.8);
 }
 
+/* Botones en la primera pantalla, debajo del párrafo */
+.lv-hero-intro-ctas { margin-top: 28px; }
+
+/* Celular: la onda pasa justo detrás del titular y lo tapaba. Se oscurece la
+   onda en esa zona (velo más denso y alto) y el texto lleva sombra fuerte. */
+@media (max-width: 640px) {
+  .lv-hero-intro::before {
+    top: 50%;
+    width: 130vw;
+    height: 620px;
+    background: radial-gradient(closest-side, rgba(8, 9, 11, 0.8), rgba(8, 9, 11, 0.45) 60%, rgba(8, 9, 11, 0) 100%);
+  }
+  .lv-h1,
+  .lv-hero-sub { text-shadow: 0 2px 24px rgba(0, 0, 0, 0.85); }
+  .lv-hero-intro-ctas { margin-top: 22px; width: 100%; }
+}
+
 /* Bloques en espejo: texto suelto con línea dorada, sin caja */
 .lv-chapter-slot {
   position: absolute; inset-inline: 20px; bottom: 9svh;

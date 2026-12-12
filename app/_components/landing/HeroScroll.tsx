@@ -36,17 +36,19 @@ const HERO_VIDEO = {
   posterMobile: "/hero/onda-poster-movil.webp",
 };
 
-// Tramos del avance (0 a 1) para cada parte de la escena.
+// Tramos del avance (0 a 1) para cada parte de la escena. Ninguno se encima
+// con el siguiente: al bajar rápido, "02 · Cobra" y "03 · Factura" se veían
+// uno sobre otro (en celular comparten lugar). Cada bloque termina de
+// desvanecerse justo donde empieza a entrar el siguiente.
 const INTRO_OUT: [number, number] = [0.08, 0.22];
-// Se enciman un poco para que siempre haya un bloque legible (están en lados
-// opuestos, así que no chocan).
 const CHAPTERS: [number, number][] = [
-  [0.18, 0.44],
-  [0.4, 0.66],
-  [0.62, 0.86],
+  [0.22, 0.44],
+  [0.44, 0.65],
+  [0.65, 0.86],
 ];
-const END_IN: [number, number] = [0.8, 0.9];
-const MIST: [number, number] = [0.84, 1];
+const END_IN: [number, number] = [0.86, 0.93];
+const MIST: [number, number] = [0.86, 1];
+const FADE: [number, number] = [0.94, 1];
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const range = (p: number, [a, b]: [number, number]) => clamp((p - a) / (b - a));
@@ -137,7 +139,7 @@ export default function HeroScroll({ t }: { t: HeroCopy }) {
         mist.current.style.opacity = m.toFixed(3);
         mist.current.style.transform = `translate3d(0, ${((1 - m) * 28).toFixed(2)}vh, 0)`;
       }
-      if (fade.current) fade.current.style.opacity = String(range(p, [0.9, 1]));
+      if (fade.current) fade.current.style.opacity = String(range(p, FADE));
       if (rail.current) rail.current.style.transform = `scaleY(${p.toFixed(4)})`;
 
       if (running) raf = requestAnimationFrame(frame);
@@ -269,6 +271,10 @@ export default function HeroScroll({ t }: { t: HeroCopy }) {
           <p className="lv-hero-sub word-in" style={{ "--i": 4 + n1 } as React.CSSProperties}>
             {t.sub}
           </p>
+          {/* Botón para probar desde la primera pantalla, sin esperar al final del scroll */}
+          <div className="lv-hero-intro-ctas word-in" style={{ "--i": 6 + n1 } as React.CSSProperties}>
+            {buttons}
+          </div>
         </div>
 
         {/* Bloques en espejo */}
