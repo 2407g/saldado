@@ -9,6 +9,14 @@ import QRCode from "qrcode";
 import { SaldadoLogo } from "@/components/Icons";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 
+export type EstatusPagarVista = "pagada" | "pendiente" | "expirado";
+
+const ETIQUETA_ESTATUS: Record<EstatusPagarVista, string> = {
+  pagada: "Pagado",
+  pendiente: "Pendiente de pago",
+  expirado: "Expirado",
+};
+
 interface PagarProps {
   cobro: {
     id: string;
@@ -18,7 +26,7 @@ interface PagarProps {
     concepto: string;
     montoCentavos: number;
     numRef: string;
-    estatusCuenta: string;
+    estatus: EstatusPagarVista;
     qrPayload: string | null;
   };
 }
@@ -42,7 +50,7 @@ const mxn = (centavos: number) =>
   new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(centavos / 100);
 
 export default function PagarClient({ cobro }: PagarProps) {
-  const [estatus, setEstatus] = useState(cobro.estatusCuenta);
+  const [estatus, setEstatus] = useState<EstatusPagarVista>(cobro.estatus);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [phone, setPhone] = useState("");
@@ -82,8 +90,11 @@ export default function PagarClient({ cobro }: PagarProps) {
           filter: `id=eq.${cobro.cuentaId}`,
         },
         (payload) => {
+          // Solo "pagada" es una transición válida desde aquí: un evento
+          // viejo/fuera de orden con "vencida"/"en_cobro" no debe regresar
+          // la vista a "pendiente" si ya mostramos "Pagado" o "Expirado".
           const next = (payload.new as { estatus?: string })?.estatus;
-          if (next) setEstatus(next);
+          if (next === "pagada") setEstatus("pagada");
         },
       )
       .subscribe();
@@ -144,8 +155,8 @@ export default function PagarClient({ cobro }: PagarProps) {
             <SaldadoLogo size={24} />
             <h1>Saldado</h1>
           </div>
-          <span className={`badge badge-${estatus === "pagada" ? "pagada" : "en_cobro"}`}>
-            {estatus}
+          <span className={`badge badge-${estatus === "pagada" ? "pagada" : estatus === "expirado" ? "vencida" : "en_cobro"}`}>
+            {ETIQUETA_ESTATUS[estatus]}
           </span>
         </div>
         <p className="subtitle" style={{ marginBottom: 16 }}>
@@ -187,6 +198,13 @@ export default function PagarClient({ cobro }: PagarProps) {
                 )}
               </div>
             )}
+          </div>
+        ) : estatus === "expirado" ? (
+          <div style={{ textAlign: "center" }}>
+            <div className="hint" style={{ fontSize: 32 }}>⏱️</div>
+            <p className="hint" style={{ marginTop: 6 }}>
+              Este enlace de cobro ya expiró (más de 24 h sin pagarse). Pide al comercio uno nuevo.
+            </p>
           </div>
         ) : (
           <>

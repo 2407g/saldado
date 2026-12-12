@@ -29,6 +29,11 @@ export async function executeMcpTool(
   origin: string,
   toolName: string,
   rawArgs: Record<string, unknown>,
+  // `true` cuando la llamada llegó SIN API key (modo demo público de
+  // /api/mcp): cierra el teléfono guardado de la cuenta como canal de
+  // SMS/Push, incluso si en el futuro algún caller público deja de limpiar
+  // `rawArgs.telefono` antes de llegar aquí.
+  publicMode = false,
 ): Promise<unknown> {
   const negCandidate = typeof rawArgs.negocioId === "string" ? rawArgs.negocioId : negocioIdDefault;
   const negocioId = UuidSchema.safeParse(negCandidate).success ? negCandidate : DEMO_NEGOCIO_ID;
@@ -106,10 +111,17 @@ export async function executeMcpTool(
         cuentaId = String(nueva.id);
       }
 
+      // Sin el filtro de negocio_id, cualquier caller (público o con key de
+      // OTRO negocio) podía pasar el cuentaId de un tercero y generar un
+      // cobro real sobre una cuenta que no le pertenece (IDOR). `negocioId`
+      // ya viene resuelto arriba (DEMO_NEGOCIO_ID en modo público, o el
+      // negocio del propio dueño de la key), así que basta exigir que
+      // coincida con la cuenta.
       const { data: cuenta } = await sb
         .from("cuentas_por_cobrar")
         .select("id, negocio_id, cliente_tel, concepto, monto_centavos, pagado_centavos, estatus")
         .eq("id", cuentaId)
+        .eq("negocio_id", negocioId)
         .maybeSingle();
 
       if (!cuenta) throw new Error("Cuenta no encontrada");
@@ -125,10 +137,13 @@ export async function executeMcpTool(
       const montoCentavos =
         Number.isFinite(montoReq) && montoReq > 0 ? Math.min(saldo, Math.round(montoReq * 100)) : saldo;
 
-      const savedTel = decryptPhone((cuenta.cliente_tel as string | null) ?? null);
-      const phone = normalizeMexicanPhone(
-        typeof rawArgs.telefono === "string" ? rawArgs.telefono : String(savedTel ?? ""),
-      );
+      // En modo público nunca leemos el teléfono guardado de la cuenta ni lo
+      // usamos como destino de SMS/Push: ese número es de un cliente real
+      // (María/Juan), no del visitante anónimo que está llamando la API.
+      const savedTel = publicMode ? null : decryptPhone((cuenta.cliente_tel as string | null) ?? null);
+      const phone = publicMode
+        ? null
+        : normalizeMexicanPhone(typeof rawArgs.telefono === "string" ? rawArgs.telefono : String(savedTel ?? ""));
       if (metodo === "pn" && !phone?.local10) {
         throw new Error("Push CoDi (pn) requiere un teléfono mexicano válido de 10 dígitos.");
       }
@@ -142,6 +157,7 @@ export async function executeMcpTool(
         metodo,
         payerPhone: phone?.local10,
         clienteTel: phone?.e164 ?? savedTel ?? null,
+        enviarSms: publicMode ? false : undefined,
         origin,
       });
 

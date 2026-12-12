@@ -7,8 +7,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { computeReceiptMerkle } from "@/lib/audit/merkle";
 import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
 import { issueArchivoToken } from "@/lib/consent-token";
-import { sanitizeAuditMeta, sanitizePhoneText } from "@/lib/privacy";
-import { aliasNombreCliente, sanitizeNombreRealEnTexto } from "@/lib/demo-filtro";
+import { sanitizeAuditMeta, sanitizePhoneText, sanitizeSensitiveText } from "@/lib/privacy";
+import { aliasNombreCliente, sanitizeNombreRealEnTexto, sanitizeNombrePruebaEnDetalle } from "@/lib/demo-filtro";
 
 export interface AuditLogItem {
   id: string;
@@ -154,16 +154,28 @@ export async function cargarVistasDemo(
 
   const logs: AuditLogItem[] = (logsRaw ?? [])
     .filter((row) => String(row.accion) !== "integracion.desconectada")
-    .map((row) => ({
-      id: String(row.id),
-      accion: String(row.accion),
-      detalle: (() => {
+    .map((row) => {
+      const accion = String(row.accion);
+      // Saneamiento de SOLO LECTURA: `logs_auditoria` es WORM (nunca se
+      // actualiza ni se borra), así que las filas viejas que se escribieron
+      // antes de estas reglas (SID de Twilio sin enmascarar, "Cody" en vez
+      // de "CoDi", nombres de prueba embebidos) se limpian aquí, cada vez
+      // que se leen, sin tocar la fila real en Supabase.
+      const detalle = (() => {
         const d = sanitizePhoneText((row.detalle as string | null) ?? null);
-        return d === null ? null : sanitizeNombreRealEnTexto(d);
-      })(),
-      meta: sanitizeAuditMeta((row.meta as Record<string, unknown> | null) ?? {}),
-      creado_el: String(row.creado_el ?? ""),
-    }));
+        if (d === null) return null;
+        const d2 = sanitizeSensitiveText(d) ?? d;
+        const d3 = sanitizeNombreRealEnTexto(d2);
+        return sanitizeNombrePruebaEnDetalle(accion, d3);
+      })();
+      return {
+        id: String(row.id),
+        accion,
+        detalle,
+        meta: sanitizeAuditMeta((row.meta as Record<string, unknown> | null) ?? {}),
+        creado_el: String(row.creado_el ?? ""),
+      };
+    });
 
   const facturas: FacturaVistaItem[] = [];
   for (const f of facturasRaw ?? []) {

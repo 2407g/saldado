@@ -35,3 +35,35 @@ export function aliasNombreCliente(nombre: string, origen?: string | null): stri
 export function sanitizeNombreRealEnTexto(texto: string): string {
   return texto.replace(new RegExp(NOMBRE_REAL_SOURCE, "gi"), ALIAS_CLIENTE_PILOTO);
 }
+
+// Estas 4 acciones de auditoría embeben el nombre del cliente como primer
+// segmento de `detalle` ("{nombre} · resto": monto, teléfono enmascarado,
+// canal o "ejecutado"). Durante las pruebas del equipo ese nombre fue
+// literalmente "Prueba <algo>" — nunca el alias por cuentaId porque esas
+// filas son anteriores a la limpieza de Tanda 1, o su cuentaId quedó
+// mutilado por el bug de sanitizePhoneText sobre UUIDs (ya corregido).
+const ACCIONES_CON_NOMBRE_EN_DETALLE = new Set([
+  "piloto.iniciado",
+  "cuenta.creada",
+  "autorizacion.creada",
+  "autorizacion.simulacion_corte",
+]);
+
+/**
+ * Sustituye el primer segmento de `detalle` por el alias SOLO si es
+ * obviamente un nombre de prueba del propio equipo ("Prueba ..."). Nunca
+ * toca el resto del texto ni nombres reales de clientes — a diferencia de
+ * `sanitizeNombreRealEnTexto`, que persigue un nombre fijo conocido, esto
+ * cubre cualquier variante ("Prueba QR", "Prueba Boton Corte", etc.) sin
+ * tener que listarlas a mano.
+ */
+export function sanitizeNombrePruebaEnDetalle(accion: string, detalle: string): string {
+  if (!ACCIONES_CON_NOMBRE_EN_DETALLE.has(accion)) return detalle;
+  const idx = detalle.indexOf(" · ");
+  if (idx <= 0) return detalle;
+  const nombre = detalle.slice(0, idx);
+  if (/^prueba\b/i.test(nombre)) {
+    return ALIAS_CLIENTE_PILOTO + detalle.slice(idx);
+  }
+  return detalle;
+}

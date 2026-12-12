@@ -2,7 +2,7 @@
 
 /**
  * Vista "Voz IA Logs": bitácora en tiempo real sobre `logs_auditoria` con filtros por canal,
- * conteo exacto de envíos vs fallidos (límite Twilio), detalles sanitizados y feedback visual.
+ * conteo exacto de envíos vs fallidos (causa real, no asumida), detalles sanitizados y feedback visual.
  */
 import { useMemo, useState } from "react";
 import { RefreshIcon } from "@/components/Icons";
@@ -53,6 +53,19 @@ function describe(item: AuditLogItem) {
     return { canal: "WA / SMS", cat: "mensajeria" as const, desc: "Envío WA / SMS fallido", failed: true };
   }
   const base = ETIQUETAS[item.accion] ?? { canal: "EVENTO", cat: "sistema" as const, desc: item.accion };
+  if (item.accion === "agente.negociacion") {
+    // El motor real varía por mensaje (Claude vs. el parser determinista de
+    // respaldo cuando no hay ANTHROPIC_API_KEY o Claude falla) — mostrar
+    // "procesada por Claude" fijo mentía sobre qué decidió cada negociación.
+    const motor = (item.meta as { motor?: string } | null)?.motor;
+    const desc =
+      motor === "anthropic"
+        ? "Negociación procesada por Claude"
+        : motor === "determinista"
+          ? "Negociación procesada por reglas deterministas"
+          : base.desc;
+    return { ...base, desc, failed: false };
+  }
   return { ...base, failed: false };
 }
 
@@ -78,6 +91,7 @@ export default function VozLogsView({
     let cobrosVoz = 0;
     let mensajesOk = 0;
     let mensajesFallidos = 0;
+    let mensajesFallidosPorLimite = 0;
     let cfdis = 0;
     for (const l of visibleLogs) {
       if (l.accion === "vapi.llamada" || l.accion === "vapi.reporte") llamadas += 1;
@@ -85,12 +99,20 @@ export default function VozLogsView({
       if (l.accion === "twilio.mensaje") {
         mensajesOk += 1;
       } else if (l.accion === "mensaje.proactivo" || l.accion === "mensaje.fallido") {
-        if (isFailedMessageLog(l)) mensajesFallidos += 1;
-        else mensajesOk += 1;
+        if (isFailedMessageLog(l)) {
+          mensajesFallidos += 1;
+          // "limit"/"exceeded" son las únicas palabras del detalle que de
+          // verdad indican el límite diario de Twilio; "canal=ninguno" o un
+          // "error"/"fallo" genérico son otra causa (número inválido,
+          // proveedor caído, etc.) y no deben etiquetarse como límite.
+          if (/(exceeded|limit)/i.test(l.detalle ?? "")) mensajesFallidosPorLimite += 1;
+        } else {
+          mensajesOk += 1;
+        }
       }
       if (l.accion === "cfdi.timbrado") cfdis += 1;
     }
-    return { llamadas, cobrosVoz, mensajesOk, mensajesFallidos, cfdis };
+    return { llamadas, cobrosVoz, mensajesOk, mensajesFallidos, mensajesFallidosPorLimite, cfdis };
   }, [visibleLogs]);
 
   const filtered = useMemo(() => {
@@ -121,7 +143,12 @@ export default function VozLogsView({
           <div className="cc-kpi-num">{stats.mensajesOk}</div>
           {stats.mensajesFallidos > 0 && (
             <div className="cc-kpi-sub" style={{ color: "var(--cc-danger)" }}>
-              {stats.mensajesFallidos} fallido{stats.mensajesFallidos === 1 ? "" : "s"} (límite Twilio)
+              {stats.mensajesFallidos} fallido{stats.mensajesFallidos === 1 ? "" : "s"}{" "}
+              {stats.mensajesFallidosPorLimite === stats.mensajesFallidos
+                ? "(límite Twilio)"
+                : stats.mensajesFallidosPorLimite > 0
+                  ? "(algunos por límite Twilio)"
+                  : "(ver detalle)"}
             </div>
           )}
         </div>

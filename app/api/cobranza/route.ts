@@ -7,6 +7,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import crypto from "node:crypto";
 import { verifyConsentToken } from "@/lib/consent-token";
 import { isAdminRequest } from "@/lib/env";
 import { decryptPhone } from "@/lib/phone-crypto";
@@ -17,7 +18,7 @@ import { logAction } from "@/lib/audit";
 import { interpretarMensaje } from "@/lib/cobranza/agent";
 import { negociar } from "@/lib/cobranza/policy";
 import { getPoliticaNegocio } from "@/lib/cobranza/politica-store";
-import { crearSeguimiento } from "@/lib/cobranza/seguimientos";
+import { calcularFechaSeguimiento, crearSeguimiento } from "@/lib/cobranza/seguimientos";
 import { emitirCobroCodi, ReceptorSchema, resolvePublicOrigin } from "@/lib/cobros";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
 
@@ -56,6 +57,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const esAdmin = isAdminRequest(req);
   const sb = supabaseAdmin();
   const { data: cuenta } = await sb
     .from("cuentas_por_cobrar")
@@ -80,7 +82,7 @@ export async function POST(req: NextRequest) {
       req.cookies.get("saldado_consent")?.value ??
       null;
     const hasConsent = verifyConsentToken(tok, { phoneE164: inputPhone.e164, cuentaId });
-    if (!matchesSaved && !hasConsent && !isAdminRequest(req)) {
+    if (!matchesSaved && !hasConsent && !esAdmin) {
       return NextResponse.json(
         { error: "consentimiento_requerido", detail: "Push CoDi requiere teléfono registrado o consentimiento firmado." },
         { status: 403 },
@@ -132,23 +134,33 @@ export async function POST(req: NextRequest) {
   };
 
   if (intencion.tipo === "reagendar") {
-    const seg = await crearSeguimiento(sb, {
-      negocioId: negocio.id,
-      cuentaId,
-      tipo: "callback",
-      canal: "voz",
-      dias: intencion.dias,
-      fechaIso: intencion.fechaIso,
-      motivo: intencion.motivo ?? mensaje.slice(0, 140),
-      telefono: savedTel ?? targetPayerPhone ?? null,
-    });
+    // En modo visitante (no admin) no escribimos en `seguimientos_programados`
+    // ni disparamos el cron real: el simulador de chat del jurado debe poder
+    // negociar libremente sin dejar citas reales ni consumir llamadas Vapi.
+    const seg = esAdmin
+      ? await crearSeguimiento(sb, {
+          negocioId: negocio.id,
+          cuentaId,
+          tipo: "callback",
+          canal: "voz",
+          dias: intencion.dias,
+          fechaIso: intencion.fechaIso,
+          motivo: intencion.motivo ?? mensaje.slice(0, 140),
+          telefono: savedTel ?? targetPayerPhone ?? null,
+        })
+      : (() => {
+          const calc = calcularFechaSeguimiento({ dias: intencion.dias, fechaIso: intencion.fechaIso });
+          return { id: crypto.randomUUID(), ...calc };
+        })();
     const resumenReagendar = `Perfecto, dejamos agendada la llamada automática para el ${seg.fechaTexto} (${seg.fechaIso}). Sin cargos hoy.`;
-    await logAction(sb, {
-      negocioId: negocio.id,
-      accion: "agente.negociacion",
-      detalle: `cuenta=${cuentaId} politica=reagendar fecha=${seg.fechaIso}`,
-      meta: { motor, intencion: intencion.tipo, seguimientoId: seg.id, fechaIso: seg.fechaIso },
-    });
+    if (esAdmin) {
+      await logAction(sb, {
+        negocioId: negocio.id,
+        accion: "agente.negociacion",
+        detalle: `cuenta=${cuentaId} politica=reagendar fecha=${seg.fechaIso}`,
+        meta: { motor, intencion: intencion.tipo, seguimientoId: seg.id, fechaIso: seg.fechaIso },
+      });
+    }
     return NextResponse.json({
       ok: true,
       motor,
@@ -160,18 +172,23 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  await logAction(sb, {
-    negocioId: negocio.id,
-    accion: "agente.negociacion",
-    detalle: `cuenta=${cuentaId} politica=${resultado.politica}`,
-    meta: {
-      motor,
-      intencion: intencion.tipo,
-      aceptada: resultado.aceptada,
-      parcialidades: resultado.parcialidades,
-      montoCobroMxn: resultado.montoCobroCentavos / 100,
-    },
-  });
+  // Solo registramos en el log de auditoría compartido cuando la petición es
+  // admin: cada visitante del chat simulador generaría una entrada real sobre
+  // la cuenta de María/Juan, justo la basura que esta tanda busca eliminar.
+  if (esAdmin) {
+    await logAction(sb, {
+      negocioId: negocio.id,
+      accion: "agente.negociacion",
+      detalle: `cuenta=${cuentaId} politica=${resultado.politica}`,
+      meta: {
+        motor,
+        intencion: intencion.tipo,
+        aceptada: resultado.aceptada,
+        parcialidades: resultado.parcialidades,
+        montoCobroMxn: resultado.montoCobroCentavos / 100,
+      },
+    });
+  }
 
   if (!resultado.aceptada || !generarCobro) {
     return NextResponse.json({
@@ -188,7 +205,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "negocio_sin_pey" }, { status: 503 });
   }
 
-  if (resultado.parcialidades > 1) {
+  // El registro de `planes_pago` persiste y alimenta el panel compartido de
+  // María/Juan para el siguiente juez: solo el admin lo escribe de verdad.
+  if (esAdmin && resultado.parcialidades > 1) {
     await sb.from("planes_pago").insert({
       cuenta_id: cuentaId,
       parcialidades: resultado.parcialidades,
@@ -209,8 +228,14 @@ export async function POST(req: NextRequest) {
       concepto: conceptoCobro,
       montoCentavos: resultado.montoCobroCentavos,
       metodo: metodoFinal,
+      // `targetPayerPhone` ya pasó el candado de consentimiento/admin arriba
+      // (líneas 71-91), así que es seguro reenviarlo tal cual. Lo que nunca
+      // debe viajar sin admin es el teléfono GUARDADO de la cuenta
+      // (`savedTel`, el real de María/Juan) como respaldo de SMS, y el SMS
+      // mismo: ambos quedan forzados a "apagado" para cualquier visitante.
       payerPhone: targetPayerPhone,
-      clienteTel: savedTel,
+      clienteTel: esAdmin ? savedTel : null,
+      enviarSms: esAdmin ? undefined : false,
       receptor,
       origin: resolvePublicOrigin(req.nextUrl.origin),
     });

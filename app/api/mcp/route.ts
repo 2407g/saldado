@@ -195,7 +195,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const origin = resolvePublicOrigin(req.nextUrl.origin);
-    const data = await executeMcpTool(sb, negocioId, origin, toolName, args);
+    const data = await executeMcpTool(sb, negocioId, origin, toolName, args, !authorized);
     const payload = aviso && data && typeof data === "object" ? { ...(data as Record<string, unknown>), aviso } : data;
     return NextResponse.json({
       jsonrpc: "2.0",

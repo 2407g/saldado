@@ -15,6 +15,17 @@ describe("lib/privacy PII masking", () => {
     expect(out).not.toContain("5512345678");
   });
 
+  it("no mutila un UUID real aunque el texto también traiga un teléfono real", () => {
+    const uuid = "a1b2c3d4-e5f6-4789-a012-3456789abcde";
+    const out = sanitizePhoneText(`cuenta=${uuid} telefono=5512345678`);
+    // El UUID debe sobrevivir intacto: sus 5 segmentos (8-4-4-4-12) nunca
+    // miden exactamente 10 dígitos, así que el regex no debe tocarlos.
+    expect(out).toContain(uuid);
+    // El teléfono de 10 dígitos sí debe quedar enmascarado.
+    expect(out).not.toContain("5512345678");
+    expect(out).toContain("5678");
+  });
+
   it("enmascara secretos dejando solo prefijo y sufijo", () => {
     const out = maskSecret("sk-ant-api03-secreto-largo-1234", 6, 4);
     expect(out.startsWith("sk-ant")).toBe(true);

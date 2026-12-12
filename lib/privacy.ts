@@ -35,12 +35,20 @@ export function maskPhone(raw?: string | null): string | null {
   return `••• ••• ${digits.slice(-4)}`;
 }
 
-/** Reemplaza cualquier secuencia telefónica de 10+ dígitos embebida en texto libre. */
+/**
+ * Reemplaza teléfonos mexicanos embebidos en texto libre (E.164 `+52XXXXXXXXXX`
+ * o 10 dígitos sueltos). La versión anterior aceptaba dígitos separados por
+ * guiones (`(?:\d[\s-]?){9,13}`), lo que también hacía match dentro de un
+ * UUID (los segmentos van separados por guiones) y lo dejaba mutilado en los
+ * logs. `\b` es una frontera válida alrededor de dígitos porque dígito y
+ * guion pertenecen a clases distintas (\w vs no-\w): cada segmento de un
+ * UUID (8-4-4-4-12) tiene frontera en sus bordes pero nunca mide exactamente
+ * 10, así que esta versión nunca puede matchear dentro de un UUID.
+ */
 export function sanitizePhoneText(text?: string | null): string | null {
   if (!text) return text ?? null;
-  return text.replace(/(?:\+?52[\s-]*)?(?:\d[\s-]?){9,13}\d/g, (match) => {
+  return text.replace(/\+52\d{10}\b|\b\d{10}\b/g, (match) => {
     const digits = match.replace(/\D/g, "");
-    if (digits.length < 10) return match;
     return `••• ••• ${digits.slice(-4)}`;
   });
 }
@@ -64,7 +72,12 @@ export function sanitizeSensitiveText(text?: string | null): string | null {
   return text
     .replace(/\bAC[0-9a-f]{32}\b/gi, "AC••••••••")
     .replace(/\bSM[0-9a-f]{32}\b/gi, "SM••••••••")
-    .replace(/Account\s+AC[0-9a-f]{8,}/gi, "Account AC••••••••");
+    .replace(/Account\s+AC[0-9a-f]{8,}/gi, "Account AC••••••••")
+    // El reporte de Vapi (voz IA en inglés) transcribe "CoDi" como "Cody"
+    // (homófono): sin esto, los reportes viejos muestran literalmente
+    // "Cody payment link", confundiendo al jurado con el nombre prohibido
+    // por las reglas del hackatón.
+    .replace(/\bCody\b/gi, "CoDi");
 }
 
 /** Purga llaves de credenciales/tokens y enmascara teléfonos en objetos `meta` antes de auditar. */

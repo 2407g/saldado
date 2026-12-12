@@ -175,13 +175,17 @@ export default function FlujoCobroPanel({
 
   const hasPlan = totalCuotasPlan > 1 && cuotaActivaCentavos > 0 && cuotaActivaCentavos < saldoCuentaActiva;
   const isChargingCuota = hasPlan && montoACobrar === cuotaActivaCentavos;
+  // El saldo restante se reparte en las cuotas que FALTAN, no en el total
+  // del plan: con la cuota 2 de 3 en curso (cuota 1 ya pagada), "$2.00 en 3
+  // pagos de $1.00" no reconciliaba (3×$1 = $3, no $2). Son las 2 que faltan.
+  const cuotasRestantes = Math.max(1, totalCuotasPlan - cuotaNumeroActual + 1);
 
   const canContact = Boolean(vapiPhonePreview || activeCuenta.has_phone);
 
   const assistantGreeting = isPagada
     ? `Hola ${primerNombre}, confirmamos tu pago total de ${mxn(activeCuenta.monto_centavos)}. Tu CFDI 4.0 y recibo Merkle están listos.`
     : hasPlan
-      ? `Hola ${primerNombre}, tienes un saldo de ${mxn(saldoCuentaActiva)} dividido en ${totalCuotasPlan} pagos de ${mxn(cuotaActivaCentavos)}. ¿Quieres liquidar ${cuotaNumeroActual === 1 ? "tu primera cuota" : `tu cuota ${cuotaNumeroActual}`} de ${mxn(cuotaActivaCentavos)} hoy con CoDi?`
+      ? `Hola ${primerNombre}, tienes un saldo de ${mxn(saldoCuentaActiva)} dividido en ${cuotasRestantes} pago${cuotasRestantes === 1 ? "" : "s"} de ${mxn(cuotaActivaCentavos)}. ¿Quieres liquidar ${cuotaNumeroActual === 1 ? "tu primera cuota" : `tu cuota ${cuotaNumeroActual}`} de ${mxn(cuotaActivaCentavos)} hoy con CoDi?`
       : `Hola ${primerNombre}, tienes un saldo pendiente de ${mxn(montoACobrar)} por ${activeCuenta.concepto}. ¿Te gustaría liquidarlo ahora con CoDi sin comisiones?`;
 
   const initialClientReply = `Sí, envíame el QR o enlace para pagar los ${mxn(montoACobrar)}`;
