@@ -7,6 +7,7 @@
 import { useMemo, useState } from "react";
 import { RefreshIcon } from "@/components/Icons";
 import type { AuditLogItem } from "./types";
+import { detalleLegibleVoz, partirUuidsDetalle } from "@/lib/demo-filtro";
 
 type LogFilter = "cobranza" | "todos" | "voz" | "mensajeria" | "ia" | "codi_cfdi" | "sistema";
 
@@ -217,17 +218,11 @@ export default function VozLogsView({
                         <span className="pill" style={{ whiteSpace: "nowrap" }}>{info.canal}</span>
                       </td>
                       <td style={{ fontWeight: 600 }}>
-                        {info.failed ? (
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--cc-danger)" }}>
-                            {info.desc}
-                            <span className="badge badge-vencida" style={{ fontSize: 9 }}>FALLIDO</span>
-                          </span>
-                        ) : (
-                          info.desc
-                        )}
+                        {/* Una sola marca de falla: el texto en rojo (antes también llevaba la insignia FALLIDO). */}
+                        {info.failed ? <span style={{ color: "var(--cc-danger)" }}>{info.desc}</span> : info.desc}
                       </td>
                       <td style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--cc-muted)" }}>
-                        {item.detalle ?? "—"}
+                        <DetalleVoz detalle={item.detalle} />
                       </td>
                     </tr>
                   );
@@ -238,5 +233,23 @@ export default function VozLogsView({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Detalle en español y con UUIDs cortos; el UUID completo aparece al pasar el cursor. */
+function DetalleVoz({ detalle }: { detalle: string | null }) {
+  if (!detalle) return <>—</>;
+  return (
+    <>
+      {partirUuidsDetalle(detalleLegibleVoz(detalle)).map((p, i) =>
+        p.tipo === "texto" ? (
+          <span key={i}>{p.texto}</span>
+        ) : (
+          <span key={i} title={p.completo} style={{ cursor: "help", borderBottom: "1px dotted currentColor" }}>
+            {p.corto}
+          </span>
+        ),
+      )}
+    </>
   );
 }

@@ -134,7 +134,7 @@ export function limpiarReporteVapi(accion: string, detalle: string): string {
     .map((parte) => {
       if (parte.startsWith("fin=")) {
         const razon = parte.slice(4);
-        return `fin=${FIN_LLAMADA_ES[razon] ?? "Otro motivo"}`;
+        return `Motivo: ${FIN_LLAMADA_ES[razon] ?? "Otro motivo"}`;
       }
       return RESUMEN_INGLES_HINT.test(parte) ? RESUMEN_GENERICO_ES : parte;
     })
@@ -168,4 +168,39 @@ export function personajeDemoPorCobro(cobroId: string): { nombre: string; concep
     h = Math.imul(h, 0x01000193) >>> 0;
   }
   return PERSONAJES_DEMO[h % PERSONAJES_DEMO.length];
+}
+
+// Fragmentos técnicos de `detalle` que la bitácora pública muestra en español.
+// Se aplica al pintar (después de detectar fallas), así que no cambia la
+// lógica que busca "canal=ninguno" para contar envíos fallidos.
+const DETALLE_LEGIBLE: Array<[RegExp, string]> = [
+  [/\bcanal=ninguno(\s+fallo)?\b/gi, "No se pudo enviar por ningún canal"],
+  [/\bfin=/g, "Motivo: "],
+];
+
+/** Texto legible para la columna "Detalle" de la vista Voz IA. */
+export function detalleLegibleVoz(detalle: string): string {
+  return DETALLE_LEGIBLE.reduce((txt, [re, rep]) => txt.replace(re, rep), detalle);
+}
+
+const UUID_RE = /(call=)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
+
+/**
+ * Parte el detalle en texto y UUIDs: cada UUID se muestra corto
+ * ("Llamada ·" + últimos 6 caracteres) y el completo queda para el `title`.
+ */
+export function partirUuidsDetalle(
+  detalle: string,
+): Array<{ tipo: "texto"; texto: string } | { tipo: "uuid"; corto: string; completo: string }> {
+  const partes: Array<{ tipo: "texto"; texto: string } | { tipo: "uuid"; corto: string; completo: string }> = [];
+  let ultimo = 0;
+  for (const m of detalle.matchAll(UUID_RE)) {
+    const idx = m.index ?? 0;
+    if (idx > ultimo) partes.push({ tipo: "texto", texto: detalle.slice(ultimo, idx) });
+    const uuid = m[2];
+    partes.push({ tipo: "uuid", corto: `Llamada ·${uuid.slice(-6)}`, completo: uuid });
+    ultimo = idx + m[0].length;
+  }
+  if (ultimo < detalle.length) partes.push({ tipo: "texto", texto: detalle.slice(ultimo) });
+  return partes;
 }
