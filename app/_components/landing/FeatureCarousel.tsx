@@ -23,7 +23,6 @@ export default function FeatureCarousel({ feats, head }: { feats: readonly Feat[
   const [reduced, setReduced] = useState(false);
   // Cuánto se corre la fila (px) = cuánto scroll extra dura la sección fija.
   const [distance, setDistance] = useState(0);
-  const [dbg, setDbg] = useState("");
 
   useEffect(() => {
     setReduced(prefersReducedMotion());
@@ -43,10 +42,6 @@ export default function FeatureCarousel({ feats, head }: { feats: readonly Feat[
       if (!first || !last) return;
       const content = last.getBoundingClientRect().right - first.getBoundingClientRect().left;
       setDistance(Math.max(0, Math.ceil(content - box.getBoundingClientRect().width)));
-      if (typeof window !== "undefined" && window.location.search.includes("dbg")) {
-        const o = outer.current;
-        setDbg(`content=${Math.round(content)} box=${Math.round(box.getBoundingClientRect().width)} n=${cards.length} w0=${Math.round(first.getBoundingClientRect().width)} outerH=${o?.offsetHeight} ih=${window.innerHeight} stickH=${sticky.current?.offsetHeight}`);
-      }
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -149,7 +144,6 @@ export default function FeatureCarousel({ feats, head }: { feats: readonly Feat[
   return (
     <div ref={outer} className="lv-cards-outer" style={{ height: `calc(125svh + ${distance}px)` }}>
       <div ref={sticky} className="lv-cards-sticky">
-        {dbg && <p style={{ position: "absolute", top: 70, left: 8, zIndex: 9, fontSize: 11, background: "#000", color: "#0f0" }}>{`DBG ${dbg} d=${distance}`}</p>}
         <div className="lv-wrap">
           {head}
           <div ref={wrap} className="lv-cards-window">
