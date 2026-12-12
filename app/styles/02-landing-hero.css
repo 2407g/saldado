@@ -313,3 +313,5 @@
 /* ══════════════════════════════════════════════════════════════════════════
    COMMAND CENTER /demo — SISTEMA DUAL OSCURO + CLARO (App Shell 100vh)
    ══════════════════════════════════════════════════════════════════════════ */
+/* Mientras avanza solo (computadora) no se ajusta a cada tarjeta, para que se mueva fluido. */
+.ig-carousel-track.is-auto { scroll-snap-type: none; scroll-behavior: auto; }

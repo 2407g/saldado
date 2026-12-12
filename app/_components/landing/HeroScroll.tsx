@@ -97,9 +97,9 @@ export default function HeroScroll({ t }: { t: HeroCopy }) {
         if (!v.seeking && Math.abs(v.currentTime - cur) > 1 / 60) v.currentTime = cur;
       }
       if (media.current) {
-        const s = 1.12 - 0.1 * ease(p);
+        // Acercamiento leve (menos zoom = más nitidez) y sin oscurecer el video.
+        const s = 1.04 - 0.04 * ease(p);
         media.current.style.transform = `scale(${s.toFixed(4)})`;
-        media.current.style.filter = `brightness(${(1 - 0.35 * p).toFixed(3)})`;
       }
 
       // Titular: sube y se desvanece.
@@ -203,7 +203,7 @@ export default function HeroScroll({ t }: { t: HeroCopy }) {
 
   const backdrop = (
     <div aria-hidden className="lv-hero-bg">
-      <div ref={media} className="lv-hero-media" style={{ transform: reduced ? "scale(1.04)" : "scale(1.12)" }}>
+      <div ref={media} className="lv-hero-media" style={{ transform: reduced ? "scale(1)" : "scale(1.04)" }}>
         <picture>
           <source media="(max-width: 767px)" srcSet={HERO_VIDEO.posterMobile} />
           <img src={HERO_VIDEO.poster} alt="" fetchPriority="high" decoding="async" />

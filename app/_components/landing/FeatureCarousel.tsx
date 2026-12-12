@@ -19,6 +19,7 @@ export default function FeatureCarousel({ feats, head }: { feats: readonly Feat[
   const outer = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
+  const sticky = useRef<HTMLDivElement>(null);
   const [reduced, setReduced] = useState(false);
   // Cuánto se corre la fila (px) = cuánto scroll extra dura la sección fija.
   const [distance, setDistance] = useState(0);
@@ -32,18 +33,33 @@ export default function FeatureCarousel({ feats, head }: { feats: readonly Feat[
     const box = wrap.current;
     const row = track.current;
     if (!box || !row) return;
-    const measure = () => setDistance(Math.max(0, Math.ceil(row.scrollWidth - box.clientWidth)));
+    // Ancho real de la fila: del borde izquierdo de la primera tarjeta al
+    // derecho de la última (scrollWidth falla en Safari con width:max-content).
+    const measure = () => {
+      const cards = row.children;
+      const first = cards[0] as HTMLElement | undefined;
+      const last = cards[cards.length - 1] as HTMLElement | undefined;
+      if (!first || !last) return;
+      const content = last.getBoundingClientRect().right - first.getBoundingClientRect().left;
+      setDistance(Math.max(0, Math.ceil(content - box.getBoundingClientRect().width)));
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(box);
     ro.observe(row);
-    return () => ro.disconnect();
+    for (const c of Array.from(row.children)) ro.observe(c);
+    window.addEventListener("load", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("load", measure);
+    };
   }, [reduced]);
 
   useEffect(() => {
     if (reduced) return;
     const sec = outer.current;
     const row = track.current;
+    const stick = sticky.current;
     if (!sec || !row) return;
 
     let raf = 0;
@@ -52,14 +68,17 @@ export default function FeatureCarousel({ feats, head }: { feats: readonly Feat[
 
     const frame = () => {
       const r = sec.getBoundingClientRect();
-      const vh = window.innerHeight;
+      // Se mide con el alto real de la parte fija (100svh), no con innerHeight:
+      // en iPhone la barra de Safari cambia innerHeight y la cuenta no cuadraba.
+      const vh = stick?.offsetHeight || window.innerHeight;
       // Scroll disponible mientras está fija; al final queda una pausa corta
       // (25% de pantalla) con la última tarjeta quieta.
       const pinned = Math.max(1, r.height - vh);
-      const travel = Math.max(1, pinned - vh * 0.25);
+      const travel = Math.max(1, Math.min(distance, pinned - vh * 0.25));
       const p = Math.min(1, Math.max(0, -r.top / travel));
       const target = -p * distance;
-      cur += (target - cur) * 0.18;
+      // Al salir de la parte fija la fila queda exacta en su final o su inicio.
+      cur = p >= 1 || p <= 0 ? target : cur + (target - cur) * 0.24;
       if (Math.abs(target - cur) < 0.3) cur = target;
       row.style.transform = `translate3d(${cur.toFixed(1)}px, 0, 0)`;
       if (running) raf = requestAnimationFrame(frame);
@@ -124,7 +143,7 @@ export default function FeatureCarousel({ feats, head }: { feats: readonly Feat[
 
   return (
     <div ref={outer} className="lv-cards-outer" style={{ height: `calc(125svh + ${distance}px)` }}>
-      <div className="lv-cards-sticky">
+      <div ref={sticky} className="lv-cards-sticky">
         <div className="lv-wrap">
           {head}
           <div ref={wrap} className="lv-cards-window">

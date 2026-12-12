@@ -5,6 +5,7 @@
  * más sección interactiva "Tu prueba en vivo" ($1.00 MXN).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useCarruselAuto } from "./useCarruselAuto";
 import { ArrowRightIcon } from "@/components/Icons";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 import CobroProofModal, { type CobroReciente } from "./CobroProofModal";
@@ -42,6 +43,9 @@ export default function CobrosEnVivo() {
   const [pruebaLive, setPruebaLive] = useState<PruebaLive | null>(null);
 
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  // En computadora el carrusel avanza solo, se frena con el cursor y lo sigue a los lados.
+  useCarruselAuto(trackRef, wrapRef, cobros.length > 0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const faseRef = useRef<PruebaFase>("collapsed");
   faseRef.current = fase;
@@ -213,7 +217,7 @@ export default function CobrosEnVivo() {
       </div>
 
       {cobros.length > 0 && (
-        <div className="ig-carousel-wrap">
+        <div ref={wrapRef} className="ig-carousel-wrap">
           <button
             type="button"
             className="ig-carousel-btn ig-carousel-prev"
