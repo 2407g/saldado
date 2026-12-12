@@ -27,7 +27,10 @@ const COLS: { h: string; items: { l: string; href: string }[] }[] = [
   },
   {
     h: "Legal",
-    items: [{ l: "Aviso de privacidad", href: "/privacidad" }],
+    items: [
+      { l: "Aviso de privacidad", href: "/privacidad" },
+      { l: "Términos y condiciones", href: "/terminos" },
+    ],
   },
 ];
 

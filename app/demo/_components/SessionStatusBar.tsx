@@ -51,6 +51,9 @@ export default function SessionStatusBar({
         <Link href="/privacidad" target="_blank" style={{ color: "var(--cc-gold)", textDecoration: "underline", fontSize: 11 }}>
           Aviso de Privacidad
         </Link>
+        <Link href="/terminos" target="_blank" style={{ color: "var(--cc-gold)", textDecoration: "underline", fontSize: 11 }}>
+          Términos y condiciones
+        </Link>
         <button
           type="button"
           className="cc-session-reset-btn"
