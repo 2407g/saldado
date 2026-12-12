@@ -99,7 +99,14 @@ export default function CobrosEnVivo() {
   }, [fase, secondsLeft, escalarAVapi]);
 
   useEffect(() => {
-    const sb = supabaseBrowser();
+    // Sin las variables públicas de Supabase (p. ej. en una vista previa) la
+    // sección se muestra igual, solo sin actualizaciones en tiempo real.
+    let sb: ReturnType<typeof supabaseBrowser>;
+    try {
+      sb = supabaseBrowser();
+    } catch {
+      return;
+    }
     const refetch = () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
       debounceRef.current = setTimeout(() => void cargar(), 700);
