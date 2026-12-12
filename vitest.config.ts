@@ -11,6 +11,9 @@ export default defineConfig({
       "server-only": path.resolve(__dirname, "tests/__mocks__/server-only.ts"),
     },
   },
+  // tsconfig usa jsx: "preserve" (lo pide Next); para las pruebas que pintan
+  // componentes con react-dom/server el JSX se transforma aquí.
+  oxc: { jsx: { runtime: "automatic" } },
   test: {
     environment: "node",
     include: ["tests/**/*.test.ts"],

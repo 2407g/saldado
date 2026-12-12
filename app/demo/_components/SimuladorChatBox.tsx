@@ -3,7 +3,7 @@
 /**
  * Banda inferior abierta del flujo de cobro: "Simulador de chat sin teléfono".
  */
-import type { Dispatch, SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { ArrowRightIcon } from "@/components/Icons";
 import type { ChatItem } from "./types";
 
@@ -28,6 +28,18 @@ export default function SimuladorChatBox({
   setChatInput,
   enviarNegociacion,
 }: Props) {
+  // Al llegar cada mensaje (o al empezar a "escribir") el log baja solo al
+  // final; se hace después de pintar para que scrollHeight ya incluya la burbuja.
+  const logRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = logRef.current;
+    if (!el) return;
+    const raf = requestAnimationFrame(() => {
+      el.scrollTop = el.scrollHeight;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [chatHistory.length, chatLoading]);
+
   return (
     <div className="cc-flujo-band">
       <div>
@@ -35,7 +47,7 @@ export default function SimuladorChatBox({
         <div style={{ fontSize: 12, color: "var(--cc-muted)" }}>Previsualiza la conversación con el deudor</div>
       </div>
 
-      <div className="chat-log" style={{ maxHeight: 190, marginBottom: 0 }}>
+      <div ref={logRef} className="chat-log" data-testid="chat-log" style={{ maxHeight: 190, marginBottom: 0 }}>
         <div className="cc-chat-asst">
           <div className="cc-chat-asst-head">Saldado · Asistente</div>
           <div className="cc-chat-asst-body">{assistantGreeting}</div>
@@ -59,10 +71,15 @@ export default function SimuladorChatBox({
         )}
 
         {chatLoading && (
-          <div className="cc-chat-asst" style={{ opacity: 0.9 }}>
+          <div className="cc-chat-asst" style={{ opacity: 0.9 }} aria-live="polite">
             <div className="cc-chat-asst-head">Saldado · Asistente</div>
             <div className="cc-chat-asst-body" style={{ fontStyle: "italic" }}>
-              Agente IA consultando política y redactando...
+              <span className="cc-typing" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+              Saldado está escribiendo…
             </div>
           </div>
         )}
@@ -75,7 +92,7 @@ export default function SimuladorChatBox({
             value={chatInput}
             onChange={(e) => setChatInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") void enviarNegociacion();
+              if (e.key === "Enter" && !chatLoading) void enviarNegociacion();
             }}
           />
           <button

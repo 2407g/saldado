@@ -19,6 +19,7 @@ import { interpretarMensaje } from "@/lib/cobranza/agent";
 import { negociar } from "@/lib/cobranza/policy";
 import { getPoliticaNegocio } from "@/lib/cobranza/politica-store";
 import { calcularFechaSeguimiento, crearSeguimiento } from "@/lib/cobranza/seguimientos";
+import { textoReagendar } from "@/lib/cobranza/textos-chat";
 import { emitirCobroCodi, ReceptorSchema, resolvePublicOrigin } from "@/lib/cobros";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
 
@@ -168,7 +169,9 @@ export async function POST(req: NextRequest) {
           const calc = calcularFechaSeguimiento({ dias: intencion.dias, fechaIso: intencion.fechaIso });
           return { id: crypto.randomUUID(), ...calc };
         })();
-    const resumenReagendar = `Perfecto, dejamos agendada la llamada automática para el ${seg.fechaTexto} (${seg.fechaIso}). Sin cargos hoy.`;
+    // En modo visitante no se guarda nada, así que el texto no puede decir que
+    // quedó agendada. La fecha ISO se queda en el JSON y en el log, no en el chat.
+    const resumenReagendar = textoReagendar(esAdmin, seg.fechaTexto);
     if (esAdmin) {
       await logAction(sb, {
         negocioId: negocio.id,
