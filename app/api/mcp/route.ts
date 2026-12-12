@@ -26,6 +26,7 @@ import { resolvePublicOrigin } from "@/lib/cobros";
 import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
 import { obtenerConexion } from "@/lib/integraciones/store";
 import { executeMcpTool, MCP_TOOLS } from "@/lib/mcp/server-core";
+import { MCP_PROTOCOL_VERSIONS, negociarVersion } from "@/lib/mcp/protocolo";
 
 export const dynamic = "force-dynamic";
 
@@ -35,14 +36,25 @@ function safeMatch(a: string, b: string): boolean {
   return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
 }
 
+function sinStream() {
+  // Streamable HTTP: un servidor que no abre flujo SSE por GET responde 405,
+  // y así Claude, ChatGPT y demás clientes siguen solo con POST.
+  return new NextResponse(null, { status: 405, headers: { Allow: "POST" } });
+}
+
+export async function DELETE() {
+  return sinStream();
+}
+
 export async function GET(req: NextRequest) {
+  if ((req.headers.get("accept") ?? "").includes("text/event-stream")) return sinStream();
   const origin = resolvePublicOrigin(req.nextUrl.origin);
   return NextResponse.json({
     ok: true,
     name: "saldado-mcp",
     version: "1.0.0",
-    protocolVersion: "2024-11-05",
-    transport: "http-jsonrpc",
+    protocolVersion: MCP_PROTOCOL_VERSIONS[0],
+    transport: "streamable-http",
     endpoint: `${origin}/api/mcp`,
     tools: MCP_TOOLS.map((t) => ({ name: t.name, description: t.description })),
     auth:
@@ -81,6 +93,12 @@ export async function POST(req: NextRequest) {
 
   const id = rpc.id ?? null;
 
+  // Notificaciones (sin `id`, p. ej. notifications/initialized): el spec pide
+  // 202 sin cuerpo, no una respuesta JSON-RPC.
+  if (rpc.id === undefined && rpc.method.startsWith("notifications/")) {
+    return new NextResponse(null, { status: 202 });
+  }
+
   // Descubrimiento del protocolo: siempre público, sin excepción (cero riesgo,
   // necesario para que Claude Web complete el handshake MCP sin pedir key).
   if (rpc.method === "initialize") {
@@ -88,7 +106,7 @@ export async function POST(req: NextRequest) {
       jsonrpc: "2.0",
       id,
       result: {
-        protocolVersion: "2024-11-05",
+        protocolVersion: negociarVersion(rpc.params?.protocolVersion),
         capabilities: { tools: {} },
         serverInfo: { name: "saldado-mcp", version: "1.0.0" },
       },

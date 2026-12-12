@@ -108,7 +108,7 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
     title: "Cualquier IA puede operar Saldado, no solo la nuestra",
     body: [
       "Saldado expone un servidor MCP real: otra IA (Claude, etc.) puede cobrar y consultar saldos usando este mismo backend.",
-      "La clave de acceso solo la genera el dueño del negocio, nunca un visitante de la demo — por diseño.",
+      "Sin llave: copia el enlace y conéctalo a tu IA para consultar la cartera de la demo y generar cobros de prueba por QR o enlace. Las llamadas, WhatsApp y facturas siguen pidiendo la llave del dueño.",
     ],
     navTarget: "integraciones",
     ctaLabel: "Ver Integraciones",

@@ -390,3 +390,52 @@
 }
 .cc-mcp-try-frases { margin: 4px 0 0; padding-left: 18px; }
 .cc-mcp-try-frases li { margin: 2px 0; }
+
+/* Panel "Conecta Saldado a tu IA": enlace grande, pestañas por IA y pasos */
+.cc-mcp-url code { font-size: 12.5px; padding: 8px 10px; }
+.cc-mcp-try-row .cc-mcp-copy-main {
+  padding: 8px 14px;
+  background: var(--cc-gold);
+  color: #111216;
+  font-weight: 700;
+  font-size: 12.5px;
+}
+.cc-mcp-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 8px;
+}
+.cc-mcp-tab {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--cc-border);
+  background: transparent;
+  color: var(--cc-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.cc-mcp-tab-active {
+  border-color: var(--cc-gold);
+  color: var(--cc-gold);
+  background: rgba(212, 175, 55, 0.08);
+}
+.cc-mcp-pasos ol { margin: 0 0 10px; padding-left: 20px; }
+.cc-mcp-pasos li { margin: 3px 0; line-height: 1.45; }
+.cc-mcp-abrir {
+  display: block;
+  text-align: center;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--cc-gold);
+  color: var(--cc-gold);
+  font-weight: 600;
+  text-decoration: none;
+}
+.cc-mcp-abrir:hover { background: rgba(212, 175, 55, 0.1); }
+.cc-mcp-nota { margin: 8px 0 0; font-size: 11.5px; color: var(--cc-muted); line-height: 1.45; }
+@media (max-width: 520px) {
+  .cc-mcp-url { flex-direction: column; align-items: stretch; }
+  .cc-mcp-url code { white-space: normal; word-break: break-all; }
+}
