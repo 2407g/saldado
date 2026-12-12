@@ -186,8 +186,9 @@ export function detalleLegibleVoz(detalle: string): string {
 const UUID_RE = /(call=)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
 
 /**
- * Parte el detalle en texto y UUIDs: cada UUID se muestra corto
- * ("Llamada ·" + últimos 6 caracteres) y el completo queda para el `title`.
+ * Parte el detalle en texto y UUIDs: cada UUID se muestra corto y el completo
+ * queda para el `title`. Solo `call=<uuid>` se etiqueta "Llamada ·"; cualquier
+ * otro UUID (CFDI, cobro) conserva su prefijo y se acorta a "…" + 6 caracteres.
  */
 export function partirUuidsDetalle(
   detalle: string,
@@ -198,7 +199,8 @@ export function partirUuidsDetalle(
     const idx = m.index ?? 0;
     if (idx > ultimo) partes.push({ tipo: "texto", texto: detalle.slice(ultimo, idx) });
     const uuid = m[2];
-    partes.push({ tipo: "uuid", corto: `Llamada ·${uuid.slice(-6)}`, completo: uuid });
+    const fin = uuid.slice(-6);
+    partes.push({ tipo: "uuid", corto: m[1] ? `Llamada ·${fin}` : `…${fin}`, completo: uuid });
     ultimo = idx + m[0].length;
   }
   if (ultimo < detalle.length) partes.push({ tipo: "texto", texto: detalle.slice(ultimo) });

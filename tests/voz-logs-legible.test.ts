@@ -22,4 +22,13 @@ describe("bitácora Voz IA legible", () => {
       { tipo: "uuid", corto: "Llamada ·d2e1f0", completo: uuid },
     ]);
   });
+
+  it("un UUID que no es de llamada no se etiqueta como 'Llamada'", () => {
+    const uuid = "7066A1C5-40ED-4BFB-94B1-31F279EE27CC";
+    const partes = partirUuidsDetalle(`uuid=${uuid}`);
+    expect(partes).toEqual([
+      { tipo: "texto", texto: "uuid=" },
+      { tipo: "uuid", corto: "…EE27CC", completo: uuid },
+    ]);
+  });
 });
