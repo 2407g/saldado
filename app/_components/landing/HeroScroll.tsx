@@ -5,15 +5,14 @@
  * mismo método que la portada de Aurbit Dispatch: el titular sube por el
  * centro, tres bloques de texto ligero entran en espejo (izquierda, derecha,
  * izquierda), al final aparecen los botones y una niebla oscura da paso a la
- * siguiente sección. El fondo es la onda dorada dibujada en código
- * (OndaCanvas), nítida en cualquier pantalla, que crece con el scroll.
- * Con "reducir movimiento" todo queda quieto y visible.
+ * siguiente sección. El fondo es el video de la onda dorada, recodificado con
+ * un cuadro clave cada 4 cuadros para que el scroll salte sin tirones.
+ * Con "reducir movimiento" todo queda quieto y visible, solo con el póster.
  */
 import Link from "next/link";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { ArrowRightIcon } from "@/components/Icons";
 import { prefersReducedMotion } from "./Motion";
-import OndaCanvas from "./OndaCanvas";
 
 export type HeroChapter = { k: string; t: string; d: string };
 
@@ -28,6 +27,13 @@ export type HeroCopy = {
   scroll: string;
   chapters: readonly HeroChapter[];
   endTitle: string;
+};
+
+const HERO_VIDEO = {
+  desktop: "/hero/onda-escritorio.mp4",
+  mobile: "/hero/onda-movil.mp4",
+  poster: "/hero/onda-poster.webp",
+  posterMobile: "/hero/onda-poster-movil.webp",
 };
 
 // Tramos del avance (0 a 1) para cada parte de la escena.
@@ -48,7 +54,8 @@ const ease = (x: number) => 1 - (1 - x) ** 3;
 
 export default function HeroScroll({ t }: { t: HeroCopy }) {
   const track = useRef<HTMLElement>(null);
-  const progress = useRef(0);
+  const media = useRef<HTMLDivElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
   const intro = useRef<HTMLDivElement>(null);
   const cue = useRef<HTMLAnchorElement>(null);
   const chapters = useRef<(HTMLDivElement | null)[]>([]);
@@ -57,9 +64,15 @@ export default function HeroScroll({ t }: { t: HeroCopy }) {
   const fade = useRef<HTMLDivElement>(null);
   const mist = useRef<HTMLDivElement>(null);
   const [reduced, setReduced] = useState(false);
+  const [videoSrc, setVideoSrc] = useState<string | null>(null);
 
   useEffect(() => {
-    setReduced(prefersReducedMotion());
+    const r = prefersReducedMotion();
+    setReduced(r);
+    if (!r) {
+      const small = window.matchMedia("(max-width: 767px)").matches;
+      setVideoSrc(small ? HERO_VIDEO.mobile : HERO_VIDEO.desktop);
+    }
   }, []);
 
   useEffect(() => {
@@ -69,14 +82,25 @@ export default function HeroScroll({ t }: { t: HeroCopy }) {
 
     let raf = 0;
     let running = false;
+    let cur = 0; // tiempo suavizado del video
 
     const frame = () => {
       const r = el.getBoundingClientRect();
       const total = el.offsetHeight - window.innerHeight;
       const p = total > 0 ? clamp(-r.top / total) : 0;
 
-      // Fondo: la onda lee el avance en su propio cuadro.
-      progress.current = p;
+      // Fondo: el video avanza con el scroll y hay un acercamiento lento.
+      const v = video.current;
+      if (v && v.readyState >= 1 && Number.isFinite(v.duration)) {
+        const target = p * Math.max(0, v.duration - 1 / 48);
+        cur += (target - cur) * 0.22;
+        if (!v.seeking && Math.abs(v.currentTime - cur) > 1 / 60) v.currentTime = cur;
+      }
+      if (media.current) {
+        // Acercamiento leve (menos zoom = más nitidez) y sin oscurecer el video.
+        const s = 1.04 - 0.04 * ease(p);
+        media.current.style.transform = `scale(${s.toFixed(4)})`;
+      }
 
       // Titular: sube y se desvanece.
       const io = ease(range(p, INTRO_OUT));
@@ -135,10 +159,20 @@ export default function HeroScroll({ t }: { t: HeroCopy }) {
     obs.observe(el);
     frame();
 
+    // Safari en iPhone a veces no pinta cuadros hasta un primer toque.
+    const unlock = () => {
+      const v = video.current;
+      if (!v) return;
+      v.play()
+        .then(() => v.pause())
+        .catch(() => {});
+    };
+    window.addEventListener("touchstart", unlock, { once: true, passive: true });
 
     return () => {
       stop();
       obs.disconnect();
+      window.removeEventListener("touchstart", unlock);
     };
   }, [reduced]);
 
@@ -169,11 +203,25 @@ export default function HeroScroll({ t }: { t: HeroCopy }) {
 
   const backdrop = (
     <div aria-hidden className="lv-hero-bg">
-      <div className="lv-hero-media">
-        <OndaCanvas progress={progress} reduced={reduced} />
+      <div ref={media} className="lv-hero-media" style={{ transform: reduced ? "scale(1)" : "scale(1.04)" }}>
+        <picture>
+          <source media="(max-width: 767px)" srcSet={HERO_VIDEO.posterMobile} />
+          <img src={HERO_VIDEO.poster} alt="" fetchPriority="high" decoding="async" />
+        </picture>
+        {videoSrc && (
+          <video
+            ref={video}
+            src={videoSrc}
+            poster={videoSrc === HERO_VIDEO.mobile ? HERO_VIDEO.posterMobile : HERO_VIDEO.poster}
+            muted
+            playsInline
+            preload="auto"
+            disablePictureInPicture
+            tabIndex={-1}
+          />
+        )}
       </div>
       {/* Velos: viñeta para leer el texto y sombra arriba para la barra. */}
-      <div className="lv-hero-vignette" />
       <div className="lv-hero-top" />
     </div>
   );
@@ -264,7 +312,7 @@ export default function HeroScroll({ t }: { t: HeroCopy }) {
 }
 
 function Chapter({ c, bare = false }: { c: HeroChapter; bare?: boolean }) {
-  // Sobre la onda: texto suelto con una línea dorada, sin caja, para que tape
+  // Sobre el video: texto suelto con una línea dorada, sin caja, para que tape
   // poco. En la portada sin movimiento: tarjeta normal.
   return (
     <div className={bare ? "lv-chapter" : "lv-chapter-card"}>
