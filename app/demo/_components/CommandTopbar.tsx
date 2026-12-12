@@ -2,11 +2,11 @@
 
 /**
  * Header limpio (64px) fiel al mockup:
- * Izquierda: logo cuadrado dorado con check + "Saldado" + "Demo • Deudores"
+ * Izquierda: logo de Saldado (símbolo nuevo) + "Saldado" + "Demo • Deudores"
  * Derecha: botón pill "Claro"/"Oscuro" y CTA dorado "Cóbrame ($1.00)"
  */
 import Link from "next/link";
-import { HelpCircleIcon, MoonIcon, PlugIcon, SaldadoCheckLogo, SunIcon, ZapIcon } from "@/components/Icons";
+import { HelpCircleIcon, MoonIcon, PlugIcon, SaldadoLogo, SunIcon, ZapIcon } from "@/components/Icons";
 
 export type TopView =
   | "cobranza"
@@ -48,7 +48,7 @@ export default function CommandTopbar({
     <header className="cc-topbar">
       <div className="cc-topbar-left">
         <Link href="/" style={{ display: "inline-flex", alignItems: "center", gap: 10, textDecoration: "none" }}>
-          <SaldadoCheckLogo size={28} />
+          <SaldadoLogo size={30} />
           <span className="cc-topbar-brand">Saldado</span>
         </Link>
         <span className="cc-topbar-biz">{VIEW_SUBTITLE[activeView]}</span>

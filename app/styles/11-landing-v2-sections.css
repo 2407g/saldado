@@ -55,6 +55,8 @@
 .lv-cards-outer { position: relative; }
 .lv-cards-sticky { position: sticky; top: 0; height: 100svh; display: flex; flex-direction: column; justify-content: center; padding: 76px 0 24px; }
 .lv-cards-window { margin-top: clamp(28px, 4vw, 48px); }
+/* La fila es más ancha que la pantalla: sin esto el contenedor crecía al ancho de la fila (1130 px en un celular) y las últimas tarjetas no alcanzaban a pasar. */
+.lv-cards-sticky > .lv-wrap { width: 100%; min-width: 0; }
 .lv-cards-row { display: flex; width: max-content; gap: 18px; will-change: transform; }
 .lv-cards-scroll { margin: 48px calc(-1 * clamp(20px, 5vw, 40px)) 0; padding: 0 clamp(20px, 5vw, 40px) 16px; overflow-x: auto; scroll-snap-type: x mandatory; }
 .lv-card {
