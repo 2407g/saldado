@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRightIcon, SaldadoLogo } from "@/components/Icons";
 import { esOrden } from "@/lib/saldado-ai/orden";
+import CodigoJurado, { leerCodigoGuardado } from "./CodigoJurado";
 import NotaDeVoz from "./NotaDeVoz";
 import OrdenCompleta from "./OrdenCompleta";
 import { TextoChat } from "./TextoChat";
@@ -86,6 +87,8 @@ export default function SaldadoAiChat({
   const [pensando, setPensando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [origen, setOrigen] = useState<string | undefined>(undefined);
+  const [codigoJurado, setCodigoJurado] = useState<string | null>(null);
+  useEffect(() => setCodigoJurado(leerCodigoGuardado()), []);
   useEffect(() => setOrigen(window.location.origin), []);
   const finRef = useRef<HTMLDivElement>(null);
 
@@ -111,14 +114,16 @@ export default function SaldadoAiChat({
       const res = await fetch("/api/saldado-ai", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mensaje: limpio, historial, canal: incrustado ? "tablero" : "publico" }),
+        body: JSON.stringify({ mensaje: limpio, historial, codigoJurado: codigoJurado ?? undefined }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         respuesta?: string;
         pasos?: PasoVista[];
         contexto?: string;
         error?: string;
+        jurado?: string;
       };
+      if (codigoJurado && data.jurado && data.jurado !== "ok") setCodigoJurado(null);
       if (!res.ok || !data.respuesta) {
         setTurnos((prev) => [
           ...prev,
@@ -299,6 +304,7 @@ export default function SaldadoAiChat({
             {aviso}
           </p>
         ) : null}
+        <CodigoJurado codigo={codigoJurado} onCambio={setCodigoJurado} />
         <p className="sai-aviso">
           Datos de demostración. Un cobro CoDi solo se cobra si alguien lo paga.
         </p>

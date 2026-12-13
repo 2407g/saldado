@@ -21,6 +21,7 @@ import {
   ejecutarHerramienta,
   herramientasModelo,
 } from "@/lib/saldado-ai/herramientas";
+import { estadoCodigoJurado } from "@/lib/saldado-ai/jurado";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -37,8 +38,8 @@ const Cuerpo = z.object({
     )
     .max(16)
     .default([]),
-  // "tablero" = chat incrustado en /demo: permite el aviso Push CoDi como el botón Push del tablero demo.
-  canal: z.enum(["publico", "tablero"]).default("publico"),
+  // Código de jurado: activa el aviso Push CoDi al celular (ver lib/saldado-ai/jurado.ts).
+  codigoJurado: z.string().trim().max(64).optional(),
 });
 
 function leerLlave(): string | undefined {
@@ -158,7 +159,8 @@ export async function POST(req: NextRequest) {
         : t.texto,
   }));
 
-  const conPush = parsed.data.canal === "tablero";
+  const jurado = await estadoCodigoJurado(parsed.data.codigoJurado, ip);
+  const conPush = jurado === "ok";
   try {
     const r = await conversar(historial, parsed.data.mensaje, {
       llamarModelo,
@@ -177,6 +179,7 @@ export async function POST(req: NextRequest) {
       respuesta: r.respuesta,
       pasos: r.pasos,
       contexto,
+      jurado,
     });
   } catch (e) {
     console.error(

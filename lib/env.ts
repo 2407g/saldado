@@ -78,6 +78,10 @@ export const serverEnv = {
   get anthropicKey() {
     return cleanEnv("ANTHROPIC_API_KEY");
   },
+  /** Código que activa el aviso Push CoDi desde Saldado AI en la demo (lo pone German en la entrega). */
+  get codigoJurado() {
+    return cleanEnv("SALDADO_CODIGO_JURADO");
+  },
   get anthropicModel() {
     return cleanEnv("ANTHROPIC_MODEL") ?? "claude-sonnet-4-20250514";
   },

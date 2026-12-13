@@ -1,26 +1,27 @@
 /**
- * Pruebas del aviso Push CoDi en Saldado AI: solo existe en el chat del
- * tablero, solo con metodo pn y con un número de 10 dígitos escrito por el
+ * Pruebas del aviso Push CoDi en Saldado AI: solo existe con código de
+ * jurado válido, solo con metodo pn y con un número de 10 dígitos escrito por el
  * usuario. El chat público (/ai) sigue en QR o enlace.
  */
 import { describe, expect, it } from "vitest";
 import { herramientasModelo, telefonoPush } from "@/lib/saldado-ai/herramientas";
 import { promptSistema } from "@/lib/saldado-ai/agente";
 import { HERRAMIENTA_ESCRITURA_PUBLICA } from "@/lib/mcp/modo-publico";
+import { codigoCoincide } from "@/lib/saldado-ai/jurado";
 
 function propsCobro(conPush: boolean): Record<string, { enum?: string[] }> {
   const def = herramientasModelo(conPush).find((h) => h.name === HERRAMIENTA_ESCRITURA_PUBLICA);
   return (def?.input_schema as { properties: Record<string, { enum?: string[] }> }).properties;
 }
 
-describe("Saldado AI — aviso Push solo en el tablero", () => {
-  it("el chat público no ofrece teléfono ni pn", () => {
+describe("Saldado AI — aviso Push solo con código de jurado", () => {
+  it("sin código no ofrece teléfono ni pn", () => {
     const p = propsCobro(false);
     expect(p.telefono).toBeUndefined();
     expect(p.metodo.enum).toEqual(["qr", "enlace"]);
   });
 
-  it("el chat del tablero ofrece teléfono y pn", () => {
+  it("con código ofrece teléfono y pn", () => {
     const p = propsCobro(true);
     expect(p.telefono).toBeDefined();
     expect(p.metodo.enum).toContain("pn");
@@ -40,5 +41,17 @@ describe("Saldado AI — aviso Push solo en el tablero", () => {
     expect(promptSistema("2026-12-13", true)).toContain("metodo pn");
     expect(promptSistema("2026-12-13", false)).not.toContain("metodo pn");
     expect(promptSistema("2026-12-13")).toContain("$100");
+  });
+});
+
+describe("Saldado AI — código de jurado", () => {
+  it("coincide sin importar mayúsculas ni espacios en los extremos", () => {
+    expect(codigoCoincide(" jurado-abc ", "JURADO-ABC")).toBe(true);
+  });
+
+  it("rechaza códigos distintos, vacíos o sin variable de servidor", () => {
+    expect(codigoCoincide("JURADO-ABD", "JURADO-ABC")).toBe(false);
+    expect(codigoCoincide("", "JURADO-ABC")).toBe(false);
+    expect(codigoCoincide("JURADO-ABC", undefined)).toBe(false);
   });
 });

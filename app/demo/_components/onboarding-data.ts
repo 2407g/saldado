@@ -132,7 +132,7 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
       usosTitulo: "No es solo cobrar una venta",
       usos: [
         { texto: "Cobranza de deudas y fiados, con promesas y parcialidades", estado: "vivo" },
-        { texto: "Ventas con cobro CoDi inmediato", estado: "vivo", nota: "En la demo, hasta $100 por cobro; desde el tablero también le llega al cliente como aviso Push al celular." },
+        { texto: "Ventas con cobro CoDi inmediato", estado: "vivo", nota: "En la demo, hasta $100 por cobro; con el código de jurado también le llega al cliente como aviso Push al celular." },
         {
           texto: "Pagos recurrentes y mensualidades con seguimiento a fallos",
           estado: "vivo",

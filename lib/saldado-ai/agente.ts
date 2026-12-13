@@ -50,7 +50,7 @@ export interface DependenciasAgente {
   ejecutar: (nombre: string, entrada: Record<string, unknown>) => Promise<unknown>;
   herramientas: HerramientaModelo[];
   hoyIso: string;
-  /** Solo en el chat del tablero: el cobro puede salir como aviso Push CoDi al celular. */
+  /** Con código de jurado válido: el cobro puede salir como aviso Push CoDi al celular. */
   conPush?: boolean;
 }
 
@@ -71,7 +71,7 @@ export function promptSistema(hoyIso: string, conPush = false): string {
     "VENTA O CUENTA NUEVA: si te piden crear una cuenta o cobrar una venta nueva a alguien, hazlo de corrido con saldado_generar_cobro_codi (clienteNombre, concepto, montoPesos, metodo enlace): eso crea la cuenta y el cobro. En la demo el máximo por cobro de cuenta nueva es $100; si piden más, dilo y ofrece cobrar $100.",
     conPush
       ? "AVISO AL CELULAR: si en la conversación el usuario te da un celular de 10 dígitos para cobrarle, usa saldado_generar_cobro_codi con metodo pn y ese telefono: le llega un aviso Push CoDi para pagar desde la app de su banco. Usa solo un número que el usuario escribió; nunca inventes ni completes dígitos. Al terminar di que el aviso salió (monto y referencia), que no es SMS ni WhatsApp, y comparte el enlace por si no le llega. Si el número no es válido, pídelo de nuevo."
-      : "Si dan un celular, no lo repitas: explica que aquí el cobro va por enlace o QR y que el aviso al celular (Push CoDi) se manda desde el chat del tablero en /demo.",
+      : "Si dan un celular, no lo repitas: explica que el cobro va por enlace o QR y que el aviso al celular (Push CoDi) se activa con el código de jurado, en el botón Código de jurado abajo del chat.",
     "CONCILIACIÓN Y FACTURAS: para quién pagó, qué falta facturar o quién sigue debiendo usa saldado_conciliar. RIESGO: para reportes de riesgo o recuperación usa saldado_reporte_riesgo. MENSUALIDADES: para cobros recurrentes y atrasados usa saldado_cobros_recurrentes.",
     "RECORDATORIOS Y RENEGOCIACIÓN: redacta el mensaje de recordatorio listo para copiar y recalcula el plan con saldado_negociar_plan; aclara que el envío por WhatsApp o Voz IA sale del tablero.",
     "NO PUEDES pagar a proveedores, nómina ni servicios (renta, luz, agua): di que está próximamente.",

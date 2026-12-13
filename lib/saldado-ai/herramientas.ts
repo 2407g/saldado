@@ -7,9 +7,9 @@
  *
  * Todo corre contra la cartera demo y con los candados del modo público de
  * `/api/mcp` (lib/mcp/modo-publico.ts): sin WhatsApp, sin SMS, sin voz. La
- * única excepción es el chat del tablero (`conPush`): ahí el cobro puede
- * salir como aviso Push CoDi al número que escribió el usuario, igual que el
- * botón Push del tablero demo, con su propio límite por IP.
+ * única excepción es `conPush` (código de jurado válido, ver ./jurado): ahí
+ * el cobro puede salir como aviso Push CoDi al número que escribió el
+ * usuario, con tope de $100 y cupos por minuto, por número y por día.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -21,6 +21,7 @@ import { executeMcpTool, MCP_TOOLS } from "@/lib/mcp/server-core";
 import { HERRAMIENTA_ESCRITURA_PUBLICA, PUBLIC_TOOLS, prepararArgsPublicos } from "@/lib/mcp/modo-publico";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { CONSULTAS, NOMBRES_CONSULTAS, ejecutarConsulta, fechaMx } from "./consultas";
+import { revisarCupoPush } from "./jurado";
 
 /** Definición de herramienta en el formato de la Messages API de Anthropic. */
 export interface HerramientaModelo {
@@ -171,10 +172,7 @@ export async function ejecutarHerramienta(
     const rl = await checkRateLimit(`mcp:public-write:${ip}`, 5, 60_000, { failClosed: true });
     if (!rl.ok) throw new Error("Límite de la demo alcanzado (máx. 5 cobros por minuto). Intenta en un momento.");
   }
-  if (telPush) {
-    const rlPush = await checkRateLimit(`saldado-ai:push:${ip}`, 3, 60_000, { failClosed: true });
-    if (!rlPush.ok) throw new Error("Límite de avisos al celular alcanzado (máx. 3 por minuto). Intenta en un momento.");
-  }
+  if (telPush) await revisarCupoPush(ip, telPush);
   const data = await executeMcpTool(sb, DEMO_NEGOCIO_ID, origin, nombre, args, true, telPush);
   return aviso && data && typeof data === "object" ? { ...(data as Record<string, unknown>), aviso } : data;
 }
