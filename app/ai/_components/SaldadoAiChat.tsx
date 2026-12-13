@@ -35,12 +35,14 @@ const ORDEN_MARIA =
 const PREGUNTA_PAGO = "¿Ya pagó? Revisa el estado del último cobro.";
 
 const EJEMPLOS = [
-  "¿Quién me debe más?",
-  "¿Quién me pagó hoy y qué falta facturar?",
-  "Dame el reporte de riesgo de mi cartera",
-  "¿Cómo van las mensualidades?",
-  "Redacta un recordatorio para quien más debe y renegocia a 3 pagos",
-  "¿Puedes pagarle a mi proveedor?",
+  { etiqueta: "¿Quién me debe más?", texto: "¿Quién me debe más?" },
+  { etiqueta: "¿Quién me pagó hoy?", texto: "¿Quién me pagó hoy y qué falta facturar?" },
+  { etiqueta: "Riesgo de mi cartera", texto: "Dame el reporte de riesgo de mi cartera" },
+  {
+    etiqueta: "Renegocia a 3 pagos",
+    texto: "Redacta un recordatorio para quien más debe y renegocia a 3 pagos",
+  },
+  { etiqueta: "¿Pagas a mi proveedor?", texto: "¿Puedes pagarle a mi proveedor?" },
 ];
 
 function Paso({ p }: { p: PasoVista }) {
@@ -187,40 +189,33 @@ export default function SaldadoAiChat({
       <Cuerpo className="sai-main">
         {turnos.length === 0 ? (
           <section className="sai-hola">
+            <h1>¿A quién le cobramos hoy?</h1>
+            <p>Háblale o escríbele como a tu cobrador.</p>
             <div className="sai-voz-hero">
               <NotaDeVoz grande deshabilitado={pensando} {...vozProps} />
-              <p className="sai-voz-pista">
-                Háblale como a tu cobrador: “Cóbrale a María lo que debe; si no
-                puede todo, acuerda parcialidades y mándale el CoDi”.
-              </p>
             </div>
-            <h1>La IA que cobra, negocia y te dice quién te debe.</h1>
-            <p>
-              Escríbele o mándale una nota de voz. Saldado AI consulta la
-              cartera, concilia lo cobrado, arma planes dentro de tu política y
-              genera cobros CoDi en vivo. Abajo de cada respuesta ves qué
-              herramienta usó y qué regresó.
-            </p>
+            {aviso ? (
+              <p className="sai-voz-aviso sai-voz-aviso-hero" role="status">
+                {aviso}
+              </p>
+            ) : null}
             <button
               type="button"
               className="sai-ejemplo sai-ejemplo-orden"
               onClick={() => enviar(ORDEN_MARIA)}
             >
-              <span className="sai-ejemplo-etq">Orden completa</span>
+              <span className="sai-ejemplo-etq">Prueba la orden completa</span>
               {ORDEN_MARIA}
-              <span className="sai-ejemplo-nota">
-                Genera un cobro CoDi real por enlace a nombre de la cuenta demo.
-              </span>
             </button>
             <div className="sai-ejemplos">
               {EJEMPLOS.map((e) => (
                 <button
-                  key={e}
+                  key={e.texto}
                   type="button"
                   className="sai-ejemplo"
-                  onClick={() => enviar(e)}
+                  onClick={() => enviar(e.texto)}
                 >
-                  {e}
+                  {e.etiqueta}
                 </button>
               ))}
             </div>
@@ -299,15 +294,13 @@ export default function SaldadoAiChat({
             Enviar
           </button>
         </form>
-        {aviso ? (
+        {aviso && turnos.length > 0 ? (
           <p className="sai-voz-aviso" role="status">
             {aviso}
           </p>
         ) : null}
         <p className="sai-aviso">
-          Datos de demostración. Los cobros son CoDi reales por QR o enlace y
-          solo se cobran si alguien paga. Sin llamadas, WhatsApp ni SMS desde
-          aquí.
+          Datos de demostración. Un cobro CoDi solo se cobra si alguien lo paga.
         </p>
       </footer>
     </div>

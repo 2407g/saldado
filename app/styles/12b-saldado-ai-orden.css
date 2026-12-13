@@ -1,6 +1,5 @@
 /* Saldado AI: nota de voz, orden completa paso a paso y usos del punto 8. */
-.sai-voz-hero { display: flex; align-items: center; gap: 16px; margin-bottom: 26px; }
-.sai-voz-pista { margin: 0; color: var(--sai-muted); font-size: 14px; line-height: 1.5; max-width: 420px; }
+.sai-voz-hero { display: flex; align-items: center; gap: 16px; margin-bottom: 22px; }
 .sai-mic {
   display: inline-flex; align-items: center; justify-content: center; gap: 10px; flex: none; height: 50px; width: 50px;
   border-radius: 14px; border: 1px solid var(--sai-line); background: var(--sai-card); color: var(--sai-text); cursor: pointer;
@@ -13,12 +12,12 @@
 .sai-mic-grande .sai-mic-icono { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: rgba(17, 17, 17, 0.12); }
 .sai-mic-on { background: var(--sai-bad); color: #fff; border-color: transparent; animation: sai-escucha 1.2s ease-in-out infinite; }
 @keyframes sai-escucha { 50% { box-shadow: 0 0 0 8px rgba(248, 113, 113, 0.18); } }
-.sai-voz-aviso { max-width: 820px; margin: 8px auto 0; font-size: 13px; color: #fde68a; text-align: center; }
+.sai-voz-aviso { max-width: 820px; margin: 8px auto 0; font-size: 13px; color: var(--sai-gold); text-align: center; }
+.sai-voz-aviso-hero { margin: -10px 0 18px; max-width: none; text-align: left; font-size: 14px; }
 .sai-voz-etq { display: block; margin-bottom: 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.7; }
 
 .sai-ejemplo-orden { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-bottom: 10px; border-color: rgba(212, 175, 55, 0.5); background: rgba(212, 175, 55, 0.07); font-size: 15px; }
 .sai-ejemplo-etq { color: var(--sai-gold); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-.sai-ejemplo-nota { color: var(--sai-muted); font-size: 12.5px; }
 
 .sai-orden { max-width: 88%; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--sai-line); background: var(--sai-card); }
 .sai-orden-titulo { margin: 0 0 10px; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--sai-muted); }
@@ -49,8 +48,15 @@
 }
 
 /* Saldado AI dentro del tablero (/demo, barra lateral). */
-.sai-incrustado { flex: 0 0 auto; min-height: 100%; border-radius: 16px; border: 1px solid var(--sai-line); }
+.sai-incrustado {
+  --sai-bg: var(--cc-canvas, #0b0c0e); --sai-card: var(--cc-card, #141519); --sai-line: var(--cc-border, #26272d);
+  --sai-text: var(--cc-text, #f5f6f7); --sai-muted: var(--cc-muted, #a1a1aa); --sai-gold: var(--cc-gold, #d4af37);
+  --sai-ok: var(--cc-ok, #34d399); --sai-bad: var(--cc-danger, #f87171);
+  flex: 0 0 auto; min-height: 100%; background: transparent; border: 0; border-radius: 0;
+}
+.sai-incrustado .sai-main { padding-top: 8px; }
 .sai-incrustado .sai-hola { padding-top: 2vh; }
+.sai-incrustado .sai-hola h1 { font-size: clamp(26px, 3vw, 34px); }
 .sai-incrustado .sai-pie { border-radius: 0 0 16px 16px; }
 
 /* Punto 8 del wizard: orden de ejemplo y usos de Saldado AI. */
@@ -71,6 +77,9 @@
 .cc-sai-dif { margin: 2px 0 0; font-size: 13px; color: var(--cc-muted); line-height: 1.5; }
 .cc-sai-dif b { color: var(--cc-text); }
 .cc-sai-cierre { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--cc-gold); line-height: 1.4; }
-.sai-burbuja strong { font-weight: 650; color: #fff; }
-.sai-cita { display: inline-block; border-left: 2px solid var(--cc-gold, #d4af37); padding-left: 10px; color: #e4e4e7; font-style: italic; }
+.sai-burbuja strong { font-weight: 650; color: inherit; }
+.sai-cita { display: inline-block; border-left: 2px solid var(--cc-gold, #d4af37); padding-left: 10px; color: var(--sai-text); opacity: 0.88; font-style: italic; }
 .sai-enlace { color: var(--cc-gold, #d4af37); text-decoration: underline; word-break: break-all; }
+.sai-ejemplos .sai-ejemplo { padding: 9px 14px; border-radius: 999px; font-size: 13.5px; }
+.sai-incrustado .sai-error .sai-burbuja { color: var(--cc-danger, #fecaca); }
+.sai-incrustado .sai-paso-json { background: var(--cc-elevated, #0e0f12); color: var(--cc-text, #d4d4d8); }

@@ -7,6 +7,7 @@
  * dictar, lo dice y deja escribir.
  */
 import { useEffect, useRef, useState } from "react";
+import { MENSAJES_MICROFONO, entornoNavegador, pedirMicrofono } from "./permisoMicrofono";
 
 interface AlternativaVoz {
   transcript: string;
@@ -50,8 +51,8 @@ function constructorVoz(): ConstructorReconocedor | null {
 }
 
 const ERRORES: Record<string, string> = {
-  "not-allowed": "Permite el micrófono para mandar notas de voz.",
-  "service-not-allowed": "Permite el micrófono para mandar notas de voz.",
+  "not-allowed": MENSAJES_MICROFONO.denegado,
+  "service-not-allowed": MENSAJES_MICROFONO.denegado,
   "no-speech": "No te escuché. Toca el micrófono e intenta otra vez.",
   "audio-capture": "No encontré micrófono en este equipo.",
   network: "El dictado necesita internet. Intenta otra vez.",
@@ -78,19 +79,29 @@ function Microfono({ size }: { size: number }) {
 
 export default function NotaDeVoz({ grande = false, deshabilitado = false, onParcial, onFinal, onAviso }: Props) {
   const [escuchando, setEscuchando] = useState(false);
+  const [preparando, setPreparando] = useState(false);
   const recRef = useRef<Reconocedor | null>(null);
   const textoRef = useRef("");
 
   useEffect(() => () => recRef.current?.abort(), []);
 
-  function alternar() {
+  async function alternar() {
     if (escuchando) {
       recRef.current?.stop();
       return;
     }
+    if (preparando) return;
     const Ctor = constructorVoz();
     if (!Ctor) {
       onAviso(SIN_VOZ);
+      return;
+    }
+    onAviso("Pidiendo permiso del micrófono…");
+    setPreparando(true);
+    const permiso = await pedirMicrofono(entornoNavegador());
+    setPreparando(false);
+    if (permiso !== "ok" && permiso !== "sin-acceso") {
+      onAviso(MENSAJES_MICROFONO[permiso]);
       return;
     }
     const rec = new Ctor();
@@ -105,16 +116,20 @@ export default function NotaDeVoz({ grande = false, deshabilitado = false, onPar
       textoRef.current = texto.trim();
       onParcial(textoRef.current);
     };
+    let fallo = false;
     rec.onerror = (e) => {
-      if (e.error !== "aborted") onAviso(ERRORES[e.error] ?? "No pude escucharte. Intenta otra vez o escribe.");
+      if (e.error === "aborted") return;
+      fallo = true;
+      onAviso(ERRORES[e.error] ?? "No pude escucharte. Intenta otra vez o escribe.");
     };
     rec.onend = () => {
       setEscuchando(false);
+      if (!fallo) onAviso(null);
       recRef.current = null;
       if (textoRef.current) onFinal(textoRef.current);
     };
     recRef.current = rec;
-    onAviso(null);
+    onAviso("Escuchando… habla y toca el botón para enviar.");
     try {
       rec.start();
       setEscuchando(true);
@@ -123,13 +138,19 @@ export default function NotaDeVoz({ grande = false, deshabilitado = false, onPar
     }
   }
 
-  const etiqueta = escuchando ? "Escuchando… toca para enviar" : grande ? "Manda una nota de voz" : "Nota de voz";
+  const etiqueta = escuchando
+    ? "Escuchando… toca para enviar"
+    : preparando
+      ? "Pidiendo micrófono…"
+      : grande
+        ? "Manda una nota de voz"
+        : "Nota de voz";
   return (
     <button
       type="button"
       className={`sai-mic${grande ? " sai-mic-grande" : ""}${escuchando ? " sai-mic-on" : ""}`}
-      onClick={alternar}
-      disabled={deshabilitado && !escuchando}
+      onClick={() => void alternar()}
+      disabled={(deshabilitado && !escuchando) || preparando}
       aria-pressed={escuchando}
       aria-label={etiqueta}
       title={etiqueta}
