@@ -49,7 +49,7 @@
 }
 
 /* Saldado AI dentro del tablero (/demo, barra lateral). */
-.sai-incrustado { min-height: 100%; border-radius: 16px; border: 1px solid var(--sai-line); }
+.sai-incrustado { flex: 0 0 auto; min-height: 100%; border-radius: 16px; border: 1px solid var(--sai-line); }
 .sai-incrustado .sai-hola { padding-top: 2vh; }
 .sai-incrustado .sai-pie { border-radius: 0 0 16px 16px; }
 
