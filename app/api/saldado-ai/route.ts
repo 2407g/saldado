@@ -128,13 +128,14 @@ export async function POST(req: NextRequest) {
         },
         body: JSON.stringify({
           model: modelo,
-          max_tokens: 800,
+          max_tokens: 1200,
           system: p.system,
           messages: p.messages,
           tools: p.tools,
         }),
       });
       if (res.ok) {
+        if (modeloVigente !== modelo) console.info(`[saldado-ai] modelo ${modelo} ok`);
         modeloVigente = modelo;
         return (await res.json()) as RespuestaModelo;
       }
