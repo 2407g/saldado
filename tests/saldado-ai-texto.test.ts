@@ -22,3 +22,23 @@ describe("TextoChat", () => {
     expect(html("a ** b")).toBe("a  b");
   });
 });
+
+describe("TextoChat enlaces", () => {
+  const conOrigen = (texto: string) =>
+    renderToStaticMarkup(
+      createElement(TextoChat, {
+        texto,
+        origen: "https://saldado-zeta.vercel.app",
+      }),
+    );
+  it("vuelve clicable el enlace de pago del propio sitio", () => {
+    const out = conOrigen(
+      "Paga aquí: https://saldado-zeta.vercel.app/pagar/abc.",
+    );
+    expect(out).toContain('href="https://saldado-zeta.vercel.app/pagar/abc"');
+    expect(out.endsWith("</a>.")).toBe(true);
+  });
+  it("deja como texto los enlaces de otros sitios", () => {
+    expect(conOrigen("ve a https://otro.example/x")).not.toContain("<a");
+  });
+});

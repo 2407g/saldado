@@ -83,6 +83,8 @@ export default function SaldadoAiChat({
   const [texto, setTexto] = useState("");
   const [pensando, setPensando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [origen, setOrigen] = useState<string | undefined>(undefined);
+  useEffect(() => setOrigen(window.location.origin), []);
   const finRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -246,7 +248,7 @@ export default function SaldadoAiChat({
                   <span className="sai-voz-etq">Nota de voz</span>
                 ) : null}
                 {t.rol === "asistente" ? (
-                  <TextoChat texto={t.texto} />
+                  <TextoChat texto={t.texto} origen={origen} />
                 ) : (
                   t.texto
                 )}
