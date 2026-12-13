@@ -37,7 +37,7 @@ export default function CodigoJurado({
       .then((data: { estado?: string }) => {
         if (vivo && data.estado === "ok") onCambio(true);
       })
-      .catch(() => {});
+      .catch(() => undefined);
     return () => {
       vivo = false;
     };
