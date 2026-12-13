@@ -20,13 +20,13 @@ describe("MCP Push con código de jurado", () => {
 
   it("sin código: error claro, sin degradar a QR/enlace", async () => {
     await expect(autorizarPushMcpPublico({ metodo: "pn", telefono: tel, montoPesos: 4 }, "1.2.3.4", ok))
-      .rejects.toThrow(/codigoJurado.*no se generó QR ni enlace/s);
+      .rejects.toThrow(/codigoJurado[\s\S]*no se generó QR ni enlace/);
   });
 
   it("código inválido o bloqueado: error claro sin Push/QR/enlace", async () => {
     const invalido = { estado: vi.fn(async () => "incorrecto" as const), cupo: vi.fn(async () => {}) };
     await expect(autorizarPushMcpPublico({ telefono: tel, codigoJurado: "malo" }, "1.2.3.4", invalido))
-      .rejects.toThrow(/inválido.*no se generó Push, QR ni enlace/s);
+      .rejects.toThrow(/inválido[\s\S]*no se generó Push, QR ni enlace/);
     expect(invalido.cupo).not.toHaveBeenCalled();
     const bloqueado = { estado: vi.fn(async () => "bloqueado" as const), cupo: vi.fn(async () => {}) };
     await expect(autorizarPushMcpPublico({ telefono: tel, codigoJurado: "malo" }, "1.2.3.4", bloqueado))
