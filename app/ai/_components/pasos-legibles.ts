@@ -15,6 +15,9 @@ const ETIQUETAS: Record<string, string> = {
   saldado_estatus_pago: "Revisó el estado de pago",
   saldado_generar_cobro_codi: "Generó un cobro CoDi",
   saldado_negociar_plan: "Calculó un plan de pagos",
+  saldado_conciliar: "Concilió cobros y facturas",
+  saldado_reporte_riesgo: "Armó el reporte de riesgo",
+  saldado_cobros_recurrentes: "Revisó las mensualidades",
 };
 
 const mxn = (n: unknown) =>
@@ -46,6 +49,19 @@ export function resumenPaso(p: PasoVista): string {
       const cobro = (r.cobro ?? null) as Record<string, unknown> | null;
       const estado = String(cobro?.estatus ?? cuenta?.estatus ?? "consultado");
       return cuenta ? `${String(cuenta.clienteNombre ?? "Cuenta")}: ${estado}, saldo ${mxn(cuenta.saldoPesos)}` : `Estado: ${estado}`;
+    }
+    case "saldado_conciliar": {
+      const c = (r.cobrado ?? {}) as Record<string, unknown>;
+      const deben = Array.isArray(r.siguenDebiendo) ? r.siguenDebiendo.length : 0;
+      return `${Number(c.cobros ?? 0)} pagos por ${mxn(c.totalPesos)}; ${deben} ${deben === 1 ? "cuenta sigue" : "cuentas siguen"} debiendo`;
+    }
+    case "saldado_reporte_riesgo": {
+      const rec = (r.recuperacion ?? {}) as Record<string, unknown>;
+      return `${Number(rec.porcentaje ?? 0)}% recuperado de ${mxn(rec.facturadoPesos)}`;
+    }
+    case "saldado_cobros_recurrentes": {
+      const atr = Array.isArray(r.atrasados) ? r.atrasados.length : 0;
+      return `${Number(r.activos ?? 0)} activas, ${atr} ${atr === 1 ? "atrasada" : "atrasadas"}`;
     }
     default:
       return "Listo";

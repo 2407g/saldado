@@ -5,6 +5,7 @@
  * y modales activos (`QrCodiModal`, `CfdiVerifyModal`, `PilotoModal`) para `/demo`.
  */
 import type { Dispatch, SetStateAction } from "react";
+import SaldadoAiChat from "@/app/ai/_components/SaldadoAiChat";
 import type { PoliticaCobranza } from "@/lib/cobranza/policy";
 import { maskPhone } from "@/lib/privacy";
 import type { PoliticaFormState } from "../_hooks/useCarteraActions";
@@ -110,6 +111,7 @@ export default function DemoSecondaryViews({
 }: Props) {
   return (
     <>
+      {activeView === "ai" && <SaldadoAiChat incrustado />}
       {activeView === "pipeline" && (
         <PipelineView cuentas={cuentas} recuperadoCentavos={recuperadoCentavos} onSelectCuenta={abrirCuentaDesdeVista} />
       )}

@@ -68,9 +68,15 @@ describe("Saldado AI — candados del modo público", () => {
     expect(aviso).toBeTruthy();
   });
 
-  it("el modelo solo ve las 3 herramientas públicas más negociar, sin teléfono ni Push", () => {
+  it("el modelo ve las 3 públicas, negociar y las 3 consultas de lectura, sin teléfono ni Push", () => {
     const tools = herramientasModelo();
-    expect(tools.map((t) => t.name).sort()).toEqual([...PUBLIC_TOOLS, "saldado_negociar_plan"].sort());
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      ...PUBLIC_TOOLS,
+      "saldado_negociar_plan",
+      "saldado_conciliar",
+      "saldado_reporte_riesgo",
+      "saldado_cobros_recurrentes",
+    ].sort());
     const cobro = tools.find((t) => t.name === "saldado_generar_cobro_codi")!;
     const props = (cobro.input_schema as { properties: Record<string, { enum?: string[] }> }).properties;
     expect(props.telefono).toBeUndefined();

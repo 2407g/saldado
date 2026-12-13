@@ -11,6 +11,7 @@ import { CheckIcon, XIcon } from "@/components/Icons";
 import { ONBOARDING_STEPS } from "./onboarding-data";
 import type { NavId } from "./CommandSidebar";
 import McpPruebaPanel from "./McpPruebaPanel";
+import SaldadoAiUsos from "./SaldadoAiUsos";
 
 export type WizardMode = "welcome" | "step" | "menu";
 
@@ -103,6 +104,7 @@ export default function OnboardingWizard({
               Punto {step.numero} de {total} · {step.badge}
             </div>
             <h2 className="cc-wizard-step-title">{step.title}</h2>
+            {step.extra ? <SaldadoAiUsos extra={step.extra} /> : null}
             <ul className="cc-wizard-step-body">
               {step.body.map((line) => (
                 <li key={line}>

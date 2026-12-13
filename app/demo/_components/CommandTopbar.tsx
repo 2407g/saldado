@@ -10,6 +10,7 @@ import { HelpCircleIcon, MoonIcon, PlugIcon, SaldadoLogo, SunIcon, ZapIcon } fro
 
 export type TopView =
   | "cobranza"
+  | "ai"
   | "pipeline"
   | "voz"
   | "codi"
@@ -20,6 +21,7 @@ export type TopView =
 
 const VIEW_SUBTITLE: Record<TopView, string> = {
   cobranza: "Demo • Deudores",
+  ai: "Demo • Saldado AI",
   pipeline: "Demo • Pipeline",
   voz: "Demo • Voz IA Logs",
   codi: "Demo • Cobros CoDi",

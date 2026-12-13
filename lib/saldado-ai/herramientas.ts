@@ -1,7 +1,9 @@
 /**
  * Herramientas de Saldado AI: las mismas 3 herramientas públicas del MCP
  * (cartera, estatus, cobro CoDi por QR/enlace) más `saldado_negociar_plan`,
- * que solo CALCULA un plan de pagos con la política del negocio (no escribe).
+ * que solo CALCULA un plan de pagos con la política del negocio (no escribe),
+ * y las consultas de solo lectura de `./consultas` (conciliación, riesgo,
+ * mensualidades).
  *
  * Todo corre contra la cartera demo y con los candados del modo público de
  * `/api/mcp` (lib/mcp/modo-publico.ts): sin teléfono, sin WhatsApp, sin voz.
@@ -15,6 +17,7 @@ import { aliasNombreCliente } from "@/lib/demo-filtro";
 import { executeMcpTool, MCP_TOOLS } from "@/lib/mcp/server-core";
 import { HERRAMIENTA_ESCRITURA_PUBLICA, PUBLIC_TOOLS, prepararArgsPublicos } from "@/lib/mcp/modo-publico";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { CONSULTAS, NOMBRES_CONSULTAS, ejecutarConsulta, fechaMx } from "./consultas";
 
 /** Definición de herramienta en el formato de la Messages API de Anthropic. */
 export interface HerramientaModelo {
@@ -52,7 +55,7 @@ export function herramientasModelo(): HerramientaModelo[] {
     }
     return { name: t.name, description: t.description, input_schema: schema as Record<string, unknown> };
   });
-  return [...publicas, NEGOCIAR_DEF];
+  return [...publicas, NEGOCIAR_DEF, ...CONSULTAS];
 }
 
 export interface CuotaPlan {
@@ -146,8 +149,9 @@ export async function ejecutarHerramienta(
   input: Record<string, unknown>,
 ): Promise<unknown> {
   if (nombre === HERRAMIENTA_NEGOCIAR) return negociarPlan(sb, input);
+  if (NOMBRES_CONSULTAS.has(nombre)) return ejecutarConsulta(sb, nombre, input, fechaMx(new Date().toISOString()));
   if (!PUBLIC_TOOLS.has(nombre)) {
-    throw new Error("Esa acción requiere la llave del dueño del negocio; en esta demo solo hay cartera, estatus, planes y cobros por QR o enlace.");
+    throw new Error("Esa acción requiere la llave del dueño del negocio; en esta demo hay cartera, estatus, planes, cobros por QR o enlace, conciliación, riesgo y mensualidades.");
   }
   const { args, aviso } = prepararArgsPublicos(nombre, input);
   if (nombre === HERRAMIENTA_ESCRITURA_PUBLICA) {

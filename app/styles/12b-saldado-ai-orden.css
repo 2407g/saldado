@@ -1,0 +1,54 @@
+/* Saldado AI: nota de voz, orden completa paso a paso y usos del punto 8. */
+.sai-voz-hero { display: flex; align-items: center; gap: 16px; margin-bottom: 26px; }
+.sai-voz-pista { margin: 0; color: var(--sai-muted); font-size: 14px; line-height: 1.5; max-width: 420px; }
+.sai-mic {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px; flex: none; height: 50px; width: 50px;
+  border-radius: 14px; border: 1px solid var(--sai-line); background: var(--sai-card); color: var(--sai-text); cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+.sai-mic:hover { border-color: rgba(212, 175, 55, 0.6); }
+.sai-mic:disabled { opacity: 0.5; cursor: default; }
+.sai-mic:focus-visible { outline: 2px solid var(--sai-gold); outline-offset: 2px; }
+.sai-mic-grande { width: auto; height: 64px; padding: 0 22px 0 10px; border-radius: 999px; background: var(--sai-gold); color: #111; border: 0; font-weight: 700; font-size: 15.5px; }
+.sai-mic-grande .sai-mic-icono { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: rgba(17, 17, 17, 0.12); }
+.sai-mic-on { background: var(--sai-bad); color: #fff; border-color: transparent; animation: sai-escucha 1.2s ease-in-out infinite; }
+@keyframes sai-escucha { 50% { box-shadow: 0 0 0 8px rgba(248, 113, 113, 0.18); } }
+.sai-voz-aviso { max-width: 820px; margin: 8px auto 0; font-size: 13px; color: #fde68a; text-align: center; }
+.sai-voz-etq { display: block; margin-bottom: 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.7; }
+
+.sai-ejemplo-orden { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-bottom: 10px; border-color: rgba(212, 175, 55, 0.5); background: rgba(212, 175, 55, 0.07); font-size: 15px; }
+.sai-ejemplo-etq { color: var(--sai-gold); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.sai-ejemplo-nota { color: var(--sai-muted); font-size: 12.5px; }
+
+.sai-orden { max-width: 88%; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--sai-line); background: var(--sai-card); }
+.sai-orden-titulo { margin: 0 0 10px; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--sai-muted); }
+.sai-orden-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.sai-etapa { display: grid; grid-template-columns: 10px 1fr auto; gap: 10px; align-items: start; font-size: 14px; }
+.sai-etapa-punto { margin-top: 6px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--sai-line); }
+.sai-etapa-hecho .sai-etapa-punto { background: var(--sai-ok); border-color: var(--sai-ok); }
+.sai-etapa-error .sai-etapa-punto { background: var(--sai-bad); border-color: var(--sai-bad); }
+.sai-etapa-tablero .sai-etapa-punto { border-color: var(--sai-gold); }
+.sai-etapa-cuerpo { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sai-etapa-titulo { font-weight: 600; }
+.sai-etapa-detalle { color: var(--sai-muted); font-size: 13px; overflow-wrap: anywhere; }
+.sai-etapa-marca { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--sai-line); color: var(--sai-muted); white-space: nowrap; }
+.sai-etapa-hecho .sai-etapa-marca { color: var(--sai-ok); border-color: rgba(52, 211, 153, 0.4); }
+.sai-etapa-error .sai-etapa-marca { color: var(--sai-bad); border-color: rgba(248, 113, 113, 0.4); }
+.sai-etapa-tablero .sai-etapa-marca { color: var(--sai-gold); border-color: rgba(212, 175, 55, 0.4); }
+.sai-orden-boton { margin-top: 12px; height: 40px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--sai-gold); background: transparent; color: var(--sai-gold); font-weight: 700; cursor: pointer; }
+.sai-orden-boton:disabled { opacity: 0.5; cursor: default; }
+
+@media (max-width: 560px) {
+  .sai-voz-hero { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .sai-orden { max-width: 100%; }
+  .sai-etapa { grid-template-columns: 10px 1fr; }
+  .sai-etapa-marca { grid-column: 2; justify-self: start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sai-mic-on { animation: none; }
+}
+
+/* Saldado AI dentro del tablero (/demo, barra lateral). */
+.sai-incrustado { min-height: 100%; border-radius: 16px; border: 1px solid var(--sai-line); }
+.sai-incrustado .sai-hola { padding-top: 2vh; }
+.sai-incrustado .sai-pie { border-radius: 0 0 16px 16px; }

@@ -4,7 +4,7 @@
  * Barra lateral fija (76px):
  * - Modo oscuro (default): crema-marrón cálido #2D241C con texto/íconos #F5EFE6 y dorado #D4AF37.
  * - Modo claro: azul marino profundo #0F2342.
- * Contiene exactamente las 7 vistas funcionales reales, sin logo superior duplicado.
+ * Contiene las vistas funcionales reales; Saldado AI lleva el logo de Saldado.
  */
 import {
   ActivityIcon,
@@ -15,10 +15,12 @@ import {
   LayoutGridIcon,
   PlugIcon,
   SlidersIcon,
+  SaldadoLogo,
 } from "@/components/Icons";
 
 export type NavId =
   | "cobranza"
+  | "ai"
   | "pipeline"
   | "voz"
   | "codi"
@@ -33,6 +35,7 @@ const NAV_ITEMS: Array<{
   renderIcon: () => React.ReactNode;
 }> = [
   { id: "cobranza", label: "Cobranza", renderIcon: () => <LayoutGridIcon size={18} /> },
+  { id: "ai", label: "Saldado AI", renderIcon: () => <SaldadoLogo size={20} /> },
   { id: "pipeline", label: "Pipeline", renderIcon: () => <GitBranchIcon size={18} /> },
   { id: "voz", label: "Voz IA", renderIcon: () => <ActivityIcon size={18} /> },
   { id: "codi", label: "CoDi", renderIcon: () => <CreditCardIcon size={18} /> },

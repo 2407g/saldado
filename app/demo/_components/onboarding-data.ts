@@ -6,6 +6,24 @@
  */
 import type { NavId } from "./CommandSidebar";
 
+export type EstadoUso = "vivo" | "proximamente";
+
+export interface UsoSaldadoAi {
+  texto: string;
+  estado: EstadoUso;
+  nota?: string;
+}
+
+/** Contenido extra del punto 8 (Saldado AI): la orden de ejemplo y sus usos. */
+export interface ExtraSaldadoAi {
+  ejemplo: string;
+  explicacion: string;
+  usosTitulo: string;
+  usos: UsoSaldadoAi[];
+  diferenciador: string;
+  cierre: string;
+}
+
 export interface OnboardingStep {
   id: string;
   numero: number;
@@ -14,6 +32,7 @@ export interface OnboardingStep {
   body: string[];
   navTarget: NavId;
   ctaLabel: string;
+  extra?: ExtraSaldadoAi;
 }
 
 export const ONBOARDING_STEPS: OnboardingStep[] = [
@@ -104,8 +123,35 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
   {
     id: "mcp",
     numero: 8,
-    badge: "Conector MCP",
-    title: "Cualquier IA puede operar Saldado, no solo la nuestra",
+    badge: "Saldado AI",
+    title: "Saldado AI: opera tu negocio hablando",
+    extra: {
+      ejemplo: "Saldado, cóbrale a María lo que debe; si no puede todo, acuerda parcialidades y mándale el CoDi.",
+      explicacion:
+        "Con una nota de voz o un mensaje, Saldado AI busca a la deudora y su saldo, arma el plan dentro de tu política y genera el CoDi. Cuando paga, se actualizan solos el saldo, el CFDI de prueba y el registro de auditoría.",
+      usosTitulo: "No es solo cobrar una venta",
+      usos: [
+        { texto: "Cobranza de deudas y fiados, con promesas y parcialidades", estado: "vivo" },
+        { texto: "Ventas con cobro CoDi inmediato", estado: "vivo", nota: "En la demo, hasta $10 por cuenta nueva." },
+        {
+          texto: "Pagos recurrentes y mensualidades con seguimiento a fallos",
+          estado: "vivo",
+          nota: "Revisa activas y atrasadas; darlas de alta pide el consentimiento del cliente en el tablero.",
+        },
+        { texto: "Conciliación: quién pagó y quién sigue debiendo", estado: "vivo" },
+        { texto: "Facturación CFDI de lo cobrado", estado: "vivo", nota: "Modo prueba; se timbra solo al confirmarse el pago." },
+        {
+          texto: "Recordatorios, renegociación y reportes de riesgo",
+          estado: "vivo",
+          nota: "Los recordatorios se mandan por WhatsApp o Voz IA desde el tablero.",
+        },
+        { texto: "Compras y pago a proveedores con comprobante", estado: "proximamente" },
+        { texto: "Nómina y pago de servicios (renta, luz, agua)", estado: "proximamente" },
+      ],
+      diferenciador:
+        "En otros proyectos la voz es del comerciante dictando o del cliente pidiendo una venta. En Saldado la IA habla con el deudor, negocia el plan y persigue la deuda hasta que queda saldada.",
+      cierre: "Los demás generan un cobro. Saldado persigue la deuda hasta que queda saldada.",
+    },
     body: [
       "El conector es para IA de escritorio y terminal (Claude Desktop, Claude Code, Cursor, Antigravity): pegas el enlace una vez y la IA consulta saldos y genera cobros CoDi desde el primer mensaje.",
       "En el chat web de esas IA no se conecta igual. Si estás en el navegador, usa Saldado AI: nuestra propia IA que cobra y negocia por ti aquí mismo.",
