@@ -22,12 +22,13 @@ import {
   herramientasModelo,
 } from "@/lib/saldado-ai/herramientas";
 import { COOKIE_JURADO, estadoCodigoJurado, tokenJuradoValido } from "@/lib/saldado-ai/jurado";
+import { interpretarOrdenCobroNuevo, limpiarTranscripcionVoz, MAX_MENSAJE_SALDADO_AI } from "@/lib/saldado-ai/voz";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const Cuerpo = z.object({
-  mensaje: z.string().trim().min(1).max(600),
+  mensaje: z.string().trim().min(1).max(MAX_MENSAJE_SALDADO_AI),
   historial: z
     .array(
       z.object({
@@ -91,10 +92,32 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const parsed = Cuerpo.safeParse(await req.json().catch(() => null));
+  const crudo = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  // Historial/contexto largos o un último cobro viejo no deben tumbar una
+  // nota de voz válida: se recortan/descartan antes de validar el mensaje.
+  const saneado = crudo && typeof crudo === "object" ? { ...crudo } : crudo;
+  if (saneado && typeof saneado === "object") {
+    if (typeof saneado.mensaje === "string") saneado.mensaje = limpiarTranscripcionVoz(saneado.mensaje);
+    if (Array.isArray(saneado.historial)) {
+      saneado.historial = saneado.historial.slice(-12).map((t) => {
+        const turno = t && typeof t === "object" ? (t as Record<string, unknown>) : {};
+        return {
+          rol: turno.rol === "asistente" ? "asistente" : "usuario",
+          texto: typeof turno.texto === "string" ? turno.texto.slice(0, 2000) : "",
+          contexto: typeof turno.contexto === "string" ? turno.contexto.slice(0, 3000) : undefined,
+        };
+      });
+    }
+    if (typeof saneado.ultimoCobroId !== "string" || !/^[0-9a-f-]{36}$/i.test(saneado.ultimoCobroId)) {
+      delete saneado.ultimoCobroId;
+    }
+    const uc = saneado.ultimoCobro as Record<string, unknown> | undefined;
+    if (!uc || typeof uc.cobroId !== "string" || !/^[0-9a-f-]{36}$/i.test(uc.cobroId)) delete saneado.ultimoCobro;
+  }
+  const parsed = Cuerpo.safeParse(saneado);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Escribe un mensaje de hasta 600 caracteres." },
+      { error: "No pude leer ese mensaje. Quedó en el cuadro para corregirlo y reintentar; si es muy largo, acórtalo un poco." },
       { status: 400 },
     );
   }
@@ -174,6 +197,46 @@ export async function POST(req: NextRequest) {
   const juradoCookie = tokenJuradoValido(req.cookies.get(COOKIE_JURADO)?.value);
   const jurado = juradoCookie ? "ok" : await estadoCodigoJurado(parsed.data.codigoJurado, ip);
   const conPush = jurado === "ok";
+  const ordenNueva = interpretarOrdenCobroNuevo(parsed.data.mensaje);
+  if (ordenNueva?.telefono) {
+    const entrada = {
+      clienteNombre: ordenNueva.clienteNombre,
+      concepto: ordenNueva.concepto,
+      montoPesos: ordenNueva.montoPesos,
+      metodo: "pn",
+      telefono: ordenNueva.telefono,
+    };
+    if (!conPush) {
+      return NextResponse.json({
+        respuesta:
+          "Para mandar el aviso Push CoDi a ese número primero activa el código de jurado con el botón «¿Tienes código de jurado?» abajo del chat. El código está documentado en las instrucciones de entrega del Portal del Hackatón. No generé ningún cobro por enlace en su lugar.",
+        pasos: [],
+        contexto: "",
+        jurado,
+      });
+    }
+    try {
+      const resultado = await ejecutarHerramienta(
+        sb, origin, ip, "saldado_generar_cobro_codi", entrada, true,
+        { mensaje: parsed.data.mensaje, ultimoCobroId: parsed.data.ultimoCobroId, ultimoCobro: parsed.data.ultimoCobro },
+      ) as Record<string, unknown>;
+      const ref = resultado.numRef != null ? String(resultado.numRef) : "sin referencia";
+      return NextResponse.json({
+        respuesta: `Listo, creé la cuenta de ${ordenNueva.clienteNombre} y el aviso Push CoDi por $${ordenNueva.montoPesos.toFixed(2)} MXN salió al número indicado. Referencia ${ref}. No es SMS ni WhatsApp. Cuando pague, pregunta «¿ya pagó?» y reviso esa referencia exacta.`,
+        pasos: [{ nombre: "saldado_generar_cobro_codi", entrada, ok: true, resultado }],
+        contexto: `saldado_generar_cobro_codi: ${JSON.stringify(resultado)}`.slice(0, 3000),
+        jurado,
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "No pude generar el cobro.";
+      return NextResponse.json({
+        respuesta: `No pude crear la cuenta de ${ordenNueva.clienteNombre} ni mandar el Push: ${msg} Tu mensaje quedó en el chat para reintentar.`,
+        pasos: [{ nombre: "saldado_generar_cobro_codi", entrada, ok: false, resultado: msg }],
+        contexto: "",
+        jurado,
+      });
+    }
+  }
   try {
     const r = await conversar(historial, parsed.data.mensaje, {
       llamarModelo,

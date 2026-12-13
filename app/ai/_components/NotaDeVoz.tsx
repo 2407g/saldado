@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { MENSAJES_MICROFONO, entornoNavegador, pedirMicrofono } from "./permisoMicrofono";
+import { limpiarTranscripcionVoz } from "@/lib/saldado-ai/voz";
 
 interface AlternativaVoz {
   transcript: string;
@@ -113,20 +114,27 @@ export default function NotaDeVoz({ grande = false, deshabilitado = false, onPar
     rec.onresult = (e) => {
       let texto = "";
       for (let i = 0; i < e.results.length; i++) texto += e.results[i]?.[0]?.transcript ?? "";
-      textoRef.current = texto.trim();
+      textoRef.current = limpiarTranscripcionVoz(texto);
       onParcial(textoRef.current);
     };
     let fallo = false;
     rec.onerror = (e) => {
       if (e.error === "aborted") return;
       fallo = true;
-      onAviso(ERRORES[e.error] ?? "No pude escucharte. Intenta otra vez o escribe.");
+      // Conserva lo transcrito en el cuadro para corregir/reintentar.
+      if (textoRef.current) onParcial(textoRef.current);
+      onAviso((ERRORES[e.error] ?? "No pude escucharte.") + " Tu transcripción quedó en el cuadro para reintentar.");
     };
     rec.onend = () => {
       setEscuchando(false);
-      if (!fallo) onAviso(null);
       recRef.current = null;
+      if (fallo) {
+        if (textoRef.current) onParcial(textoRef.current);
+        return;
+      }
+      onAviso(null);
       if (textoRef.current) onFinal(textoRef.current);
+      else onAviso("No te escuché. Toca el micrófono e intenta otra vez, o escribe la orden.");
     };
     recRef.current = rec;
     onAviso("Escuchando… habla y toca el botón para enviar.");

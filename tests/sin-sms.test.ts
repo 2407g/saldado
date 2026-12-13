@@ -68,7 +68,8 @@ describe("sin SMS", () => {
       canal: "whatsapp",
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const body = String(fetchMock.mock.calls[0]?.[1]?.body ?? "");
+    const llamada = fetchMock.mock.calls[0] as unknown as [unknown, { body?: unknown }] | undefined;
+    const body = String(llamada?.[1]?.body ?? "");
     expect(decodeURIComponent(body)).toContain("To=whatsapp:");
     expect(decodeURIComponent(body)).toContain("From=whatsapp:");
   });

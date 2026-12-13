@@ -22,6 +22,7 @@ import { HERRAMIENTA_ESCRITURA_PUBLICA, PUBLIC_TOOLS, prepararArgsPublicos } fro
 import { checkRateLimit } from "@/lib/rate-limit";
 import { CONSULTAS, NOMBRES_CONSULTAS, ejecutarConsulta, fechaMx } from "./consultas";
 import { revisarCupoPush } from "./jurado";
+import { extraerTelefonoDictado, interpretarOrdenCobroNuevo } from "./voz";
 
 /** Definición de herramienta en el formato de la Messages API de Anthropic. */
 export interface HerramientaModelo {
@@ -212,21 +213,9 @@ export function telefonoPush(conPush: boolean, nombre: string, input: Record<str
   return tel.slice(-10);
 }
 
-/** Extrae un celular MX de 10 dígitos escrito por el usuario (con o sin +52, espacios o guiones). */
+/** Extrae un celular MX de 10 dígitos escrito o dictado, sin confundirlo con el monto. */
 export function extraerTelefono(texto: string): string | undefined {
-  const limpio = texto.replace(/[^\d+]/g, " ");
-  for (const candidato of limpio.split(/\s+/)) {
-    const digitos = candidato.replace(/\D/g, "");
-    if (/^(52)?\d{10}$/.test(digitos)) return digitos.slice(-10);
-  }
-  // Dictado por voz: dígitos separados por espacios, p. ej. "55 12 34 56 78" ya cubierto arriba por grupos;
-  // si vienen pegados a palabras, busca la corrida larga.
-  const corrida = texto.replace(/\D/g, " ").match(/(?:52\s*)?(?:\d[\s-]?){10}/);
-  if (corrida) {
-    const digitos = corrida[0].replace(/\D/g, "");
-    if (/^(52)?\d{10}$/.test(digitos)) return digitos.slice(-10);
-  }
-  return undefined;
+  return extraerTelefonoDictado(texto);
 }
 
 /** ¿El usuario pidió aviso Push al celular (y no solo enlace/QR)? */
@@ -235,7 +224,7 @@ export function pidePush(texto: string): boolean {
   const niegaPush = /\bno\s+(por\s+)?push\b|\bsin\s+push\b|\bno\s+.*\baviso\b/.test(t);
   if (niegaPush) return false;
   if (/\b(enlace|link|qr)\b/.test(t) && !/push|aviso|notificaci/.test(t)) return false;
-  return /push|aviso al celular|notificaci|m[aá]ndale el cobro|al (n[uú]mero|celular|tel[eé]fono)/.test(t);
+  return /push|aviso al celular|notificaci|m[aá]ndale el cobro|(?:al|el) (n[uú]mero|celular|tel[eé]fono)/.test(t);
 }
 
 export const MENSAJE_SIN_CODIGO_JURADO =
@@ -254,6 +243,17 @@ export function resolverCanalCobro(
   mensaje: string,
 ): { telefono?: string; input: Record<string, unknown> } {
   if (nombre !== HERRAMIENTA_ESCRITURA_PUBLICA) return { input };
+  const ordenNueva = interpretarOrdenCobroNuevo(mensaje);
+  if (ordenNueva) {
+    input = {
+      ...input,
+      cuentaId: undefined,
+      clienteNombre: ordenNueva.clienteNombre,
+      concepto: typeof input.concepto === "string" && input.concepto.trim() ? input.concepto : ordenNueva.concepto,
+      montoPesos: ordenNueva.montoPesos,
+      telefono: ordenNueva.telefono ?? input.telefono,
+    };
+  }
   const telMensaje = extraerTelefono(mensaje);
   const telInput = typeof input.telefono === "string" ? extraerTelefono(input.telefono) : undefined;
   const telefono = telMensaje ?? telInput;

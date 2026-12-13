@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRightIcon, SaldadoLogo } from "@/components/Icons";
 import { esOrden } from "@/lib/saldado-ai/orden";
+import { limpiarTranscripcionVoz, MAX_MENSAJE_SALDADO_AI } from "@/lib/saldado-ai/voz";
 import CodigoJurado from "./CodigoJurado";
 import NotaDeVoz from "./NotaDeVoz";
 import OrdenCompleta from "./OrdenCompleta";
@@ -142,7 +143,7 @@ export default function SaldadoAiChat({
   }, [turnos, pensando]);
 
   async function enviar(mensaje: string, voz = false) {
-    const limpio = mensaje.trim();
+    const limpio = limpiarTranscripcionVoz(mensaje);
     if (!limpio || pensando) return;
     const historial = turnos
       .filter((t) => !t.error)
@@ -173,6 +174,8 @@ export default function SaldadoAiChat({
       const cobroNuevo = recordarCobro(data.pasos ?? []);
       if (cobroNuevo) setUltimoCobro(cobroNuevo);
       if (!res.ok || !data.respuesta) {
+        setTexto(limpio);
+        setAviso("No se envió. Tu mensaje quedó en el cuadro para reintentar.");
         setTurnos((prev) => [
           ...prev,
           {
@@ -193,6 +196,8 @@ export default function SaldadoAiChat({
         ]);
       }
     } catch {
+      setTexto(limpio);
+      setAviso("No se envió. Tu mensaje quedó en el cuadro para reintentar.");
       setTurnos((prev) => [
         ...prev,
         {
@@ -217,7 +222,7 @@ export default function SaldadoAiChat({
     .flatMap((t) => t.pasos ?? []);
 
   const vozProps = {
-    onParcial: (t: string) => setTexto(t),
+    onParcial: (t: string) => setTexto(limpiarTranscripcionVoz(t)),
     onFinal: (t: string) => void enviar(t, true),
     onAviso: setAviso,
   };
@@ -335,7 +340,7 @@ export default function SaldadoAiChat({
             value={texto}
             onChange={(e) => setTexto(e.target.value)}
             placeholder="Escribe o manda una nota de voz"
-            maxLength={600}
+            maxLength={MAX_MENSAJE_SALDADO_AI}
             aria-label="Mensaje para Saldado AI"
             disabled={pensando}
           />
