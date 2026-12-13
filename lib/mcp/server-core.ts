@@ -19,6 +19,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { iniciarLlamadaVapi } from "@/lib/vapi/call";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
 import { esCuentaDePrueba, aliasNombreCliente, limpiarNombreLibreMcp, validarMontoNuevaCuentaMcp } from "@/lib/demo-filtro";
+import { autorizarPushMcpPublico, esMetodoPush, TOPE_PUSH_MCP_PESOS } from "./push-jurado";
 export { MCP_TOOLS, type McpToolDef } from "./tools-catalog";
 
 const UuidSchema = z.string().uuid();
@@ -36,12 +37,11 @@ export async function executeMcpTool(
   publicMode = false,
   // Solo el chat del tablero demo: número que el visitante escribió para el Push (nunca el guardado, nunca SMS).
   telefonoPushVisitante?: string,
+  ipCliente = "mcp",
 ): Promise<unknown> {
   const negCandidate = typeof rawArgs.negocioId === "string" ? rawArgs.negocioId : negocioIdDefault;
   const negocioId = UuidSchema.safeParse(negCandidate).success ? negCandidate : DEMO_NEGOCIO_ID;
-
   let result: unknown;
-
   switch (toolName) {
     case "saldado_listar_cartera": {
       let q = sb
@@ -50,11 +50,9 @@ export async function executeMcpTool(
         .eq("negocio_id", negocioId)
         .order("creado_el", { ascending: false })
         .limit(25);
-
       if (typeof rawArgs.estatus === "string") q = q.eq("estatus", rawArgs.estatus);
       const { data, error } = await q;
       if (error) throw new Error(error.message);
-
       result = {
         negocioId,
         // Mismo filtro que la cartera pública de /demo: las cuentas efímeras
@@ -81,13 +79,16 @@ export async function executeMcpTool(
       };
       break;
     }
-
     case "saldado_generar_cobro_codi": {
-      const metodo = rawArgs.metodo === "pn" ? "pn" : rawArgs.metodo === "enlace" ? "enlace" : "qr";
+      const metodo = esMetodoPush(rawArgs.metodo) ? "pn" : rawArgs.metodo === "enlace" ? "enlace" : "qr";
+      // Push público MCP: código dedicado+teléfono+tope+cupos antes de crear
+      // nada; sin código, error claro (nunca QR silencioso). Saldado AI ya
+      // autorizó con cookie (telefonoPushVisitante) y no revalida.
+      const telPushMcp = metodo === "pn" && publicMode && !telefonoPushVisitante
+        ? await autorizarPushMcpPublico(rawArgs, ipCliente) : null;
       let cuentaId = typeof rawArgs.cuentaId === "string" && UuidSchema.safeParse(rawArgs.cuentaId).success
         ? rawArgs.cuentaId
         : null;
-
       if (!cuentaId) {
         const clienteNombre = typeof rawArgs.clienteNombre === "string" ? limpiarNombreLibreMcp(rawArgs.clienteNombre) : "";
         const concepto = typeof rawArgs.concepto === "string" ? rawArgs.concepto.trim() : "";
@@ -113,7 +114,6 @@ export async function executeMcpTool(
         if (error || !nueva) throw new Error(error?.message ?? "No se pudo crear la cuenta");
         cuentaId = String(nueva.id);
       }
-
       // Sin el filtro de negocio_id, cualquier caller (público o con key de
       // OTRO negocio) podía pasar el cuentaId de un tercero y generar un
       // cobro real sobre una cuenta que no le pertenece (IDOR). `negocioId`
@@ -126,16 +126,13 @@ export async function executeMcpTool(
         .eq("id", cuentaId)
         .eq("negocio_id", negocioId)
         .maybeSingle();
-
       if (!cuenta) throw new Error("Cuenta no encontrada");
       const saldo = Math.max(0, Number(cuenta.monto_centavos) - Number(cuenta.pagado_centavos ?? 0));
       if (cuenta.estatus === "pagada" || saldo <= 0) {
         throw new Error("La cuenta ya está liquidada al 100%.");
       }
-
       const negocio = await getNegocioConfig(String(cuenta.negocio_id));
       if (!negocio?.peyApiKey) throw new Error("El negocio no tiene PEY_API_KEY activa.");
-
       const montoReq = Number(rawArgs.montoPesos ?? 0);
       const montoCentavos =
         Number.isFinite(montoReq) && montoReq > 0 ? Math.min(saldo, Math.round(montoReq * 100)) : saldo;
@@ -145,8 +142,11 @@ export async function executeMcpTool(
       // (María/Juan), no del visitante anónimo que está llamando la API.
       const savedTel = publicMode ? null : decryptPhone((cuenta.cliente_tel as string | null) ?? null);
       const phone = publicMode
-        ? (telefonoPushVisitante ? normalizeMexicanPhone(telefonoPushVisitante) : null)
+        ? normalizeMexicanPhone(telPushMcp ?? telefonoPushVisitante ?? "")
         : normalizeMexicanPhone(typeof rawArgs.telefono === "string" ? rawArgs.telefono : String(savedTel ?? ""));
+      if (metodo === "pn" && publicMode && montoCentavos > TOPE_PUSH_MCP_PESOS * 100) {
+        throw new Error(`Push CoDi tiene tope de $${TOPE_PUSH_MCP_PESOS} por cobro en la demo. Indica montoPesos de $${TOPE_PUSH_MCP_PESOS} o menos; no se generó QR ni enlace.`);
+      }
       if (metodo === "pn" && !phone?.local10) {
         throw new Error("Push CoDi (pn) requiere un teléfono mexicano válido de 10 dígitos.");
       }

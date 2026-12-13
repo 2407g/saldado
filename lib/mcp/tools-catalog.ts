@@ -27,16 +27,21 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: "saldado_generar_cobro_codi",
     description:
-      "Genera un cobro CoDi real vía pey (QR, Push a 10 dígitos o enlace) sobre una cuenta existente o creando una nueva.",
+      "Genera un cobro CoDi real vía pey desde cualquier cliente MCP (Claude, Cursor, ChatGPT, Gemini, Grok, terminal o agente propio): QR o enlace explícitos, o Push CoDi al celular con metodo pn + telefono destino + codigoJurado dedicado válido (código del Portal del Hackatón; tope $100, 3/día por número, 20/día). Sin código válido devuelve error claro y NO genera QR/enlace en su lugar.",
     inputSchema: {
       type: "object",
       properties: {
         cuentaId: { type: "string", description: "UUID de cuenta existente." },
         clienteNombre: { type: "string", description: "Nombre del deudor si se crea cuenta nueva." },
-        telefono: { type: "string", description: "Teléfono mexicano (10 dígitos) para Push CoDi." },
+        telefono: { type: "string", description: "Celular mexicano destino (10 dígitos), requerido para Push CoDi (metodo pn)." },
+        codigoJurado: {
+          type: "string",
+          description:
+            "Código de jurado del Portal, SOLO en este parámetro dedicado y solo para metodo pn. No lo pongas en texto libre ni en otros campos.",
+        },
         concepto: { type: "string", description: "Concepto del cobro si se crea cuenta nueva." },
         montoPesos: { type: "number", description: "Monto en pesos MXN (opcional si usa saldo de cuenta)." },
-        metodo: { type: "string", enum: ["qr", "pn", "enlace"], default: "qr" },
+        metodo: { type: "string", enum: ["qr", "pn", "push", "enlace"], default: "qr", description: "qr/enlace explícitos, o pn (push) para aviso Push CoDi al celular." },
       },
     },
   },

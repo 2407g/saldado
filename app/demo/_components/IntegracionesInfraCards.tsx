@@ -136,9 +136,11 @@ export default function IntegracionesInfraCards({
           <span className="badge badge-vigente">{mcpConnected ? "API key activa" : "Sin key: modo demo público"}</span>
         </div>
         <p className="hint" style={{ fontSize: 11.5, margin: "8px 0" }}>
-          Conecta esta URL directo en Claude Web (Configuración → Conectores → Personalizado) sin clonar nada ni
-          pedir una llave: consulta la cartera, el estatus de pago y genera un cobro CoDi real (QR/enlace). Nunca
-          dispara WhatsApp ni Voz IA sin API key de comercio — esas se prueban en vivo directo en /demo.
+          Cualquier IA se conecta copiando este enlace (Claude, Cursor, ChatGPT, Gemini, Grok o tu agente MCP) sin
+          clonar nada ni pedir una llave: consulta la cartera, el estatus de pago y genera un cobro CoDi real por
+          QR/enlace explícitos, o Push CoDi al celular con metodo pn + telefono + el código de jurado del Portal en
+          el parámetro dedicado codigoJurado (tope $100, 3/día por número, 20/día; sin código válido no manda Push
+          ni lo cambia por QR en silencio). Nunca dispara WhatsApp ni Voz IA sin API key de comercio.
         </p>
         <div className="kv">
           <span>Endpoint remoto</span>

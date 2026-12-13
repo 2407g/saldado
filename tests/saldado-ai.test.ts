@@ -56,16 +56,18 @@ describe("Saldado AI — ciclo del agente", () => {
 });
 
 describe("Saldado AI — candados del modo público", () => {
-  it("fuerza el negocio demo, quita el teléfono y cambia Push por QR", () => {
-    const { args, aviso } = prepararArgsPublicos("saldado_generar_cobro_codi", {
-      negocioId: "otro",
-      telefono: "5512345678",
-      metodo: "pn",
+  it("fuerza el negocio demo; Push conserva teléfono+código para validar en servidor, QR los quita", () => {
+    const push = prepararArgsPublicos("saldado_generar_cobro_codi", {
+      negocioId: "otro", telefono: "5512345678", metodo: "pn", codigoJurado: "x",
     });
-    expect(args.negocioId).toBe(DEMO_NEGOCIO_ID);
-    expect(args.telefono).toBeUndefined();
-    expect(args.metodo).toBe("qr");
-    expect(aviso).toBeTruthy();
+    expect(push.args.negocioId).toBe(DEMO_NEGOCIO_ID);
+    expect(push.args).toMatchObject({ metodo: "pn", telefono: "5512345678", codigoJurado: "x" });
+    const qr = prepararArgsPublicos("saldado_generar_cobro_codi", {
+      negocioId: "otro", telefono: "5512345678", metodo: "qr", codigoJurado: "x",
+    });
+    expect(qr.args.telefono).toBeUndefined();
+    expect(qr.args.codigoJurado).toBeUndefined();
+    expect(qr.aviso).toBeTruthy();
   });
 
   it("el modelo ve las 3 públicas, negociar y las 3 consultas de lectura, sin teléfono ni Push", () => {

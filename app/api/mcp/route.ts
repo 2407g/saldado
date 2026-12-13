@@ -10,8 +10,10 @@
  *     - SIN key ("modo demo público", para que cualquier juez conecte desde
  *       Claude Web sin pedir nada): solo `saldado_listar_cartera`,
  *       `saldado_estatus_pago` y `saldado_generar_cobro_codi` en QR/enlace
- *       (nunca Push CoDi ni envío de WhatsApp — se ignora cualquier
- *       `telefono`), siempre forzado a `DEMO_NEGOCIO_ID` sin importar lo que
+ *       explícitos, o Push CoDi (pn) solo con `telefono` destino +
+ *       `codigoJurado` dedicado válido (tope $100, 3/día/número, 20/día;
+ *       sin código: error claro, nunca QR silencioso). Nunca WhatsApp.
+ *       Siempre forzado a `DEMO_NEGOCIO_ID` sin importar lo que
  *       pida el argumento o el header, y con un límite de escritura propio
  *       más estricto. `saldado_agendar_llamada_voz`, `saldado_timbrar_recibo`
  *       y `saldado_conectar_crm` siguen exigiendo key real.
@@ -59,7 +61,7 @@ export async function GET(req: NextRequest) {
     endpoint: `${origin}/api/mcp`,
     tools: MCP_TOOLS.map((t) => ({ name: t.name, description: t.description })),
     auth:
-      "Sin Authorization: modo demo público (solo lectura + QR/enlace CoDi, cero WhatsApp/Voz, scoped a la cartera demo). " +
+      "Sin Authorization: modo demo público para cualquier cliente MCP (lectura + QR/enlace explícitos, o Push CoDi con telefono + codigoJurado del Portal, tope $100 y cupos diarios; cero WhatsApp/Voz, cartera demo). " +
       "Con Authorization: Bearer <SALDADO_MCP_API_KEY> (o key de negocio generada en /demo → Integraciones): las 6 herramientas completas.",
   });
 }
@@ -204,7 +206,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const origin = resolvePublicOrigin(req.nextUrl.origin);
-    const data = await executeMcpTool(sb, negocioId, origin, toolName, args, !authorized);
+    const data = await executeMcpTool(sb, negocioId, origin, toolName, args, !authorized, undefined, clientIp(req.headers));
     const payload = aviso && data && typeof data === "object" ? { ...(data as Record<string, unknown>), aviso } : data;
     return NextResponse.json({
       jsonrpc: "2.0",

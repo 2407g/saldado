@@ -4,7 +4,10 @@
  *
  * - Solo 3 herramientas: listar cartera, estatus de pago y generar cobro CoDi.
  * - Siempre la cartera demo (`DEMO_NEGOCIO_ID`), ignore lo que pida el argumento.
- * - Nunca teléfono, Push CoDi, WhatsApp ni SMS: solo QR o enlace.
+ * - QR/enlace explícitos sin teléfono ni código. Push (pn) solo con teléfono
+ *   destino + `codigoJurado` dedicado, validado en servidor (push-jurado.ts):
+ *   sin código válido hay error claro, nunca degradación silenciosa a QR.
+ * - Nunca WhatsApp ni SMS en modo público.
  */
 import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
 
@@ -32,14 +35,20 @@ export function prepararArgsPublicos(toolName: string, raw: Record<string, unkno
   let aviso: string | null = null;
 
   if (toolName === HERRAMIENTA_ESCRITURA_PUBLICA) {
-    if (typeof args.telefono === "string" && args.telefono.trim()) {
-      aviso = "Modo demo público: se ignoró el teléfono (sin WhatsApp/Push sin API key de comercio); se generó QR/enlace.";
+    if (args.metodo === "pn" || args.metodo === "push") {
+      // Push público: se conserva teléfono + codigoJurado para validarlos en
+      // servidor. Si el código falta o es inválido, push-jurado.ts lanza un
+      // error claro; aquí NO se convierte a QR/enlace en silencio.
+      args.metodo = "pn";
+    } else {
+      if (typeof args.telefono === "string" && args.telefono.trim()) {
+        aviso = "Modo demo público: QR/enlace no usan teléfono; se ignoró. Para Push pide metodo pn con telefono y codigoJurado.";
+      }
+      delete args.telefono;
+      delete args.codigoJurado;
     }
-    delete args.telefono;
-    if (args.metodo === "pn") {
-      args.metodo = "qr";
-      aviso ??= "Modo demo público: Push CoDi requiere API key de comercio; se generó QR en su lugar.";
-    }
+  } else {
+    delete args.codigoJurado;
   }
   return { args, aviso };
 }
