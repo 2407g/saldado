@@ -216,6 +216,8 @@ export function extraerTelefono(texto: string): string | undefined {
 /** ¿El usuario pidió aviso Push al celular (y no solo enlace/QR)? */
 export function pidePush(texto: string): boolean {
   const t = texto.toLowerCase();
+  const niegaPush = /\bno\s+(por\s+)?push\b|\bsin\s+push\b|\bno\s+.*\baviso\b/.test(t);
+  if (niegaPush) return false;
   if (/\b(enlace|link|qr)\b/.test(t) && !/push|aviso|notificaci/.test(t)) return false;
   return /push|aviso al celular|notificaci|m[aá]ndale el cobro|al (n[uú]mero|celular|tel[eé]fono)/.test(t);
 }
