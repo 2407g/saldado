@@ -262,7 +262,7 @@ export function elegirCobroHistorial<T extends CobroHistorial>(
   mensaje: string,
   ultimoCobroId?: string,
 ): T | undefined {
-  const refs = mensaje.match(/\b\d{6,}\b/g) ?? [];
+  const refs: string[] = mensaje.match(/\b\d{6,}\b/g) ?? [];
   const porRef = cobros.find((c) => refs.includes(String(c.num_ref ?? "")));
   if (porRef) return porRef;
   const montos = [...mensaje.matchAll(/\$\s*(\d+(?:\.\d{1,2})?)/g)].map((m) => Math.round(Number(m[1]) * 100));
