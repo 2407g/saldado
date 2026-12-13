@@ -148,6 +148,8 @@ export default function SaldadoAiChat({
     }
   }
 
+  // Dentro del tablero ya hay un <main>; ahí el cuerpo del chat es un div.
+  const Cuerpo = incrustado ? "div" : "main";
   let ultimaOrden = -1;
   turnos.forEach((t, i) => {
     if (t.pasos && esOrden(t.pasos)) ultimaOrden = i;
@@ -179,7 +181,7 @@ export default function SaldadoAiChat({
         </header>
       )}
 
-      <main className="sai-main">
+      <Cuerpo className="sai-main">
         {turnos.length === 0 ? (
           <section className="sai-hola">
             <div className="sai-voz-hero">
@@ -262,7 +264,7 @@ export default function SaldadoAiChat({
           ) : null}
           <div ref={finRef} />
         </div>
-      </main>
+      </Cuerpo>
 
       <footer className="sai-pie">
         <form
