@@ -52,3 +52,22 @@
 .sai-incrustado { min-height: 100%; border-radius: 16px; border: 1px solid var(--sai-line); }
 .sai-incrustado .sai-hola { padding-top: 2vh; }
 .sai-incrustado .sai-pie { border-radius: 0 0 16px 16px; }
+
+/* Punto 8 del wizard: orden de ejemplo y usos de Saldado AI. */
+.cc-sai-usos { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 12px; }
+.cc-sai-ejemplo { margin: 0; padding: 12px 14px; border-left: 3px solid var(--cc-gold); border-radius: 0 10px 10px 0; background: var(--cc-gold-soft); color: var(--cc-text); font-size: 14px; line-height: 1.45; font-style: italic; }
+.cc-sai-explica { margin: 0; font-size: 13px; color: var(--cc-muted); line-height: 1.5; }
+.cc-sai-probar { align-self: flex-start; font-size: 13px; font-weight: 700; color: var(--cc-gold); text-decoration: none; }
+.cc-sai-probar:hover { text-decoration: underline; }
+.cc-sai-subtitulo { margin: 4px 0 0; font-size: 13px; font-weight: 700; color: var(--cc-text); }
+.cc-sai-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cc-sai-uso { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--cc-border); border-radius: 10px; font-size: 13px; color: var(--cc-text); }
+.cc-sai-uso-texto { display: flex; flex-direction: column; gap: 2px; line-height: 1.4; }
+.cc-sai-uso-texto small { font-size: 11.5px; color: var(--cc-muted); }
+.cc-sai-marca { flex: none; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.cc-sai-vivo .cc-sai-marca { color: var(--cc-ok); background: var(--cc-ok-soft); }
+.cc-sai-proximamente .cc-sai-marca { color: var(--cc-muted); border: 1px dashed var(--cc-border-strong); }
+.cc-sai-proximamente .cc-sai-uso-texto { color: var(--cc-muted); }
+.cc-sai-dif { margin: 2px 0 0; font-size: 13px; color: var(--cc-muted); line-height: 1.5; }
+.cc-sai-dif b { color: var(--cc-text); }
+.cc-sai-cierre { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--cc-gold); line-height: 1.4; }
