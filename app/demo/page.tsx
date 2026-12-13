@@ -15,6 +15,18 @@ import type { PlanResumen } from "./_components/types";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Lee una variable del servidor sin tumbar el tablero si falta (por ejemplo en
+ * una vista previa sin llaves): el canal solo se marca como apagado.
+ */
+function hayVariable(leer: () => unknown): boolean {
+  try {
+    return Boolean(leer());
+  } catch {
+    return false;
+  }
+}
+
 export default async function DemoPage() {
   let cuentas: Cuenta[] = [];
   let initialPlanesByCuenta: Record<string, PlanResumen> = {};
@@ -24,11 +36,11 @@ export default async function DemoPage() {
   let configured = true;
 
   const channels: ChannelStatus = {
-    codiLive: Boolean(serverEnv.peyApiKey),
-    cfdiFacturapi: Boolean(serverEnv.facturapiKey),
-    claudeIa: Boolean(serverEnv.anthropicKey),
-    vozVapi: Boolean(serverEnv.vapiApiKey && serverEnv.vapiPhoneNumberId),
-    mensajeriaTwilio: isTwilioConfigured(),
+    codiLive: hayVariable(() => serverEnv.peyApiKey),
+    cfdiFacturapi: hayVariable(() => serverEnv.facturapiKey),
+    claudeIa: hayVariable(() => serverEnv.anthropicKey),
+    vozVapi: hayVariable(() => serverEnv.vapiApiKey && serverEnv.vapiPhoneNumberId),
+    mensajeriaTwilio: hayVariable(() => isTwilioConfigured()),
   };
 
   try {

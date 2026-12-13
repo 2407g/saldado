@@ -80,3 +80,17 @@ describe("/api/mcp con Streamable HTTP", () => {
     expect((await DELETE()).status).toBe(405);
   });
 });
+
+describe("pasos dentro de cada IA", () => {
+  it("no dependen de un botón que copie y abra a la vez", () => {
+    for (const c of CLIENTES_IA) {
+      for (const p of c.pasos) expect(p).not.toMatch(/botón de abajo/i);
+    }
+  });
+
+  it("cada IA web dice dónde pegar el enlace", () => {
+    for (const c of CLIENTES_IA.filter((x) => x.abrirUrl)) {
+      expect(c.pasos.some((p) => /pega el enlace/i.test(p))).toBe(true);
+    }
+  });
+});

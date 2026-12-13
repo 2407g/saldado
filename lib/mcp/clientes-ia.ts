@@ -9,8 +9,8 @@
  * - Grok:    https://docs.grok.com/grok/connectors
  *
  * Ninguna de las cuatro acepta hoy un enlace que agregue el servidor por sí
- * solo, así que el botón "abrir" copia la URL y abre la pantalla exacta donde
- * se pega. Las terminales (Claude Code, Gemini CLI) sí lo agregan con una línea.
+ * solo: la persona copia la URL (paso 1), abre la pantalla exacta (paso 2) y
+ * la pega siguiendo estos pasos (paso 3). Las terminales (Claude Code, Gemini CLI) sí lo agregan con una línea.
  */
 
 export type ClienteIaId = "claude" | "chatgpt" | "gemini" | "grok" | "terminal";
@@ -20,6 +20,7 @@ export interface ClienteIa {
   nombre: string;
   /** Pantalla donde se pega la URL (nula en la pestaña de terminal). */
   abrirUrl: string | null;
+  /** Lo que se hace ya dentro de la app, después de copiar el enlace y abrirla. */
   pasos: string[];
   /** Límite real que conviene saber antes de intentarlo. */
   nota?: string;
@@ -31,7 +32,6 @@ export const CLIENTES_IA: ClienteIa[] = [
     nombre: "Claude",
     abrirUrl: "https://claude.ai/customize/connectors",
     pasos: [
-      "Toca el botón de abajo: copia el enlace y abre Conectores en Claude.",
       "Elige «Agregar conector personalizado» (Add custom connector).",
       "Pega el enlace. Si pregunta cómo iniciar sesión, elige «Sin inicio de sesión».",
       "Toca «Agregar» y, en un chat, actívalo en + → Conectores.",
@@ -43,7 +43,6 @@ export const CLIENTES_IA: ClienteIa[] = [
     nombre: "ChatGPT",
     abrirUrl: "https://chatgpt.com/plugins",
     pasos: [
-      "Toca el botón de abajo: copia el enlace y abre ChatGPT.",
       "Toca + y elige «Add custom MCP server».",
       "Ponle de nombre Saldado y pega el enlace en Server URL.",
       "En autenticación elige «No authentication», acepta el aviso, toca «Create as a plugin» e instálalo.",
@@ -55,7 +54,6 @@ export const CLIENTES_IA: ClienteIa[] = [
     nombre: "Gemini",
     abrirUrl: "https://gemini.google.com/apps",
     pasos: [
-      "Toca el botón de abajo: copia el enlace y abre Apps conectadas en Gemini.",
       "En «Custom apps» toca «Add a custom app».",
       "Pega el enlace, toca «Next» y sigue los pasos.",
       "En el chat escribe @ y elige Saldado.",
@@ -67,7 +65,6 @@ export const CLIENTES_IA: ClienteIa[] = [
     nombre: "Grok",
     abrirUrl: "https://grok.com/connectors",
     pasos: [
-      "Toca el botón de abajo: copia el enlace y abre Conectores en Grok.",
       "Toca «New Connector» y elige «Custom».",
       "Pega el enlace y confirma.",
     ],

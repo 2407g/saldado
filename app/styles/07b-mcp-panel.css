@@ -90,3 +90,18 @@
   .cc-mcp-url { flex-direction: column; align-items: stretch; }
   .cc-mcp-url code { white-space: normal; word-break: break-all; }
 }
+
+/* Pasos numerados y confirmación visible de la copia */
+.cc-mcp-paso { margin: 12px 0 4px; font-weight: 600; font-size: 12.5px; }
+.cc-mcp-url code { user-select: all; -webkit-user-select: all; }
+.cc-mcp-tabs { margin-top: 4px; }
+.cc-mcp-pasos .cc-mcp-paso { margin-top: 10px; }
+.cc-mcp-aviso {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.12);
+  color: var(--cc-ok);
+  font-size: 12px;
+}
+.cc-mcp-aviso-error { background: rgba(212, 175, 55, 0.12); color: var(--cc-gold); }
