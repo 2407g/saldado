@@ -21,7 +21,7 @@ import {
   ejecutarHerramienta,
   herramientasModelo,
 } from "@/lib/saldado-ai/herramientas";
-import { estadoCodigoJurado } from "@/lib/saldado-ai/jurado";
+import { COOKIE_JURADO, estadoCodigoJurado, tokenJuradoValido } from "@/lib/saldado-ai/jurado";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -39,7 +39,10 @@ const Cuerpo = z.object({
     .max(16)
     .default([]),
   // Código de jurado: activa el aviso Push CoDi al celular (ver lib/saldado-ai/jurado.ts).
+  // Normalmente la activación vive en la cookie firmada; esto es solo compatibilidad.
   codigoJurado: z.string().trim().max(64).optional(),
+  // Último cobro recordado por este navegador, para «¿ya pagó?» tras recargar.
+  ultimoCobroId: z.string().uuid().optional(),
 });
 
 function leerLlave(): string | undefined {
@@ -159,13 +162,17 @@ export async function POST(req: NextRequest) {
         : t.texto,
   }));
 
-  const jurado = await estadoCodigoJurado(parsed.data.codigoJurado, ip);
+  const juradoCookie = tokenJuradoValido(req.cookies.get(COOKIE_JURADO)?.value);
+  const jurado = juradoCookie ? "ok" : await estadoCodigoJurado(parsed.data.codigoJurado, ip);
   const conPush = jurado === "ok";
   try {
     const r = await conversar(historial, parsed.data.mensaje, {
       llamarModelo,
       ejecutar: (nombre, entrada) =>
-        ejecutarHerramienta(sb, origin, ip, nombre, entrada, conPush),
+        ejecutarHerramienta(sb, origin, ip, nombre, entrada, conPush, {
+          mensaje: parsed.data.mensaje,
+          ultimoCobroId: parsed.data.ultimoCobroId,
+        }),
       herramientas: herramientasModelo(conPush),
       hoyIso: hoyMxIso(),
       conPush,

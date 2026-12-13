@@ -1,48 +1,49 @@
 /**
  * Botón "Código de jurado" de Saldado AI: con el código correcto se activa el
- * aviso Push CoDi al celular. El código se queda en sessionStorage (solo esta
- * pestaña) y el servidor lo revisa en cada mensaje.
+ * aviso Push CoDi al celular. La activación vive en una cookie firmada
+ * httpOnly del servidor (7 días), así sobrevive recargas y nuevas entradas
+ * sin guardar el código en claro en el navegador.
+ *
+ * El código NO se muestra en esta UI pública: está documentado en las
+ * instrucciones de entrega del Portal del Hackatón.
  */
 "use client";
 
 import { useEffect, useState } from "react";
 
-const LLAVE = "saldado-ai-jurado";
-
 const MENSAJES: Record<string, string> = {
-  incorrecto: "Ese código no es correcto.",
+  incorrecto: "Ese código no es correcto. Revisa el de las instrucciones de entrega del Portal del Hackatón.",
   bloqueado: "Demasiados intentos. Espera unos minutos.",
   apagado: "El aviso al celular no está activo en este momento.",
 };
 
-export function leerCodigoGuardado(): string | null {
-  try {
-    return window.sessionStorage.getItem(LLAVE);
-  } catch {
-    return null;
-  }
-}
-
 export default function CodigoJurado({
-  codigo,
+  activo,
   onCambio,
 }: {
-  codigo: string | null;
-  onCambio: (codigo: string | null) => void;
+  activo: boolean;
+  onCambio: (activo: boolean) => void;
 }) {
   const [abierto, setAbierto] = useState(false);
   const [valor, setValor] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [revisando, setRevisando] = useState(false);
 
+  // Al entrar o recargar, el servidor dice si la activación sigue vigente.
   useEffect(() => {
-    try {
-      if (codigo) window.sessionStorage.setItem(LLAVE, codigo);
-      else window.sessionStorage.removeItem(LLAVE);
-    } catch {
-      /* sin sessionStorage: el código vive solo en memoria */
-    }
-  }, [codigo]);
+    let vivo = true;
+    fetch("/api/saldado-ai/jurado")
+      .then((r) => r.json().catch(() => ({})))
+      .then((data: { estado?: string }) => {
+        if (vivo && data.estado === "ok") onCambio(true);
+      })
+      .catch(() => {});
+    return () => {
+      vivo = false;
+    };
+    // Solo al montar: onCambio es estable en la práctica (setState del padre).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function activar(e: React.FormEvent) {
     e.preventDefault();
@@ -57,7 +58,7 @@ export default function CodigoJurado({
       });
       const data = (await res.json().catch(() => ({}))) as { estado?: string };
       if (data.estado === "ok") {
-        onCambio(valor.trim());
+        onCambio(true);
         setAbierto(false);
         setValor("");
       } else {
@@ -70,11 +71,21 @@ export default function CodigoJurado({
     }
   }
 
-  if (codigo) {
+  async function quitar() {
+    onCambio(false);
+    try {
+      await fetch("/api/saldado-ai/jurado", { method: "DELETE" });
+    } catch {
+      /* la cookie expira sola; la UI ya quedó sin Push */
+    }
+  }
+
+  if (activo) {
     return (
       <p className="sai-jurado sai-jurado-activo" role="status">
-        Aviso al celular activado: pide el cobro con el número y le llega el Push CoDi.{" "}
-        <button type="button" className="sai-jurado-link" onClick={() => onCambio(null)}>
+        ✅ Push CoDi activado: pide el cobro con el número de celular y le llega el aviso Push
+        (tope $100 por cobro). La activación se recuerda en este navegador.{" "}
+        <button type="button" className="sai-jurado-link" onClick={quitar}>
           Quitar
         </button>
       </p>
@@ -82,7 +93,8 @@ export default function CodigoJurado({
   }
   if (!abierto) {
     return (
-      <p className="sai-jurado">
+      <p className="sai-jurado" role="status">
+        Sin código de jurado, los cobros salen por enlace o QR, no por Push.{" "}
         <button type="button" className="sai-jurado-link" onClick={() => setAbierto(true)}>
           ¿Tienes código de jurado? Activa el aviso al celular
         </button>
@@ -103,6 +115,9 @@ export default function CodigoJurado({
       <button type="submit" className="sai-jurado-boton" disabled={revisando || !valor.trim()}>
         {revisando ? "Revisando…" : "Activar"}
       </button>
+      <span className="sai-jurado-ayuda">
+        El código está en las instrucciones de entrega del Portal del Hackatón.
+      </span>
       {error ? <span className="sai-jurado-error" role="alert">{error}</span> : null}
     </form>
   );

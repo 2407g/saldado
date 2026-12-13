@@ -11,7 +11,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRightIcon, SaldadoLogo } from "@/components/Icons";
 import { esOrden } from "@/lib/saldado-ai/orden";
-import CodigoJurado, { leerCodigoGuardado } from "./CodigoJurado";
+import CodigoJurado from "./CodigoJurado";
 import NotaDeVoz from "./NotaDeVoz";
 import OrdenCompleta from "./OrdenCompleta";
 import { TextoChat } from "./TextoChat";
@@ -45,6 +45,48 @@ const EJEMPLOS = [
   },
   { etiqueta: "¿Pagas a mi proveedor?", texto: "¿Puedes pagarle a mi proveedor?" },
 ];
+
+interface UltimoCobro {
+  cobroId: string;
+  numRef?: string;
+  montoPesos?: number;
+  metodo?: string;
+}
+
+const LLAVE_ULTIMO_COBRO = "saldado-ai-ultimo-cobro";
+
+function leerUltimoCobro(): UltimoCobro | null {
+  try {
+    const crudo = window.localStorage.getItem(LLAVE_ULTIMO_COBRO);
+    if (!crudo) return null;
+    const datos = JSON.parse(crudo) as UltimoCobro;
+    return typeof datos.cobroId === "string" ? datos : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Recuerda el último cobro generado en este navegador, para «¿ya pagó?» tras recargar. */
+function recordarCobro(pasos: PasoVista[]): UltimoCobro | null {
+  for (const paso of [...pasos].reverse()) {
+    if (!paso.ok || paso.nombre !== "saldado_generar_cobro_codi") continue;
+    const r = paso.resultado as Record<string, unknown> | null;
+    if (!r || typeof r.cobroId !== "string") continue;
+    const cobro: UltimoCobro = {
+      cobroId: r.cobroId,
+      numRef: r.numRef != null ? String(r.numRef) : undefined,
+      montoPesos: typeof r.montoPesos === "number" ? r.montoPesos : undefined,
+      metodo: typeof r.metodo === "string" ? r.metodo : undefined,
+    };
+    try {
+      window.localStorage.setItem(LLAVE_ULTIMO_COBRO, JSON.stringify(cobro));
+    } catch {
+      /* sin localStorage: el servidor resuelve el último del historial */
+    }
+    return cobro;
+  }
+  return null;
+}
 
 function Paso({ p }: { p: PasoVista }) {
   const url = enlacePago(p);
@@ -87,8 +129,9 @@ export default function SaldadoAiChat({
   const [pensando, setPensando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [origen, setOrigen] = useState<string | undefined>(undefined);
-  const [codigoJurado, setCodigoJurado] = useState<string | null>(null);
-  useEffect(() => setCodigoJurado(leerCodigoGuardado()), []);
+  const [pushActivo, setPushActivo] = useState(false);
+  const [ultimoCobro, setUltimoCobro] = useState<UltimoCobro | null>(null);
+  useEffect(() => setUltimoCobro(leerUltimoCobro()), []);
   useEffect(() => setOrigen(window.location.origin), []);
   const finRef = useRef<HTMLDivElement>(null);
 
@@ -114,7 +157,7 @@ export default function SaldadoAiChat({
       const res = await fetch("/api/saldado-ai", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mensaje: limpio, historial, codigoJurado: codigoJurado ?? undefined }),
+        body: JSON.stringify({ mensaje: limpio, historial, ultimoCobroId: ultimoCobro?.cobroId }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         respuesta?: string;
@@ -123,7 +166,10 @@ export default function SaldadoAiChat({
         error?: string;
         jurado?: string;
       };
-      if (codigoJurado && data.jurado && data.jurado !== "ok") setCodigoJurado(null);
+      if (data.jurado === "ok") setPushActivo(true);
+      else if (pushActivo && data.jurado) setPushActivo(false);
+      const cobroNuevo = recordarCobro(data.pasos ?? []);
+      if (cobroNuevo) setUltimoCobro(cobroNuevo);
       if (!res.ok || !data.respuesta) {
         setTurnos((prev) => [
           ...prev,
@@ -304,7 +350,15 @@ export default function SaldadoAiChat({
             {aviso}
           </p>
         ) : null}
-        <CodigoJurado codigo={codigoJurado} onCambio={setCodigoJurado} />
+        <CodigoJurado activo={pushActivo} onCambio={setPushActivo} />
+        {ultimoCobro ? (
+          <p className="sai-aviso" role="status">
+            Último cobro en este navegador: ${ultimoCobro.montoPesos?.toFixed(2) ?? "—"} por{" "}
+            {ultimoCobro.metodo === "pn" ? "Push CoDi" : ultimoCobro.metodo ?? "CoDi"}
+            {ultimoCobro.numRef ? `, ref. ${ultimoCobro.numRef}` : ""}. Pregunta «¿ya pagó?» y lo
+            reviso en el historial real.
+          </p>
+        ) : null}
         <p className="sai-aviso">
           Datos de demostración. Un cobro CoDi solo se cobra si alguien lo paga.
         </p>
