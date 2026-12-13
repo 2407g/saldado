@@ -12,8 +12,15 @@ import { hoyMxIso } from "@/lib/dates-mx";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { resolvePublicOrigin } from "@/lib/cobros";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { conversar, type PeticionModelo, type RespuestaModelo } from "@/lib/saldado-ai/agente";
-import { ejecutarHerramienta, herramientasModelo } from "@/lib/saldado-ai/herramientas";
+import {
+  conversar,
+  type PeticionModelo,
+  type RespuestaModelo,
+} from "@/lib/saldado-ai/agente";
+import {
+  ejecutarHerramienta,
+  herramientasModelo,
+} from "@/lib/saldado-ai/herramientas";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -40,30 +47,50 @@ function leerLlave(): string | undefined {
   }
 }
 
-function leerModelo(): string {
+/**
+ * Modelos a intentar en orden. No usa ANTHROPIC_MODEL primero porque en
+ * producción apunta a un Sonnet ya retirado (igual que el OCR); se deja al final.
+ */
+function modelosCandidatos(): string[] {
+  let delEntorno: string | undefined;
   try {
-    return serverEnv.anthropicModel;
+    delEntorno = serverEnv.anthropicModel;
   } catch {
-    return "claude-sonnet-4-20250514";
+    delEntorno = undefined;
   }
+  return ["claude-sonnet-5-5", "claude-haiku-4-5-20251001", delEntorno].filter(
+    (m, i, arr): m is string => Boolean(m) && arr.indexOf(m) === i,
+  );
 }
+
+/** Último modelo que respondió, para no repetir el intento fallido en cada ronda. */
+let modeloVigente: string | null = null;
 
 export async function POST(req: NextRequest) {
   const ip = clientIp(req.headers);
   const rl = await checkRateLimit(`saldado-ai:${ip}`, 12, 60_000);
   if (!rl.ok) {
-    return NextResponse.json({ error: "Vas muy rápido. Espera un minuto y vuelve a preguntar." }, { status: 429 });
+    return NextResponse.json(
+      { error: "Vas muy rápido. Espera un minuto y vuelve a preguntar." },
+      { status: 429 },
+    );
   }
 
   const parsed = Cuerpo.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: "Escribe un mensaje de hasta 600 caracteres." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Escribe un mensaje de hasta 600 caracteres." },
+      { status: 400 },
+    );
   }
 
   const apiKey = leerLlave();
   if (!apiKey) {
     return NextResponse.json(
-      { error: "Saldado AI no está encendido en este entorno (falta la llave de IA del servidor)." },
+      {
+        error:
+          "Saldado AI no está encendido en este entorno (falta la llave de IA del servidor).",
+      },
       { status: 503 },
     );
   }
@@ -72,32 +99,67 @@ export async function POST(req: NextRequest) {
   try {
     sb = supabaseAdmin();
   } catch {
-    return NextResponse.json({ error: "La base de datos de la demo no está configurada en este entorno." }, { status: 503 });
+    return NextResponse.json(
+      {
+        error:
+          "La base de datos de la demo no está configurada en este entorno.",
+      },
+      { status: 503 },
+    );
   }
 
   const origin = resolvePublicOrigin(req.nextUrl.origin);
-  const modelo = leerModelo();
-
   const llamarModelo = async (p: PeticionModelo): Promise<RespuestaModelo> => {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      signal: AbortSignal.timeout(25_000),
-      headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: modelo, max_tokens: 800, system: p.system, messages: p.messages, tools: p.tools }),
-    });
-    if (!res.ok) throw new Error(`modelo ${res.status}`);
-    return (await res.json()) as RespuestaModelo;
+    const orden = modeloVigente
+      ? [
+          modeloVigente,
+          ...modelosCandidatos().filter((m) => m !== modeloVigente),
+        ]
+      : modelosCandidatos();
+    let ultimo = "sin modelo";
+    for (const modelo of orden) {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        signal: AbortSignal.timeout(25_000),
+        headers: {
+          "x-api-key": apiKey,
+          "anthropic-version": "2023-06-01",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          model: modelo,
+          max_tokens: 800,
+          system: p.system,
+          messages: p.messages,
+          tools: p.tools,
+        }),
+      });
+      if (res.ok) {
+        modeloVigente = modelo;
+        return (await res.json()) as RespuestaModelo;
+      }
+      const detalle = (await res.text().catch(() => "")).slice(0, 300);
+      ultimo = `modelo ${modelo} status=${res.status} ${detalle}`;
+      console.error(`[saldado-ai] ${ultimo}`);
+      // Solo se prueba el siguiente modelo si este no existe o no está disponible.
+      if (res.status !== 404 && res.status !== 400) break;
+    }
+    throw new Error(ultimo);
   };
 
   const historial = parsed.data.historial.map((t) => ({
     rol: t.rol,
-    texto: t.rol === "asistente" && t.contexto ? `${t.texto}\n\n[Datos de herramientas de ese turno: ${t.contexto}]` : t.texto,
+    texto:
+      t.rol === "asistente" && t.contexto
+        ? `${t.texto}\n\n[Datos de herramientas de ese turno: ${t.contexto}]`
+        : t.texto,
   }));
 
   try {
     const r = await conversar(historial, parsed.data.mensaje, {
       llamarModelo,
-      ejecutar: (nombre, entrada) => ejecutarHerramienta(sb, origin, ip, nombre, entrada),
+      ejecutar: (nombre, entrada) =>
+        ejecutarHerramienta(sb, origin, ip, nombre, entrada),
       herramientas: herramientasModelo(),
       hoyIso: hoyMxIso(),
     });
@@ -106,8 +168,18 @@ export async function POST(req: NextRequest) {
       .map((p) => `${p.nombre}: ${JSON.stringify(p.resultado)}`)
       .join(" | ")
       .slice(0, 3000);
-    return NextResponse.json({ respuesta: r.respuesta, pasos: r.pasos, contexto });
-  } catch {
-    return NextResponse.json({ error: "No pude hablar con la IA en este momento. Intenta de nuevo." }, { status: 502 });
+    return NextResponse.json({
+      respuesta: r.respuesta,
+      pasos: r.pasos,
+      contexto,
+    });
+  } catch (e) {
+    console.error(
+      `[saldado-ai] fallo: ${e instanceof Error ? e.message : "desconocido"}`,
+    );
+    return NextResponse.json(
+      { error: "No pude hablar con la IA en este momento. Intenta de nuevo." },
+      { status: 502 },
+    );
   }
 }
