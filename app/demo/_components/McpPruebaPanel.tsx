@@ -8,6 +8,7 @@
  * Usa solo el modo demo público de /api/mcp (cartera, estatus y cobro por
  * QR/enlace, sin WhatsApp/SMS ni llamadas), así que no expone ninguna llave.
  */
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CLIENTES_IA, comandosTerminal, type ClienteIaId } from "@/lib/mcp/clientes-ia";
 import { copiarConSeleccion, copiarTexto } from "@/lib/copiar-texto";
@@ -20,7 +21,7 @@ export default function McpPruebaPanel() {
   const [origen, setOrigen] = useState("https://saldado-zeta.vercel.app");
   const [urlCopiada, setUrlCopiada] = useState<EstadoCopia>(null);
   const [comandoCopiado, setComandoCopiado] = useState<string | null>(null);
-  const [activo, setActivo] = useState<ClienteIaId>("claude");
+  const [activo, setActivo] = useState<ClienteIaId>("terminal");
 
   useEffect(() => {
     setOrigen(window.location.origin);
@@ -42,9 +43,11 @@ export default function McpPruebaPanel() {
 
   return (
     <div className="cc-mcp-try" aria-label="Conecta Saldado a tu IA">
-      <div className="cc-mcp-try-title">Conecta Saldado a tu IA</div>
+      <div className="cc-mcp-try-title">Conecta Saldado a tu IA de escritorio</div>
       <p className="cc-mcp-try-sub">
-        Saldado no aparece solo en tu IA: lo agregas una vez pegando este enlace. Sin llave ni registro.
+        Para apps de escritorio y terminal: Claude Desktop, Claude Code, Cursor o Antigravity. Lo agregas una vez
+        pegando este enlace, sin llave ni registro, y cobra desde el primer mensaje. En el chat web no se conecta
+        igual: ahí usa Saldado AI, abajo.
       </p>
 
       <div className="cc-mcp-paso">1. Copia el enlace de Saldado</div>
@@ -128,6 +131,13 @@ export default function McpPruebaPanel() {
           <li key={f}>“{f}”</li>
         ))}
       </ul>
+
+      <Link className="cc-mcp-ai" href="/ai">
+        <span>
+          ¿Estás en el navegador? Prueba <b>Saldado AI</b>: nuestra IA que cobra y negocia por ti, aquí mismo.
+        </span>
+        <span aria-hidden>→</span>
+      </Link>
     </div>
   );
 }

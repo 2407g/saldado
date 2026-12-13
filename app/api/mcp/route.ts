@@ -27,6 +27,7 @@ import { DEMO_NEGOCIO_ID } from "@/lib/cobranza/politica-store";
 import { obtenerConexion } from "@/lib/integraciones/store";
 import { executeMcpTool, MCP_TOOLS } from "@/lib/mcp/server-core";
 import { MCP_PROTOCOL_VERSIONS, negociarVersion } from "@/lib/mcp/protocolo";
+import { HERRAMIENTA_ESCRITURA_PUBLICA, PUBLIC_TOOLS, prepararArgsPublicos } from "@/lib/mcp/modo-publico";
 
 export const dynamic = "force-dynamic";
 
@@ -62,11 +63,6 @@ export async function GET(req: NextRequest) {
       "Con Authorization: Bearer <SALDADO_MCP_API_KEY> (o key de negocio generada en /demo → Integraciones): las 6 herramientas completas.",
   });
 }
-
-// Herramientas permitidas SIN API key (modo demo público): solo lectura y
-// generación de QR/enlace CoDi. Nunca Voz IA, nunca CFDI/Merkle, nunca
-// conectores CRM — esas siguen exigiendo la key real del negocio.
-const PUBLIC_TOOLS = new Set(["saldado_listar_cartera", "saldado_estatus_pago", "saldado_generar_cobro_codi"]);
 
 export async function POST(req: NextRequest) {
   const rl = await checkRateLimit(`mcp:${clientIp(req.headers)}`, 30, 60_000);
@@ -179,19 +175,14 @@ export async function POST(req: NextRequest) {
 
     // Modo público: SIEMPRE el negocio demo, sin importar header ni argumento
     // de la propia llamada — cierra cualquier forma de apuntar a otro negocio.
+    // Las reglas viven en lib/mcp/modo-publico.ts (las comparte Saldado AI).
     negocioId = DEMO_NEGOCIO_ID;
-    args.negocioId = DEMO_NEGOCIO_ID;
+    const publico = prepararArgsPublicos(toolName, args);
+    for (const k of Object.keys(args)) delete args[k];
+    Object.assign(args, publico.args);
+    aviso = publico.aviso;
 
-    if (toolName === "saldado_generar_cobro_codi") {
-      if (typeof args.telefono === "string" && args.telefono.trim()) {
-        delete args.telefono;
-        aviso = "Modo demo público: se ignoró el teléfono (sin WhatsApp/SMS/Push sin API key de comercio); se generó QR/enlace.";
-      }
-      if (args.metodo === "pn") {
-        args.metodo = "qr";
-        aviso ??= "Modo demo público: Push CoDi requiere API key de comercio; se generó QR en su lugar.";
-      }
-
+    if (toolName === HERRAMIENTA_ESCRITURA_PUBLICA) {
       // Límite propio y más estricto para la ÚNICA herramienta pública que
       // crea un cobro CoDi real contra pey — nadie debe poder generar cobros
       // de prueba sin tope solo por no traer Authorization.

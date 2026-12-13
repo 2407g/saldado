@@ -107,8 +107,8 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
     badge: "Conector MCP",
     title: "Cualquier IA puede operar Saldado, no solo la nuestra",
     body: [
-      "Saldado expone un servidor MCP real: otra IA (Claude, etc.) puede cobrar y consultar saldos usando este mismo backend.",
-      "Sin llave: copia el enlace y conéctalo a tu IA para consultar la cartera de la demo y generar cobros de prueba por QR o enlace. Las llamadas, WhatsApp y facturas siguen pidiendo la llave del dueño.",
+      "El conector es para IA de escritorio y terminal (Claude Desktop, Claude Code, Cursor, Antigravity): pegas el enlace una vez y la IA consulta saldos y genera cobros CoDi desde el primer mensaje.",
+      "En el chat web de esas IA no se conecta igual. Si estás en el navegador, usa Saldado AI: nuestra propia IA que cobra y negocia por ti aquí mismo.",
     ],
     navTarget: "integraciones",
     ctaLabel: "Ver Integraciones",

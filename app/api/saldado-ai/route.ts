@@ -1,0 +1,113 @@
+/**
+ * POST /api/saldado-ai — chat de Saldado AI.
+ *
+ * Recibe el historial corto y el mensaje nuevo, corre el agente con Claude y
+ * las herramientas públicas de Saldado (cartera demo, sin teléfono ni voz) y
+ * devuelve la respuesta con cada herramienta que se ejecutó.
+ */
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { serverEnv } from "@/lib/env";
+import { hoyMxIso } from "@/lib/dates-mx";
+import { checkRateLimit, clientIp } from "@/lib/rate-limit";
+import { resolvePublicOrigin } from "@/lib/cobros";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { conversar, type PeticionModelo, type RespuestaModelo } from "@/lib/saldado-ai/agente";
+import { ejecutarHerramienta, herramientasModelo } from "@/lib/saldado-ai/herramientas";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+const Cuerpo = z.object({
+  mensaje: z.string().trim().min(1).max(600),
+  historial: z
+    .array(
+      z.object({
+        rol: z.enum(["usuario", "asistente"]),
+        texto: z.string().max(2000),
+        contexto: z.string().max(3000).optional(),
+      }),
+    )
+    .max(16)
+    .default([]),
+});
+
+function leerLlave(): string | undefined {
+  try {
+    return serverEnv.anthropicKey || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function leerModelo(): string {
+  try {
+    return serverEnv.anthropicModel;
+  } catch {
+    return "claude-sonnet-4-20250514";
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const ip = clientIp(req.headers);
+  const rl = await checkRateLimit(`saldado-ai:${ip}`, 12, 60_000);
+  if (!rl.ok) {
+    return NextResponse.json({ error: "Vas muy rápido. Espera un minuto y vuelve a preguntar." }, { status: 429 });
+  }
+
+  const parsed = Cuerpo.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Escribe un mensaje de hasta 600 caracteres." }, { status: 400 });
+  }
+
+  const apiKey = leerLlave();
+  if (!apiKey) {
+    return NextResponse.json(
+      { error: "Saldado AI no está encendido en este entorno (falta la llave de IA del servidor)." },
+      { status: 503 },
+    );
+  }
+
+  let sb: ReturnType<typeof supabaseAdmin>;
+  try {
+    sb = supabaseAdmin();
+  } catch {
+    return NextResponse.json({ error: "La base de datos de la demo no está configurada en este entorno." }, { status: 503 });
+  }
+
+  const origin = resolvePublicOrigin(req.nextUrl.origin);
+  const modelo = leerModelo();
+
+  const llamarModelo = async (p: PeticionModelo): Promise<RespuestaModelo> => {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      signal: AbortSignal.timeout(25_000),
+      headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({ model: modelo, max_tokens: 800, system: p.system, messages: p.messages, tools: p.tools }),
+    });
+    if (!res.ok) throw new Error(`modelo ${res.status}`);
+    return (await res.json()) as RespuestaModelo;
+  };
+
+  const historial = parsed.data.historial.map((t) => ({
+    rol: t.rol,
+    texto: t.rol === "asistente" && t.contexto ? `${t.texto}\n\n[Datos de herramientas de ese turno: ${t.contexto}]` : t.texto,
+  }));
+
+  try {
+    const r = await conversar(historial, parsed.data.mensaje, {
+      llamarModelo,
+      ejecutar: (nombre, entrada) => ejecutarHerramienta(sb, origin, ip, nombre, entrada),
+      herramientas: herramientasModelo(),
+      hoyIso: hoyMxIso(),
+    });
+    const contexto = r.pasos
+      .filter((p) => p.ok)
+      .map((p) => `${p.nombre}: ${JSON.stringify(p.resultado)}`)
+      .join(" | ")
+      .slice(0, 3000);
+    return NextResponse.json({ respuesta: r.respuesta, pasos: r.pasos, contexto });
+  } catch {
+    return NextResponse.json({ error: "No pude hablar con la IA en este momento. Intenta de nuevo." }, { status: 502 });
+  }
+}

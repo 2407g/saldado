@@ -215,6 +215,7 @@ export default function Landing() {
             <a href="#funciones">Funciones</a>
             <a href="#economia">Ahorro</a>
             <a href="#cobros-reales">Cobros reales</a>
+            <Link href="/ai">Saldado AI</Link>
           </nav>
           <Link className="lv-btn lv-btn-light lv-btn-sm" href="/demo">
             Probar en vivo
@@ -328,6 +329,9 @@ export default function Landing() {
               <Link className="lv-btn lv-btn-light lv-btn-lg" href="/demo">
                 Abrir tablero en vivo
                 <ArrowRightIcon size={16} />
+              </Link>
+              <Link className="lv-btn lv-btn-glass lv-btn-lg" href="/ai">
+                Habla con Saldado AI
               </Link>
             </div>
           </div>

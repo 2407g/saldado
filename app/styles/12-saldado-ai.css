@@ -1,0 +1,79 @@
+/* Saldado AI (/ai): chat a pantalla completa con las herramientas visibles. */
+.sai {
+  --sai-bg: #0b0c0e; --sai-card: #141519; --sai-line: #26272d; --sai-text: #f5f6f7;
+  --sai-muted: #a1a1aa; --sai-gold: #d4af37; --sai-ok: #34d399; --sai-bad: #f87171;
+  min-height: 100dvh; display: flex; flex-direction: column;
+  background: radial-gradient(1200px 500px at 50% -10%, rgba(212, 175, 55, 0.08), transparent 70%), var(--sai-bg);
+  color: var(--sai-text);
+}
+.sai-top {
+  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 20px; border-bottom: 1px solid var(--sai-line); background: rgba(11, 12, 14, 0.85); backdrop-filter: blur(10px);
+}
+.sai-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--sai-text); text-decoration: none; font-family: var(--font-display-stack); font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+.sai-brand b { color: var(--sai-gold); }
+.sai-top-link { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--sai-muted); text-decoration: none; }
+.sai-top-link:hover { color: var(--sai-text); }
+
+.sai-main { flex: 1; width: 100%; max-width: 820px; margin: 0 auto; padding: 28px 20px 12px; }
+.sai-hola { padding: 6vh 0 20px; }
+.sai-hola h1 { margin: 0 0 12px; font-family: var(--font-display-stack); font-size: clamp(28px, 4.4vw, 44px); line-height: 1.06; letter-spacing: -0.035em; font-weight: 600; }
+.sai-hola p { margin: 0 0 22px; color: var(--sai-muted); font-size: 15.5px; line-height: 1.55; max-width: 620px; }
+.sai-ejemplos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.sai-ejemplo {
+  text-align: left; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--sai-line); background: var(--sai-card);
+  color: var(--sai-text); font-size: 14px; cursor: pointer; transition: border-color 0.2s, transform 0.2s;
+}
+.sai-ejemplo:hover { border-color: rgba(212, 175, 55, 0.55); transform: translateY(-1px); }
+.sai-ejemplo:focus-visible, .sai-enviar:focus-visible, .sai-input:focus-visible { outline: 2px solid var(--sai-gold); outline-offset: 2px; }
+
+.sai-hilo { display: flex; flex-direction: column; gap: 14px; }
+.sai-turno { display: flex; flex-direction: column; gap: 8px; }
+.sai-usuario { align-items: flex-end; }
+.sai-burbuja { max-width: 88%; padding: 12px 15px; border-radius: 16px; font-size: 15px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+.sai-usuario .sai-burbuja { background: var(--sai-gold); color: #111; border-bottom-right-radius: 6px; }
+.sai-asistente .sai-burbuja { background: var(--sai-card); border: 1px solid var(--sai-line); border-bottom-left-radius: 6px; }
+.sai-error .sai-burbuja { border-color: rgba(248, 113, 113, 0.5); color: #fecaca; }
+.sai-pensando { color: var(--sai-muted); animation: sai-pulso 1.4s ease-in-out infinite; }
+@keyframes sai-pulso { 50% { opacity: 0.5; } }
+
+.sai-pasos { display: flex; flex-direction: column; gap: 6px; max-width: 88%; }
+.sai-paso { border: 1px solid var(--sai-line); border-radius: 12px; background: rgba(52, 211, 153, 0.05); font-size: 13px; }
+.sai-paso-error { background: rgba(248, 113, 113, 0.06); }
+.sai-paso summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 9px 12px; cursor: pointer; list-style: none; }
+.sai-paso summary::-webkit-details-marker { display: none; }
+.sai-paso-punto { width: 8px; height: 8px; border-radius: 50%; background: var(--sai-ok); box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18); }
+.sai-paso-error .sai-paso-punto { background: var(--sai-bad); box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.18); }
+.sai-paso-nombre { font-weight: 600; }
+.sai-paso-tool { font-family: var(--font-mono); font-size: 11px; color: var(--sai-muted); }
+.sai-paso-res { flex-basis: 100%; color: var(--sai-muted); }
+.sai-paso-link { display: inline-block; margin: 0 12px 8px; color: var(--sai-gold); font-weight: 600; text-decoration: none; }
+.sai-paso-json {
+  margin: 0 12px 12px; padding: 10px; max-height: 240px; overflow: auto; border-radius: 8px; background: #0e0f12;
+  font-family: var(--font-mono); font-size: 11.5px; color: #d4d4d8; white-space: pre-wrap; word-break: break-all;
+}
+
+.sai-pie { position: sticky; bottom: 0; padding: 12px 20px max(14px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--sai-bg) 30%); }
+.sai-form { display: flex; gap: 8px; max-width: 820px; margin: 0 auto; }
+.sai-input {
+  flex: 1; min-width: 0; height: 50px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--sai-line);
+  background: var(--sai-card); color: var(--sai-text); font-size: 16px;
+}
+.sai-enviar { height: 50px; padding: 0 20px; border: 0; border-radius: 14px; background: var(--sai-gold); color: #111; font-weight: 700; font-size: 15px; cursor: pointer; }
+.sai-enviar:disabled { opacity: 0.5; cursor: default; }
+.sai-aviso { max-width: 820px; margin: 8px auto 0; font-size: 12px; color: var(--sai-muted); text-align: center; }
+
+/* Enlace a Saldado AI desde el panel MCP del tablero. */
+.cc-mcp-ai { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(212, 175, 55, 0.4); background: rgba(212, 175, 55, 0.08); color: var(--cc-text, #fafafa); text-decoration: none; font-size: 13.5px; }
+.cc-mcp-ai b { color: var(--cc-gold, #d4af37); }
+
+@media (max-width: 560px) {
+  .sai-ejemplos { grid-template-columns: 1fr; }
+  .sai-burbuja, .sai-pasos { max-width: 100%; }
+  .sai-top { padding: 12px 16px; }
+  .sai-main { padding: 20px 16px 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sai-pensando { animation: none; }
+  .sai-ejemplo { transition: none; }
+}

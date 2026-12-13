@@ -11,6 +11,7 @@ const COLS: { h: string; items: { l: string; href: string }[] }[] = [
     h: "Producto",
     items: [
       { l: "Probar en vivo", href: "/demo" },
+      { l: "Saldado AI", href: "/ai" },
       { l: "Cómo funciona", href: "#como" },
       { l: "Funciones", href: "#funciones" },
       { l: "Cobros reales", href: "#cobros-reales" },

@@ -20,7 +20,7 @@ function post(body: unknown) {
 
 describe("panel de conexión MCP", () => {
   it("ofrece Claude, ChatGPT, Gemini, Grok y Terminal", () => {
-    expect(CLIENTES_IA.map((c) => c.id)).toEqual(["claude", "chatgpt", "gemini", "grok", "terminal"]);
+    expect(CLIENTES_IA.map((c) => c.id)).toEqual(["terminal", "claude", "chatgpt", "gemini", "grok"]);
   });
 
   it("cada IA web abre una página https de su propio dominio", () => {

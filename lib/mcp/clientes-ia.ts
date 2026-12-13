@@ -28,6 +28,12 @@ export interface ClienteIa {
 
 export const CLIENTES_IA: ClienteIa[] = [
   {
+    id: "terminal",
+    nombre: "Terminal",
+    abrirUrl: null,
+    pasos: ["Copia la línea de tu herramienta y pégala en la terminal. Listo: ya puedes pedirle cobros."],
+  },
+  {
     id: "claude",
     nombre: "Claude",
     abrirUrl: "https://claude.ai/customize/connectors",
@@ -69,12 +75,6 @@ export const CLIENTES_IA: ClienteIa[] = [
       "Pega el enlace y confirma.",
     ],
     nota: "En Grok Business o Enterprise, un administrador debe agregarlo primero.",
-  },
-  {
-    id: "terminal",
-    nombre: "Terminal",
-    abrirUrl: null,
-    pasos: ["Copia la línea de tu herramienta y pégala en la terminal."],
   },
 ];
 
