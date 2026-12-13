@@ -1,8 +1,8 @@
 /**
- * POST /api/cuentas/[id]/recordar — Recordatorio WhatsApp/SMS en 1 clic.
+ * POST /api/cuentas/[id]/recordar — Recordatorio WhatsApp en 1 clic.
  *
  * Emite un cobro CoDi real por el saldo pendiente (o la cuota indicada) y
- * envía el enlace `/pagar/[cobroId]` + Push CoDi directamente por WhatsApp (fallback SMS).
+ * envía el enlace `/pagar/[cobroId]` + Push CoDi directamente por WhatsApp.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -115,7 +115,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       concepto: `Saldo ${String(cuenta.concepto)}`,
       montoCentavos: montoCobroCentavos,
       clienteTel: phone.e164,
-      enviarSms: false, // Enviamos abajo el mensaje multicanal (WhatsApp primero, fallback SMS).
+      enviarSms: false, // Enviamos abajo el mensaje por WhatsApp (WhatsApp primero, sin fallback SMS).
       origin,
     };
     let cobro;

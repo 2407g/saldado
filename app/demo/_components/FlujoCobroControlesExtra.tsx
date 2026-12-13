@@ -151,7 +151,7 @@ export default function FlujoCobroControlesExtra({
               onChange={(e) => setAgendarForm((p) => ({ ...p, canal: e.target.value as "voz" | "whatsapp" }))}
             >
               <option value="voz">Llamada Voz IA (Vapi)</option>
-              <option value="whatsapp">WhatsApp / SMS</option>
+              <option value="whatsapp">WhatsApp</option>
             </select>
             <input
               className="input"

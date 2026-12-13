@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error: "otp_requerido",
-        detail: "Este mandato requiere verificar un código enviado por SMS/WhatsApp. Usa /api/autorizaciones/otp/enviar.",
+        detail: "Este mandato requiere verificar un código enviado por WhatsApp. Usa /api/autorizaciones/otp/enviar.",
       },
       { status: 409 },
     );

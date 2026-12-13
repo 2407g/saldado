@@ -255,7 +255,7 @@ export default function AutorizacionesView() {
               value={form.canal}
               onChange={(e) => setForm((p) => ({ ...p, canal: e.target.value as "whatsapp" | "voz" }))}
             >
-              <option value="whatsapp">WhatsApp / SMS</option>
+              <option value="whatsapp">WhatsApp</option>
               <option value="voz">Voz IA</option>
             </select>
           </label>

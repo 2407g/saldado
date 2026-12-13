@@ -21,10 +21,10 @@ const ETIQUETAS: Record<string, { canal: string; cat: Exclude<LogFilter, "todos"
   "vapi.llamada": { canal: "VOZ VAPI", cat: "voz", desc: "Llamada Voz IA iniciada" },
   "vapi.tool_cobro": { canal: "VOZ VAPI", cat: "voz", desc: "Cobro CoDi disparado durante llamada" },
   "vapi.reporte": { canal: "VOZ VAPI", cat: "voz", desc: "Reporte de cierre de llamada Vapi" },
-  "twilio.mensaje": { canal: "WA / SMS", cat: "mensajeria", desc: "Respuesta entrante del cliente" },
-  "mensaje.proactivo": { canal: "WA / SMS", cat: "mensajeria", desc: "Recordatorio proactivo enviado" },
-  "mensaje.fallido": { canal: "WA / SMS", cat: "mensajeria", desc: "Envío WA / SMS fallido" },
-  "piloto.iniciado": { canal: "WA / SMS", cat: "mensajeria", desc: "Flujo prueba real ($1.00 MXN) iniciado" },
+  "twilio.mensaje": { canal: "WhatsApp", cat: "mensajeria", desc: "Respuesta entrante del cliente" },
+  "mensaje.proactivo": { canal: "WhatsApp", cat: "mensajeria", desc: "Recordatorio proactivo enviado" },
+  "mensaje.fallido": { canal: "WhatsApp", cat: "mensajeria", desc: "Envío WhatsApp fallido" },
+  "piloto.iniciado": { canal: "WhatsApp", cat: "mensajeria", desc: "Flujo prueba real ($1.00 MXN) iniciado" },
   "agente.decision": { canal: "CEREBRO IA", cat: "ia", desc: "Decisión de negociación IA" },
   "agente.negociacion": { canal: "CEREBRO IA", cat: "ia", desc: "Negociación procesada por Claude" },
   "cobro.creado": { canal: "CODI", cat: "codi_cfdi", desc: "Cobro CoDi emitido en pey" },
@@ -51,7 +51,7 @@ const ETIQUETAS: Record<string, { canal: string; cat: Exclude<LogFilter, "todos"
 
 function describe(item: AuditLogItem) {
   if (isFailedMessageLog(item)) {
-    return { canal: "WA / SMS", cat: "mensajeria" as const, desc: "Envío WA / SMS fallido", failed: true };
+    return { canal: "WhatsApp", cat: "mensajeria" as const, desc: "Envío WhatsApp fallido", failed: true };
   }
   const base = ETIQUETAS[item.accion] ?? { canal: "EVENTO", cat: "sistema" as const, desc: item.accion };
   if (item.accion === "agente.negociacion") {
@@ -131,7 +131,7 @@ export default function VozLogsView({
           <div className="cc-kpi-num" style={{ color: "var(--cc-gold)" }}>{stats.cobrosVoz}</div>
         </div>
         <div className="cc-panel cc-kpi-box">
-          <div className="cc-kpi-label">WA / SMS enviados</div>
+          <div className="cc-kpi-label">WhatsApp enviados</div>
           <div className="cc-kpi-num">{stats.mensajesOk}</div>
           {stats.mensajesFallidos > 0 && (
             <div className="cc-kpi-sub" style={{ color: "var(--cc-danger)" }}>
@@ -157,7 +157,7 @@ export default function VozLogsView({
               [
                 { id: "cobranza", label: "Cobranza en vivo" },
                 { id: "voz", label: "Voz Vapi" },
-                { id: "mensajeria", label: "WhatsApp / SMS" },
+                { id: "mensajeria", label: "WhatsApp" },
                 { id: "ia", label: "Cerebro IA" },
                 { id: "codi_cfdi", label: "CoDi & CFDI" },
                 { id: "sistema", label: "Conectores / Cron" },

@@ -160,7 +160,7 @@ export async function executeMcpTool(
         metodo,
         payerPhone: phone?.local10,
         clienteTel: publicMode ? null : phone?.e164 ?? savedTel ?? null,
-        enviarSms: publicMode ? false : undefined,
+        enviarSms: false, // SMS eliminado para todos
         origin,
       });
 

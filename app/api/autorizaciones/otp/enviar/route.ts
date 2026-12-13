@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
 
   if (!envio.ok) {
     return NextResponse.json(
-      { error: "envio_fallido", detail: envio.error ?? "No se pudo enviar el código. Intenta de nuevo." },
+      { error: "envio_fallido", detail: "No se pudo enviar el código por WhatsApp. SMS ya no es canal de Saldado; verifica que el número tenga WhatsApp e intenta de nuevo." },
       { status: 502 },
     );
   }

@@ -1,6 +1,6 @@
 /**
  * POST /api/autorizaciones/otp/verificar — valida el código de 6 dígitos
- * enviado por SMS/WhatsApp y, si coincide, ACTIVA el mandato de cobro
+ * enviado por WhatsApp y, si coincide, ACTIVA el mandato de cobro
  * recurrente. Prueba dura de que quien autoriza es el dueño real del
  * teléfono (análogo al "código de confirmación antes de cobrar" de Varísimo).
  */
@@ -22,7 +22,7 @@ const BodySchema = z.object({
 const REASON_TO_DETAIL: Record<string, { status: number; detail: string }> = {
   token_invalido: { status: 400, detail: "El código expiró o el enlace es inválido. Solicita uno nuevo." },
   expirado: { status: 410, detail: "El código ya expiró (5 minutos). Solicita uno nuevo." },
-  codigo_incorrecto: { status: 401, detail: "El código no es correcto. Verifica el SMS/WhatsApp e intenta de nuevo." },
+  codigo_incorrecto: { status: 401, detail: "El código no es correcto. Verifica el WhatsApp e intenta de nuevo." },
 };
 
 export async function POST(req: NextRequest) {

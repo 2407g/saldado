@@ -1,6 +1,6 @@
 /**
  * Servicio compartido de emisión de cobros CoDi (QR, Push Notification y Enlace)
- * y envío automático opcional de SMS vía Twilio.
+ * Sin envío SMS: mensajería por WhatsApp y cobro por Push CoDi/enlace/QR.
  *
  * Reutilizado por `/api/cobros`, `/api/cobranza`, `/api/vapi/webhook` y
  * `/api/twilio/webhook` para evitar duplicación y garantizar que el monto
@@ -12,7 +12,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createPushCharge, createQrCharge, generateNumRef } from "@/lib/pey/adapter";
 import { logAction } from "@/lib/audit";
 import type { NegocioConfig } from "@/lib/negocios";
-import { isTwilioConfigured, sendCobroSms } from "@/lib/messaging/twilio";
 import { getPoliticaNegocio } from "@/lib/cobranza/politica-store";
 import { inicioDiaMxIso } from "@/lib/dates-mx";
 
@@ -46,6 +45,7 @@ export interface EmitirCobroInput {
   metodo: MetodoCobro;
   payerPhone?: string;
   clienteTel?: string | null;
+  /** @deprecated SMS eliminado; se acepta por compatibilidad y se ignora. */
   enviarSms?: boolean;
   receptor?: ReceptorInput;
   origin: string;
@@ -75,7 +75,7 @@ export function resolvePublicOrigin(requestOrigin: string): string {
 
 /**
  * Crea el Mensaje de Cobro CoDi en pey, persiste en `cobros`, marca la cuenta
- * `en_cobro`, envía SMS automático si Twilio está activo y registra en auditoría.
+ * `en_cobro` y registra en auditoría. Nunca envía SMS.
  *
  * Idempotencia de QR: antes de llamar a pey, reutiliza un cobro "creado"
  * (pendiente) del mismo método y monto para la misma cuenta, emitido hace
@@ -296,19 +296,7 @@ export async function emitirCobroCodi(input: EmitirCobroInput): Promise<EmitirCo
     .update({ estatus: "en_cobro", actualizado_el: new Date().toISOString() })
     .eq("id", input.cuentaId);
 
-  let smsEnviado = false;
-  const smsTarget = input.payerPhone ?? input.clienteTel ?? undefined;
-  if (input.enviarSms !== false && smsTarget && isTwilioConfigured()) {
-    const smsRes = await sendCobroSms({
-      to: smsTarget,
-      negocioNombre: input.negocio.nombre,
-      montoCentavos: input.montoCentavos,
-      numRef,
-      paymentUrl,
-      esPush: input.metodo === "pn",
-    });
-    smsEnviado = smsRes.ok;
-  }
+  const smsEnviado = false; // SMS eliminado: ningún cobro dispara SMS.
 
   await logAction(input.sb, {
     negocioId: input.negocio.id,

@@ -4,9 +4,9 @@
  * Widget real "Cóbrame ($1.00 MXN)" en la franja superior de /demo.
  * Flujo conectado a POST /api/piloto, Supabase Realtime (cuentas + logs_auditoria)
  * y POST /api/vapi/llamar:
- *   1. Envía WhatsApp/SMS real con cobro CoDi de $1.00 MXN.
+ *   1. Envía WhatsApp real con cobro CoDi de $1.00 MXN.
  *   2. Inicia cuenta regresiva visible de 35s.
- *   3. Si el usuario paga (`pagada`) o responde por WhatsApp/SMS (`twilio.mensaje`),
+ *   3. Si el usuario paga (`pagada`) o responde por WhatsApp (`twilio.mensaje`),
  *      cancela automáticamente el escalamiento a llamada.
  *   4. Si pasan los 35s sin respuesta ni pago, dispara la llamada real de Voz IA (Vapi).
  */
@@ -90,7 +90,7 @@ export default function CobrameInlineCard({
     }
   }, [cuentas, cuentaId]);
 
-  // Escucha Realtime ya presente en `logs` (si el cliente contestó por WhatsApp/SMS)
+  // Escucha Realtime ya presente en `logs` (si el cliente contestó por WhatsApp)
   useEffect(() => {
     if (!cuentaId || faseRef.current !== "persiguiendo") return;
     const replied = logs.some(
@@ -269,7 +269,7 @@ export default function CobrameInlineCard({
                 onChange={(e) => setConsent(e.target.checked)}
               />
               <span>
-                Autorizo WhatsApp/SMS y llamada en 35s ($1.00 MXN).{" "}
+                Autorizo WhatsApp y llamada en 35s ($1.00 MXN).{" "}
                 <Link
                   href="/privacidad"
                   target="_blank"
@@ -293,13 +293,13 @@ export default function CobrameInlineCard({
             <div style={{ fontSize: 11.5, fontWeight: 600 }}>
               {fase === "persiguiendo" && (
                 <span>
-                  {canal === "sms" ? "SMS" : "WhatsApp"} enviado con cobro CoDi · si no respondes ni pagas, llama en{" "}
+                  WhatsApp enviado con cobro CoDi · si no respondes ni pagas, llama en{" "}
                   <strong className="tabular" style={{ color: "var(--cc-gold)" }}>{secondsLeft}s</strong>
                 </span>
               )}
               {fase === "respondiendo" && (
                 <span style={{ color: "var(--cc-ok)" }}>
-                  Respuesta recibida por WhatsApp/SMS · Negociación IA activa (llamada pausada)
+                  Respuesta recibida por WhatsApp · Negociación IA activa (llamada pausada)
                 </span>
               )}
               {fase === "escalando" && (
@@ -334,7 +334,7 @@ export default function CobrameInlineCard({
             {avisoLimpio
               ? avisoLimpio
               : fase === "persiguiendo"
-                ? `Cobro CoDi de $1.00 enviado por ${canal === "sms" ? "SMS" : "WhatsApp"}. Esperando tu pago o respuesta…`
+                ? `Cobro CoDi de $1.00 enviado por $WhatsApp. Esperando tu pago o respuesta…`
                 : fase === "respondiendo"
                   ? "Respuesta recibida · negociación por mensaje activa…"
                   : fase === "escalando"

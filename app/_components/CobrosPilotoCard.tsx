@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Sección interactiva "Tu prueba en vivo" ($1.00 MXN real vía WhatsApp/SMS + Vapi) en la landing.
+ * Sección interactiva "Tu prueba en vivo" ($1.00 MXN real vía WhatsApp + Vapi) en la landing.
  */
 import Link from "next/link";
 import { ArrowRightIcon, ExternalLinkIcon, PhoneIcon, ZapIcon } from "@/components/Icons";
@@ -114,7 +114,7 @@ export default function CobrosPilotoCard({
           <label className="piloto-consent" style={{ marginTop: 10 }}>
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
             <span>
-              Autorizo recibir un cobro de prueba real de $1.00 MXN por WhatsApp/SMS y llamada si no
+              Autorizo recibir un cobro de prueba real de $1.00 MXN por WhatsApp y llamada si no
               respondo en 35s.{" "}
               <Link
                 href="/privacidad"
@@ -174,9 +174,9 @@ export default function CobrosPilotoCard({
               </div>
               <div className="hint" style={{ fontSize: 12, marginTop: 3 }}>
                 {fase === "persiguiendo" &&
-                  `Cobro CoDi activo (${pruebaLive.canal === "sms" ? "SMS" : "WhatsApp"}) · Llamada automática Voz IA en ${secondsLeft}s si no respondes ni pagas`}
+                  `Cobro CoDi activo (WhatsApp) · Llamada automática Voz IA en ${secondsLeft}s si no respondes ni pagas`}
                 {fase === "respondiendo" &&
-                  "Contestaste por WhatsApp/SMS · Negociación IA activa (llamada pausada)"}
+                  "Contestaste por WhatsApp · Negociación IA activa (llamada pausada)"}
                 {fase === "escalando" && "Llamada Voz IA (Vapi) disparada en vivo a tu celular…"}
                 {fase === "pagado" && "¡Pagado! Tu cobro ya entró al carrusel real de arriba."}
               </div>

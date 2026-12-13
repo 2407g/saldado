@@ -33,7 +33,7 @@ export function prepararArgsPublicos(toolName: string, raw: Record<string, unkno
 
   if (toolName === HERRAMIENTA_ESCRITURA_PUBLICA) {
     if (typeof args.telefono === "string" && args.telefono.trim()) {
-      aviso = "Modo demo público: se ignoró el teléfono (sin WhatsApp/SMS/Push sin API key de comercio); se generó QR/enlace.";
+      aviso = "Modo demo público: se ignoró el teléfono (sin WhatsApp/Push sin API key de comercio); se generó QR/enlace.";
     }
     delete args.telefono;
     if (args.metodo === "pn") {

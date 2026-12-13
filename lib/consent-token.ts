@@ -172,7 +172,7 @@ export function verifyMandatoToken(token: string | null | undefined): MandatoTok
  * usa Varísimo). Prueba que quien confirma es el dueño real del teléfono, no
  * solo quien dio clic al link. Diseño sin estado en BD (igual que el resto de
  * tokens de este archivo): el token firmado lleva el HASH del código (nunca el
- * código en claro); el cliente solo recibe el token + el SMS con el código.
+ * código en claro); el cliente solo recibe el token + el WhatsApp con el código.
  * El límite de intentos se protege con rate-limit distribuido (Upstash), no
  * con un contador en el token.
  */

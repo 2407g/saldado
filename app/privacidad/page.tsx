@@ -51,7 +51,7 @@ export default function PrivacidadPage() {
           <h2 style={{ fontSize: 16, margin: "10px 0 4px" }}>2. Finalidad del tratamiento</h2>
           <p className="hint" style={{ margin: 0, lineHeight: 1.6 }}>
             Los datos se usan exclusivamente para ejecutar en vivo la demostración técnica solicitada:
-            enviar un recordatorio de pago por WhatsApp o SMS, emitir una referencia de cobro CoDi de
+            enviar un recordatorio de pago por WhatsApp, emitir una referencia de cobro CoDi de
             $1.00 MXN mediante <strong>pey</strong> y, en ausencia de respuesta o pago en 35 segundos,
             lanzar una llamada de cobranza automatizada por Voz IA. No vendemos ni cedemos datos a
             terceros con fines publicitarios.

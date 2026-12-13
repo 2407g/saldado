@@ -1,6 +1,6 @@
 # Saldado
 
-**Plataforma autónoma de cobranza con IA para PyMEs mexicanas.** Detecta cuentas por cobrar vencidas, negocia por **Voz IA en español mexicano (Vapi)** o **WhatsApp / SMS (Twilio + Claude)** dentro de la política del negocio, dispara cobros **CoDi** reales en producción (vía API de `pey`), lleva control exacto de abonos parciales, reagenda promesas de pago y ejecuta cuotas futuras automáticamente — timbrando el **CFDI 4.0** y sellando cada comprobante con recibo **Merkle SHA-256** sin intervención humana.
+**Plataforma autónoma de cobranza con IA para PyMEs mexicanas.** Detecta cuentas por cobrar vencidas, negocia por **Voz IA en español mexicano (Vapi)** o **WhatsApp (Twilio + Claude)** dentro de la política del negocio, dispara cobros **CoDi** reales en producción (vía API de `pey`), lleva control exacto de abonos parciales, reagenda promesas de pago y ejecuta cuotas futuras automáticamente — timbrando el **CFDI 4.0** y sellando cada comprobante con recibo **Merkle SHA-256** sin intervención humana.
 
 > Proyecto para **Hackatón México 2026** (`pey.build`). Categoría general.
 > Eje: cobro real con CoDi en producción + reacción autónoma a su webhook.
@@ -25,7 +25,7 @@ El flujo de efectivo es el dolor #1 de toda PyME mexicana: se persiguen facturas
 - **Supabase** (Postgres + RLS + Realtime) — estado en vivo, planes de pago, auditoría y migraciones `001`–`004`.
 - **API de pey** (`api.pey.mx`) — CoDi directo al negocio (QR / Push / Enlace) + Standard Webhooks + `GET /transaction/{id}`.
 - **Facturapi** — timbrado automático CFDI 4.0 por cada abono o liquidación (`XAXX010101000` o RFC receptor).
-- **Anthropic Claude + Vapi + Twilio** — negociación con tool calling estricto, voz es-MX con confirmación verbal de pagos, mensajería bidireccional WhatsApp/SMS y prellenado OCR asistido de tickets (`POST /api/ocr/ticket`, reciclado de `finanzas-tech/aurbit-ads`, con confirmación humana obligatoria).
+- **Anthropic Claude + Vapi + Twilio** — negociación con tool calling estricto, voz es-MX con confirmación verbal de pagos, mensajería bidireccional WhatsApp y prellenado OCR asistido de tickets (`POST /api/ocr/ticket`, reciclado de `finanzas-tech/aurbit-ads`, con confirmación humana obligatoria).
 - **Vercel Cron** (`vercel.json`) — barrido diario autónomo de callbacks reagendados y cuotas futuras `2..N`.
 
 ## Documentación

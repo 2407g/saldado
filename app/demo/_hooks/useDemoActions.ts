@@ -202,7 +202,7 @@ export function useDemoActions(deps: {
         deps.setWaState({
           loading: false,
           ok: data.okEnvio
-            ? `Cobro CoDi enviado vía ${data.canal === "whatsapp" ? "WhatsApp" : "SMS"} (Ref. #${data.cobro?.numRef}).`
+            ? `Cobro CoDi enviado vía WhatsApp (Ref. #${data.cobro?.numRef}).`
             : `Cobro generado (Ref. #${data.cobro?.numRef}). ${data.aviso ?? ""}`,
         });
       }

@@ -33,7 +33,7 @@ export const MCP_TOOLS: McpToolDef[] = [
       properties: {
         cuentaId: { type: "string", description: "UUID de cuenta existente." },
         clienteNombre: { type: "string", description: "Nombre del deudor si se crea cuenta nueva." },
-        telefono: { type: "string", description: "Teléfono mexicano (10 dígitos) para Push CoDi / SMS." },
+        telefono: { type: "string", description: "Teléfono mexicano (10 dígitos) para Push CoDi." },
         concepto: { type: "string", description: "Concepto del cobro si se crea cuenta nueva." },
         montoPesos: { type: "number", description: "Monto en pesos MXN (opcional si usa saldo de cuenta)." },
         metodo: { type: "string", enum: ["qr", "pn", "enlace"], default: "qr" },

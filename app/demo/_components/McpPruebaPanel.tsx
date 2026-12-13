@@ -6,7 +6,7 @@
  * app (paso 3). La copia se confirma en pantalla antes de salir de la página,
  * y el enlace queda visible y seleccionable por si el portapapeles falla.
  * Usa solo el modo demo público de /api/mcp (cartera, estatus y cobro por
- * QR/enlace, sin WhatsApp/SMS ni llamadas), así que no expone ninguna llave.
+ * QR/enlace, sin WhatsApp ni llamadas), así que no expone ninguna llave.
  */
 import Link from "next/link";
 import { useEffect, useState } from "react";

@@ -80,7 +80,7 @@ const STEPS: Step[] = [
     n: "02",
     tag: "Voz IA y WhatsApp",
     t: "Negocia sola, en español mexicano",
-    d: "Un agente llama o conversa por WhatsApp/SMS para acordar pronto pago o parcialidades con fechas exactas.",
+    d: "Un agente llama o conversa por WhatsApp para acordar pronto pago o parcialidades con fechas exactas.",
     Icon: PhoneIcon,
   },
   {
@@ -108,9 +108,9 @@ const FEATS: Feat[] = [
     Icon: PhoneIcon,
   },
   {
-    tag: "WhatsApp y SMS",
+    tag: "WhatsApp",
     t: "Conversa donde está tu cliente",
-    d: "El mismo agente sigue la plática por WhatsApp o SMS y manda el enlace de pago.",
+    d: "El mismo agente sigue la plática por WhatsApp y manda el enlace de pago.",
     img: "/funciones/f2.webp",
     Icon: WhatsAppIcon,
   },

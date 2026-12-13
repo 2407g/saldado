@@ -5,7 +5,7 @@
  * real de $1.00 MXN. Esto:
  *   1. Crea una cuenta vencida de $1.00 a su nombre y teléfono.
  *   2. Emite un cobro CoDi real (Push a su app bancaria, con enlace de respaldo).
- *   3. Le manda un WhatsApp real (fallback SMS) con el cobro personalizado.
+ *   3. Le manda un WhatsApp real (sin fallback SMS) con el cobro personalizado.
  * A partir de aquí el deudor puede responder por WhatsApp (negocia con Claude en
  * `/api/twilio/webhook`) y, si no paga, el tablero escala a una llamada Vapi.
  *
@@ -163,7 +163,7 @@ export async function POST(req: NextRequest) {
   // 3. Primer contacto proactivo: plantilla aprobada de WhatsApp (obligatoria
   // para iniciar conversación fuera de la ventana de 24h) → si no está
   // configurada o falla, cae a mensaje libre (funciona si ya existe sesión) →
-  // y por último a SMS. Nunca rompe el flujo.
+  // Sin fallback SMS. Nunca rompe el flujo.
   const linkNota = paymentUrl
     ? ` Ya te mandé el cobro CoDi a tu banco; también puedes pagar aquí: ${paymentUrl}`
     : "";

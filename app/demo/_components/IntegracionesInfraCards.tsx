@@ -138,7 +138,7 @@ export default function IntegracionesInfraCards({
         <p className="hint" style={{ fontSize: 11.5, margin: "8px 0" }}>
           Conecta esta URL directo en Claude Web (Configuración → Conectores → Personalizado) sin clonar nada ni
           pedir una llave: consulta la cartera, el estatus de pago y genera un cobro CoDi real (QR/enlace). Nunca
-          dispara WhatsApp/SMS ni Voz IA sin API key de comercio — esas se prueban en vivo directo en /demo.
+          dispara WhatsApp ni Voz IA sin API key de comercio — esas se prueban en vivo directo en /demo.
         </p>
         <div className="kv">
           <span>Endpoint remoto</span>

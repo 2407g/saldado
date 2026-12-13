@@ -36,12 +36,12 @@ export function mensajeErrorEnvioHumano(codigo?: string | null): string {
     case "destinatario_invalido":
       return "No se envió el mensaje: el número de destino no es válido o no está verificado. Revisa el celular e inténtalo de nuevo.";
     case "destinatario_no_alcanzable":
-      return "No se envió el mensaje: el número de destino no es alcanzable por WhatsApp/SMS en este momento.";
+      return "No se envió el mensaje: el número de destino no es alcanzable por WhatsApp en este momento.";
     case "telefono_invalido":
       return "No se envió el mensaje: falta un celular mexicano válido de 10 dígitos.";
     case "rate_limited":
       return "Demasiados recordatorios seguidos: espera unos minutos antes de reintentar.";
     default:
-      return "No se pudo enviar el mensaje por WhatsApp/SMS. El cobro CoDi sí quedó generado; usa el enlace de pago.";
+      return "No se pudo enviar el mensaje por WhatsApp. El cobro CoDi sí quedó generado; usa el enlace de pago.";
   }
 }

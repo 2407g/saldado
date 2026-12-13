@@ -36,7 +36,7 @@ export default function SessionStatusBar({
     { key: "cfdi", label: "CFDI 4.0 (Facturapi + SAT)", status: channels.cfdiFacturapi ? "ok" : "standby" },
     { key: "claude", label: "Cerebro IA & OCR (Claude)", status: channels.claudeIa ? "ok" : "standby" },
     { key: "vapi", label: "Voz IA (Vapi)", status: channels.vozVapi ? "ok" : "standby" },
-    { key: "twilio", label: "WhatsApp / SMS (Twilio)", status: channels.mensajeriaTwilio ? "ok" : "standby" },
+    { key: "twilio", label: "WhatsApp (Twilio)", status: channels.mensajeriaTwilio ? "ok" : "standby" },
   ] as const;
 
   const activeCount = items.filter((i) => i.status === "ok").length;

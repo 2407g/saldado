@@ -1,10 +1,11 @@
 /**
- * Mensajería real vía Twilio (SMS / WhatsApp + respuestas TwiML).
+ * Mensajería real vía Twilio: WhatsApp + respuestas TwiML de WhatsApp.
  *
- * Si las credenciales `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` y
- * `TWILIO_PHONE_NUMBER` (o `TWILIO_FROM_NUMBER`) están configuradas, envía
- * automáticamente el enlace de pago `/pagar/[cobroId]` al cliente. Si faltan,
- * devuelve `{ ok: false, skipped: true }` sin romper el cobro CoDi principal.
+ * SMS está eliminado como canal de envío en Saldado (decisión 2026-12-13):
+ * ningún flujo debe mandar SMS Twilio automático ni manual. Las funciones
+ * `sendSms`/`sendCobroSms` quedan como no-op defensivo para callers viejos;
+ * el canal de mensajería es WhatsApp y el cobro sigue por Push CoDi/enlace/QR.
+ * No se borran variables ni historial.
  */
 import { serverEnv } from "@/lib/env";
 import { normalizeMexicanPhone } from "@/lib/vapi/phone";
@@ -15,13 +16,16 @@ import { normalizeMexicanPhone } from "@/lib/vapi/phone";
 export { sanitizeTwilioError, mensajeErrorEnvioHumano } from "./mensajes";
 import { sanitizeTwilioError } from "./mensajes";
 
+/** WhatsApp Twilio listo para enviar (SMS ya no forma parte del canal). */
 export function isTwilioConfigured(): boolean {
   return Boolean(
     serverEnv.twilioAccountSid &&
       serverEnv.twilioAuthToken &&
-      serverEnv.twilioPhoneNumber,
+      serverEnv.twilioWhatsappNumber,
   );
 }
+
+export const SMS_DESACTIVADO = true;
 
 export interface SendSmsResult {
   ok: boolean;
@@ -30,55 +34,16 @@ export interface SendSmsResult {
   error?: string;
 }
 
-/** Envía un SMS real usando la REST API de Twilio (sin SDK pesado). */
-export async function sendSms(input: { to: string; body: string }): Promise<SendSmsResult> {
-  const sid = serverEnv.twilioAccountSid;
-  const token = serverEnv.twilioAuthToken;
-  const from = serverEnv.twilioPhoneNumber;
-
-  if (!sid || !token || !from) {
-    return { ok: false, skipped: true };
-  }
-
-  const normalized = normalizeMexicanPhone(input.to);
-  const toE164 = normalized?.e164 ?? (input.to.startsWith("+") ? input.to.trim() : "");
-  if (!toE164) {
-    return { ok: false, error: "telefono_invalido" };
-  }
-
-  try {
-    const auth = Buffer.from(`${sid}:${token}`).toString("base64");
-    const params = new URLSearchParams({
-      To: toE164,
-      From: from,
-      Body: input.body.slice(0, 1500),
-    });
-
-    const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${auth}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: params.toString(),
-      signal: AbortSignal.timeout(10_000),
-    });
-
-    const raw = (await res.json().catch(() => ({}))) as { sid?: string; message?: string };
-    if (!res.ok) {
-      console.error("[twilio] envío SMS falló:", res.status);
-      return { ok: false, error: sanitizeTwilioError(raw.message) };
-    }
-
-    return { ok: true, sid: raw.sid };
-  } catch (err) {
-    console.error("[twilio] red error:", err instanceof Error ? err.message : err);
-    return { ok: false, error: err instanceof Error ? err.message : "network_error" };
-  }
+/**
+ * SMS eliminado: no-op defensivo. Nunca llama a Twilio, aunque un caller
+ * viejo lo invoque o las variables SMS sigan configuradas.
+ */
+export async function sendSms(_input: { to: string; body: string }): Promise<SendSmsResult> {
+  return { ok: false, skipped: true, error: "sms_desactivado" };
 }
 
-/** Envía SMS estándar de Saldado con el enlace de pago CoDi y la referencia numérica. */
-export async function sendCobroSms(input: {
+/** Cobro por SMS eliminado: no-op defensivo; usar WhatsApp/Push/enlace/QR. */
+export async function sendCobroSms(_input: {
   to: string;
   negocioNombre: string;
   montoCentavos: number;
@@ -86,12 +51,7 @@ export async function sendCobroSms(input: {
   paymentUrl: string;
   esPush?: boolean;
 }): Promise<SendSmsResult> {
-  const montoMxn = (input.montoCentavos / 100).toFixed(2);
-  const pushNota = input.esPush
-    ? "Ya enviamos la notificación Push CoDi a tu app bancaria. También puedes pagar aquí: "
-    : "Paga sin comisiones por CoDi aquí: ";
-  const body = `${input.negocioNombre} (Saldado): cobro por $${montoMxn} MXN (Ref. #${input.numRef}). ${pushNota}${input.paymentUrl}`;
-  return sendSms({ to: input.to, body });
+  return { ok: false, skipped: true, error: "sms_desactivado" };
 }
 
 /**
@@ -110,8 +70,7 @@ export async function sendWhatsApp(input: { to: string; body: string }): Promise
   const from = waFromRaw.startsWith("whatsapp:") ? waFromRaw : `whatsapp:${waFromRaw}`;
 
   // WhatsApp México: Twilio registra la línea con el prefijo móvil +521 + 10 díg.
-  // (distinto a SMS/Vapi, que usan +52 + 10 díg.). Si no se respeta, el mensaje
-  // no llega y cae a SMS.
+  // (distinto a Vapi, que usa +52 + 10 díg.). Si no se respeta, WhatsApp no entrega.
   const normalized = normalizeMexicanPhone(input.to);
   let toWa = "";
   if (normalized) {
@@ -250,7 +209,7 @@ export function enviarPlantillaRecordatorioPago(input: {
  * fuera de la ventana de 24 h WhatsApp solo entrega por PLANTILLA aprobada. Se
  * intenta la plantilla `recordatorio_pago`; si su Content SID no está
  * configurado o el envío falla, cae de forma controlada al mensaje libre
- * multicanal (`sendProactivo` = WhatsApp dentro de 24 h → SMS). Nunca rompe.
+ * por WhatsApp (`sendProactivo` = solo WhatsApp, sin fallback SMS). Nunca rompe.
  */
 export async function enviarRecordatorioProactivo(input: {
   to: string;
@@ -260,7 +219,7 @@ export async function enviarRecordatorioProactivo(input: {
   concepto: string;
   fechaLimite: string;
   fallbackBody: string;
-}): Promise<SendSmsResult & { canal: "whatsapp" | "sms" | "ninguno"; viaPlantilla: boolean }> {
+}): Promise<SendSmsResult & { canal: "whatsapp" | "ninguno"; viaPlantilla: boolean }> {
   if (serverEnv.twilioTemplateRecordatorioPago) {
     const t = await enviarPlantillaRecordatorioPago({
       to: input.to,
@@ -279,18 +238,13 @@ export async function enviarRecordatorioProactivo(input: {
 }
 
 /**
- * Envío proactivo multicanal: intenta WhatsApp primero y cae a SMS si WhatsApp
- * no está configurado o falla. Devuelve el canal que efectivamente entregó.
+ * Envío proactivo: solo WhatsApp. Sin sin fallback SMS (canal eliminado).
+ * Devuelve el canal que efectivamente entregó.
  */
-export async function sendProactivo(input: { to: string; body: string }): Promise<SendSmsResult & { canal: "whatsapp" | "sms" | "ninguno" }> {
+export async function sendProactivo(input: { to: string; body: string }): Promise<SendSmsResult & { canal: "whatsapp" | "ninguno" }> {
   const wa = await sendWhatsApp(input);
   if (wa.ok) return { ...wa, canal: "whatsapp" };
-
-  const sms = await sendSms(input);
-  if (sms.ok) return { ...sms, canal: "sms" };
-
-  // Ninguno entregó: devuelve el error más informativo.
-  return { ...(wa.skipped ? sms : wa), canal: "ninguno" };
+  return { ...wa, canal: "ninguno" };
 }
 
 function escapeXml(value: string): string {
@@ -302,7 +256,7 @@ function escapeXml(value: string): string {
     .replace(/'/g, "&apos;");
 }
 
-/** Genera TwiML seguro para responder a webhooks entrantes de Twilio SMS/WhatsApp. */
+/** Genera TwiML seguro para responder solo a webhooks entrantes de WhatsApp. */
 export function buildTwimlResponse(message: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?><Response><Message>${escapeXml(message)}</Message></Response>`;
 }

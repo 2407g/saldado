@@ -2,7 +2,7 @@
 
 /**
  * Pantalla de confirmación del cliente para el cobro recurrente.
- * Si el mandato tiene teléfono, exige un código OTP de 6 dígitos (SMS/WhatsApp)
+ * Si el mandato tiene teléfono, exige un código OTP de 6 dígitos (WhatsApp)
  * antes de activarlo — prueba de que quien autoriza es el dueño real del
  * número (`POST /api/autorizaciones/otp/enviar` + `/otp/verificar`). Sin
  * teléfono, cae a confirmación directa (`POST /api/autorizaciones/confirmar`).
@@ -136,7 +136,7 @@ export default function ConfirmarAutorizacion({
           <>
             <h1 style={{ fontSize: 22, margin: "0 0 10px", fontWeight: 700 }}>Confirma tu código</h1>
             <p style={{ fontSize: 13, color: "#A1A1AA", lineHeight: 1.5, margin: "0 0 16px" }}>
-              Te enviamos un código de 6 dígitos por WhatsApp/SMS a <strong style={{ color: "#F5EFE6" }}>{telefonoEnmascarado}</strong>.
+              Te enviamos un código de 6 dígitos por WhatsApp a <strong style={{ color: "#F5EFE6" }}>{telefonoEnmascarado}</strong>.
               Escríbelo aquí para confirmar que eres tú quien autoriza.
             </p>
             <input

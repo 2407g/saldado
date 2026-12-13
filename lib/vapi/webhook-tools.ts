@@ -221,7 +221,7 @@ async function handleGenerarCobroCodi(
       metodo: metodoReal,
       payerPhone: metodoReal === "pn" ? phone?.local10 : undefined,
       clienteTel: savedTel,
-      enviarSms: true,
+      enviarSms: false, // SMS eliminado; WhatsApp/Push/enlace/QR
       origin: ctx.origin,
     });
   } catch (err) {

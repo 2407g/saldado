@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 const UuidSchema = z.string().uuid();
 const VENTANA_EXPIRACION_MS = 24 * 60 * 60 * 1000;
 
-// Metadata genérica a propósito: este enlace se comparte por WhatsApp/SMS y
+// Metadata genérica a propósito: este enlace se comparte por WhatsApp y
 // la vista previa (título/descripción) la ve cualquiera en ese chat, no solo
 // el deudor — nunca debe filtrar su nombre real ni el monto que debe.
 export async function generateMetadata({

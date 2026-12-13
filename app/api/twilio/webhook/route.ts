@@ -1,5 +1,7 @@
 /**
- * POST /api/twilio/webhook — receptor entrante de SMS / WhatsApp vía Twilio.
+ * POST /api/twilio/webhook — receptor entrante de WhatsApp vía Twilio.
+ * SMS está eliminado como canal de envío: un SMS entrante nunca recibe
+ * respuesta TwiML (eso mandaría un SMS); solo WhatsApp recibe respuesta.
  *
  * Flujo:
  *   1. Recibe `From` y `Body` (`application/x-www-form-urlencoded`).
@@ -32,8 +34,11 @@ export const dynamic = "force-dynamic";
 
 const DEMO_NEGOCIO_ID = "00000000-0000-0000-0000-0000000000a1";
 
-function twiml(message: string, status = 200): NextResponse {
-  return new NextResponse(buildTwimlResponse(message), {
+function twiml(message: string, status = 200, esWhatsApp = true): NextResponse {
+  // Sin WhatsApp no hay respuesta: devolver <Message> a un SMS entrante
+  // enviaría un SMS, canal eliminado en Saldado.
+  const body = esWhatsApp ? buildTwimlResponse(message) : `<?xml version="1.0" encoding="UTF-8"?><Response></Response>`;
+  return new NextResponse(body, {
     status,
     headers: { "Content-Type": "text/xml; charset=utf-8" },
   });
@@ -56,14 +61,16 @@ function verifyTwilioRequest(req: NextRequest, params: URLSearchParams, authToke
 export async function POST(req: NextRequest) {
   const rawForm = await req.text();
   const params = new URLSearchParams(rawForm);
+  const esWhatsApp = /^whatsapp:/i.test((params.get("From") ?? "").trim());
+  const responder = (message: string, status = 200) => twiml(message, status, esWhatsApp);
 
   const twilioToken = serverEnv.twilioAuthToken;
   if (!twilioToken) {
     if (isProductionEnv()) {
-      return twiml("Servicio temporalmente no disponible.", 500);
+      return responder("Servicio temporalmente no disponible.", 500);
     }
   } else if (!verifyTwilioRequest(req, params, twilioToken)) {
-    return twiml("Firma Twilio inválida.", 401);
+    return responder("Firma Twilio inválida.", 401);
   }
 
   const rawFrom = (params.get("From") ?? "").replace(/^whatsapp:/i, "").trim();
@@ -79,14 +86,14 @@ export async function POST(req: NextRequest) {
   else if (buttonPayload === "PEDIR_PARCIALIDADES") effectiveBody = "Quiero pagar en parcialidades";
 
   if (!effectiveBody && !buttonPayload) {
-    return twiml("Hola, soy el asistente de Saldado. Escríbeme si quieres pagar el total, pedir pronto pago o dividir en parcialidades.");
+    return responder("Hola, soy el asistente de Saldado. Escríbeme si quieres pagar el total, pedir pronto pago o dividir en parcialidades.");
   }
 
   const phone = normalizeMexicanPhone(rawFrom);
   const rlKey = phone?.local10 ?? (rawFrom || "anon");
   const rl = await checkRateLimit(`twilio-in:${rlKey}`, 15, 60_000, { failClosed: true });
   if (!rl.ok) {
-    return twiml("Recibimos demasiados mensajes seguidos. Intenta de nuevo en un minuto.", 429);
+    return responder("Recibimos demasiados mensajes seguidos. Intenta de nuevo en un minuto.", 429);
   }
 
   const sb = supabaseAdmin();
@@ -94,7 +101,7 @@ export async function POST(req: NextRequest) {
   // ── Botones de AUTORIZACIÓN del mandato recurrente (no requieren cuenta) ──
   if (buttonPayload === "AUTORIZAR_CODI" || buttonPayload === "VER_DETALLE") {
     if (!phone) {
-      return twiml("No pudimos identificar tu número. Pídele al negocio que te reenvíe la invitación.");
+      return responder("No pudimos identificar tu número. Pídele al negocio que te reenvíe la invitación.");
     }
     const mandatos = await listarAutorizaciones(sb, DEMO_NEGOCIO_ID);
     const mio = mandatos.find((m) => {
@@ -102,16 +109,16 @@ export async function POST(req: NextRequest) {
       return Boolean(t && t.local10 === phone.local10);
     });
     if (!mio) {
-      return twiml("No encontramos una solicitud de cobro recurrente a tu número. Pídele al negocio que te reenvíe la invitación.");
+      return responder("No encontramos una solicitud de cobro recurrente a tu número. Pídele al negocio que te reenvíe la invitación.");
     }
     const montoMxn = (mio.montoCentavos / 100).toFixed(2);
     if (buttonPayload === "VER_DETALLE") {
-      return twiml(
+      return responder(
         `Detalle de tu cobro recurrente: ${mio.concepto} por $${montoMxn} MXN cada mes (día ${mio.diaCobro}). Apruebas cada cobro en tu app bancaria y puedes cancelar respondiendo BAJA. Toca "Autorizar" para activarlo.`,
       );
     }
     if (mio.estatus === "activa") {
-      return twiml(
+      return responder(
         `Tu cobro recurrente de ${mio.concepto} ($${montoMxn} MXN/mes) ya estaba activo. Cada mes te llega el cobro CoDi para aprobarlo; responde BAJA para cancelar.`,
       );
     }
@@ -122,7 +129,7 @@ export async function POST(req: NextRequest) {
       detalle: `whatsapp boton AUTORIZAR_CODI mandato=${mio.id}`,
       meta: { autorizacionId: mio.id, canal: "whatsapp_boton", sid: messageSid || "sin_sid" },
     });
-    return twiml(
+    return responder(
       activado
         ? `✓ Listo ${mio.clienteNombre || ""}. Autorizaste el cobro recurrente de ${mio.concepto} por $${montoMxn} MXN cada mes (día ${mio.diaCobro}). Cada mes te llegará el cobro CoDi para aprobarlo en tu app. Responde BAJA para cancelar.`
         : "No pudimos activar tu autorización en este momento. Intenta de nuevo o pídele ayuda al negocio.",
@@ -144,7 +151,7 @@ export async function POST(req: NextRequest) {
         detalle: `whatsapp BAJA mandato=${mioActivo.id}`,
         meta: { autorizacionId: mioActivo.id, canal: "whatsapp" },
       });
-      return twiml("Listo, cancelamos tu cobro recurrente. No se generarán más cobros. Si necesitas algo más, aquí estamos.");
+      return responder("Listo, cancelamos tu cobro recurrente. No se generarán más cobros. Si necesitas algo más, aquí estamos.");
     }
   }
 
@@ -180,12 +187,12 @@ export async function POST(req: NextRequest) {
   }
 
   if (!cuenta) {
-    return twiml("No encontramos un saldo pendiente asociado a tu número en este momento. ¡Gracias!");
+    return responder("No encontramos un saldo pendiente asociado a tu número en este momento. ¡Gracias!");
   }
 
   const negocio = await getNegocioConfig(cuenta.negocio_id);
   if (!negocio) {
-    return twiml("Servicio temporalmente no disponible. Intenta más tarde.");
+    return responder("Servicio temporalmente no disponible. Intenta más tarde.");
   }
 
   const montoTotalCentavos = Math.max(
@@ -193,7 +200,7 @@ export async function POST(req: NextRequest) {
     Number(cuenta.monto_centavos) - Number(cuenta.pagado_centavos ?? 0),
   );
   if (montoTotalCentavos <= 0) {
-    return twiml("Esta cuenta ya fue saldada por completo. ¡Muchas gracias!");
+    return responder("Esta cuenta ya fue saldada por completo. ¡Muchas gracias!");
   }
   const politica = await getPoliticaNegocio(sb, negocio.id);
   const { intencion, mensajeConversacional, motor } = await interpretarMensaje(
@@ -230,7 +237,7 @@ export async function POST(req: NextRequest) {
     const saldoFresco = Math.max(0, montoCuentaFresco - pagadoFresco);
 
     if (saldoFresco <= 0) {
-      return twiml(
+      return responder(
         `¡Gracias ${cuenta.cliente_nombre}! Tu pago quedó confirmado y tu cuenta está saldada por completo. Tu factura CFDI 4.0 ya se generó automáticamente.`,
       );
     }
@@ -254,15 +261,15 @@ export async function POST(req: NextRequest) {
         });
         const siguiente = evaluarCalendarioConAbonos(cal, pagadoFresco).find((c) => !c.pagada);
         if (siguiente) {
-          return twiml(
+          return responder(
             `¡Gracias! Confirmamos tu pago. Tu próximo pago es de $${(siguiente.pendienteCentavos / 100).toFixed(2)} MXN el ${fechaHablada(siguiente.venceEl)}; ese día te mandamos el cobro CoDi.`,
           );
         }
       }
-      return twiml(`¡Gracias! Confirmamos tu abono. Tu saldo pendiente actual es $${(saldoFresco / 100).toFixed(2)} MXN.`);
+      return responder(`¡Gracias! Confirmamos tu abono. Tu saldo pendiente actual es $${(saldoFresco / 100).toFixed(2)} MXN.`);
     }
 
-    return twiml(
+    return responder(
       `Según nuestros registros tu pago aún no se refleja — a veces el banco tarda unos minutos en confirmarlo. En cuanto se acredite lo detectamos solos. Si aún no pagas, tu cobro pendiente es de $${(saldoFresco / 100).toFixed(2)} MXN.`,
     );
   }
@@ -284,7 +291,7 @@ export async function POST(req: NextRequest) {
       detalle: `sid=${messageSid || "sin_sid"} reagendar=${seg.fechaIso}`,
       meta: { motor, intencion: intencion.tipo, cuentaId: cuenta.id, seguimientoId: seg.id },
     });
-    return twiml(
+    return responder(
       `Entendido, dejamos agendado tu seguimiento automático para el ${seg.fechaTexto} (${seg.fechaIso}). Te contactaremos ese día. ¡Gracias!`,
     );
   }
@@ -302,11 +309,11 @@ export async function POST(req: NextRequest) {
       detalle: `sid=${messageSid || "sin_sid"} acuerdo=no`,
       meta: { motor, intencion: intencion.tipo, cuentaId: cuenta.id },
     });
-    return twiml(mensajeConversacional ?? resultado.resumen);
+    return responder(mensajeConversacional ?? resultado.resumen);
   }
 
   if (!negocio.peyApiKey) {
-    return twiml("El comercio aún no completa su llave CoDi en Saldado.");
+    return responder("El comercio aún no completa su llave CoDi en Saldado.");
   }
 
   if (resultado.parcialidades > 1) {
@@ -355,9 +362,9 @@ export async function POST(req: NextRequest) {
         : "Paga sin comisiones por CoDi aquí:";
     const textoRespuesta = `${mensajeConversacional ?? resultado.resumen} Monto: $${montoMxn} MXN (Ref. #${cobro.numRef}). ${notaPush} ${cobro.paymentUrl}`;
 
-    return twiml(textoRespuesta);
+    return responder(textoRespuesta);
   } catch (err) {
     console.error("[twilio/webhook] error emitiendo cobro:", err instanceof Error ? err.message : err);
-    return twiml("Tuvimos un problema temporal al generar tu cobro CoDi. Por favor reintenta en un minuto.");
+    return responder("Tuvimos un problema temporal al generar tu cobro CoDi. Por favor reintenta en un minuto.");
   }
 }

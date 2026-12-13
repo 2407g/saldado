@@ -3,7 +3,7 @@
  *
  * Interpreta la propuesta del deudor (Claude tool calling o fallback determinista),
  * evalúa la política de parcialidades/descuento, registra en `planes_pago` y
- * emite el cobro CoDi real (+ SMS Twilio opcional) por el monto acordado.
+ * emite el cobro CoDi real (sin SMS; WhatsApp/Push/enlace/QR) por el monto acordado.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -254,7 +254,7 @@ export async function POST(req: NextRequest) {
       // mismo: ambos quedan forzados a "apagado" para cualquier visitante.
       payerPhone: targetPayerPhone,
       clienteTel: esAdmin ? savedTel : null,
-      enviarSms: esAdmin ? undefined : false,
+      enviarSms: false, // SMS eliminado para todos
       receptor,
       origin: resolvePublicOrigin(req.nextUrl.origin),
     });

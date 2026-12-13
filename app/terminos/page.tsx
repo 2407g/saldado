@@ -17,8 +17,7 @@ const SECCIONES: ReadonlyArray<{ t: string; d: React.ReactNode }> = [
     t: "1. Qué es Saldado",
     d: (
       <>
-        Saldado es un servicio de cobranza autónoma para negocios: contacta a sus clientes por voz, WhatsApp o
-        SMS, acuerda el pago dentro de la política que define cada negocio, emite cobros CoDi y timbra el CFDI 4.0
+        Saldado es un servicio de cobranza autónoma para negocios: contacta a sus clientes por voz o WhatsApp, acuerda el pago dentro de la política que define cada negocio, emite cobros CoDi y timbra el CFDI 4.0
         al confirmarse el pago. Saldado es un producto operado por <strong>Aurbit LLC</strong>.
       </>
     ),
@@ -39,7 +38,7 @@ const SECCIONES: ReadonlyArray<{ t: string; d: React.ReactNode }> = [
       <>
         El negocio que usa Saldado declara que tiene derecho a cobrar cada adeudo que registra, que los montos son
         correctos y que cuenta con el consentimiento del deudor para contactarlo por los canales que active (voz,
-        WhatsApp o SMS). El negocio define su política de pronto pago y parcialidades; el agente de IA solo negocia
+        WhatsApp). El negocio define su política de pronto pago y parcialidades; el agente de IA solo negocia
         dentro de ella.
       </>
     ),
