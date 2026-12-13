@@ -111,7 +111,7 @@ export default function SaldadoAiChat({
       const res = await fetch("/api/saldado-ai", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mensaje: limpio, historial }),
+        body: JSON.stringify({ mensaje: limpio, historial, canal: incrustado ? "tablero" : "publico" }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         respuesta?: string;

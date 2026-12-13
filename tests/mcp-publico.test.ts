@@ -7,12 +7,14 @@ import { describe, expect, it } from "vitest";
 import { esCuentaDePrueba, limpiarNombreLibreMcp, validarMontoNuevaCuentaMcp } from "@/lib/demo-filtro";
 
 describe("MCP público — tope de monto en cuentas nuevas", () => {
-  it("rechaza más de $10.00 en modo público", () => {
-    expect(() => validarMontoNuevaCuentaMcp(50, true)).toThrow();
+  it("rechaza más de $100.00 en modo público", () => {
+    expect(() => validarMontoNuevaCuentaMcp(100.01, true)).toThrow();
+    expect(() => validarMontoNuevaCuentaMcp(500, true)).toThrow();
   });
 
-  it("permite hasta $10.00 en modo público", () => {
-    expect(() => validarMontoNuevaCuentaMcp(10, true)).not.toThrow();
+  it("permite hasta $100.00 en modo público", () => {
+    expect(() => validarMontoNuevaCuentaMcp(50, true)).not.toThrow();
+    expect(() => validarMontoNuevaCuentaMcp(100, true)).not.toThrow();
   });
 
   it("no limita el monto cuando hay API key real (modo no público)", () => {

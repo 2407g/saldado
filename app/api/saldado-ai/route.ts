@@ -37,6 +37,8 @@ const Cuerpo = z.object({
     )
     .max(16)
     .default([]),
+  // "tablero" = chat incrustado en /demo: permite el aviso Push CoDi como el botón Push del tablero demo.
+  canal: z.enum(["publico", "tablero"]).default("publico"),
 });
 
 function leerLlave(): string | undefined {
@@ -156,13 +158,15 @@ export async function POST(req: NextRequest) {
         : t.texto,
   }));
 
+  const conPush = parsed.data.canal === "tablero";
   try {
     const r = await conversar(historial, parsed.data.mensaje, {
       llamarModelo,
       ejecutar: (nombre, entrada) =>
-        ejecutarHerramienta(sb, origin, ip, nombre, entrada),
-      herramientas: herramientasModelo(),
+        ejecutarHerramienta(sb, origin, ip, nombre, entrada, conPush),
+      herramientas: herramientasModelo(conPush),
       hoyIso: hoyMxIso(),
+      conPush,
     });
     const contexto = r.pasos
       .filter((p) => p.ok)

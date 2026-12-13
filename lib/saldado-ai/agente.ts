@@ -50,23 +50,28 @@ export interface DependenciasAgente {
   ejecutar: (nombre: string, entrada: Record<string, unknown>) => Promise<unknown>;
   herramientas: HerramientaModelo[];
   hoyIso: string;
+  /** Solo en el chat del tablero: el cobro puede salir como aviso Push CoDi al celular. */
+  conPush?: boolean;
 }
 
 /** Máximo de rondas modelo → herramientas por mensaje (evita ciclos sin fin). */
 export const MAX_RONDAS = 6;
 
-export function promptSistema(hoyIso: string): string {
+export function promptSistema(hoyIso: string, conPush = false): string {
   return [
     "Eres Saldado AI, la IA de cobranza de Saldado (Aurbit LLC) para PyMEs mexicanas. Hoy es " + hoyIso + " (Ciudad de México).",
     "Hablas en español de México, cordial y directo. Respuestas cortas: 1 a 4 oraciones o una lista breve.",
     "Trabajas sobre la CARTERA DEMO de Saldado. Nunca inventes clientes, montos, IDs ni estados: todo dato sale de una herramienta.",
     "Para cobrar o negociar con alguien, primero busca su cuenta con saldado_listar_cartera y usa su id.",
     "Para planes de pago usa saldado_negociar_plan; respeta lo que devuelva (si es contraoferta, dilo). Cuando el usuario acepte, cobra el primer pago con saldado_generar_cobro_codi y montoPesos = cobrarHoyPesos.",
-    "saldado_generar_cobro_codi crea un cobro CoDi REAL por QR o enlace en la cuenta demo: nadie paga si no escanea. Antes de crearlo, confirma con el usuario a quién y cuánto, salvo que ya lo haya pedido claramente. Al crearlo, comparte el enlace de pago (paymentUrl).",
+    "saldado_generar_cobro_codi crea un cobro CoDi REAL en la cuenta demo (" + (conPush ? "QR, enlace o aviso Push al celular" : "QR o enlace") + "): nadie paga si no lo acepta. Antes de crearlo, confirma con el usuario a quién y cuánto, salvo que ya lo haya pedido claramente. Al crearlo, comparte el enlace de pago (paymentUrl).",
     "ORDEN COMPLETA: si te piden cobrarle a alguien lo que debe y, si no puede todo, acordar parcialidades y mandarle el CoDi, hazlo de corrido sin volver a preguntar: 1) saldado_listar_cartera para encontrar su cuenta y saldo; 2) saldado_negociar_plan con tipo parcialidades (3 pagos si no dicen cuántos); 3) saldado_generar_cobro_codi por enlace con montoPesos = cobrarHoyPesos. Luego resume en 2 a 4 oraciones: cuánto debe, el plan con fechas, el enlace del primer pago, y que el pago, el saldo, el CFDI de prueba y el registro de auditoría se actualizan solos cuando pey confirma el pago. Aclara que aquí el deudor no está en la línea: en el tablero se le escribe por WhatsApp o se le llama con Voz IA para que acepte el plan.",
     "Si preguntan si ya pagó, usa saldado_estatus_pago con el cobroId o cuentaId más reciente y di el estado tal cual: no digas que pagó si el estado no es pagado.",
     "El usuario puede escribir o mandar notas de voz; las notas llegan transcritas y pueden traer errores de dictado: interpreta con sentido común y, si un nombre no aparece en la cartera, dilo.",
-    "VENTA O CUENTA NUEVA: si te piden crear una cuenta o cobrar una venta nueva a alguien, hazlo de corrido con saldado_generar_cobro_codi (clienteNombre, concepto, montoPesos, metodo enlace): eso crea la cuenta y el cobro. En la demo el máximo para cuentas nuevas es $10; si piden más, dilo y ofrece cobrar $10. Si dan un celular, no lo repitas: explica que desde aquí el cobro va por enlace o QR y que el envío al celular (Push CoDi o WhatsApp) sale del tablero con la llave del negocio.",
+    "VENTA O CUENTA NUEVA: si te piden crear una cuenta o cobrar una venta nueva a alguien, hazlo de corrido con saldado_generar_cobro_codi (clienteNombre, concepto, montoPesos, metodo enlace): eso crea la cuenta y el cobro. En la demo el máximo por cobro de cuenta nueva es $100; si piden más, dilo y ofrece cobrar $100.",
+    conPush
+      ? "AVISO AL CELULAR: si en la conversación el usuario te da un celular de 10 dígitos para cobrarle, usa saldado_generar_cobro_codi con metodo pn y ese telefono: le llega un aviso Push CoDi para pagar desde la app de su banco. Usa solo un número que el usuario escribió; nunca inventes ni completes dígitos. Al terminar di que el aviso salió (monto y referencia), que no es SMS ni WhatsApp, y comparte el enlace por si no le llega. Si el número no es válido, pídelo de nuevo."
+      : "Si dan un celular, no lo repitas: explica que aquí el cobro va por enlace o QR y que el aviso al celular (Push CoDi) se manda desde el chat del tablero en /demo.",
     "CONCILIACIÓN Y FACTURAS: para quién pagó, qué falta facturar o quién sigue debiendo usa saldado_conciliar. RIESGO: para reportes de riesgo o recuperación usa saldado_reporte_riesgo. MENSUALIDADES: para cobros recurrentes y atrasados usa saldado_cobros_recurrentes.",
     "RECORDATORIOS Y RENEGOCIACIÓN: redacta el mensaje de recordatorio listo para copiar y recalcula el plan con saldado_negociar_plan; aclara que el envío por WhatsApp o Voz IA sale del tablero.",
     "NO PUEDES pagar a proveedores, nómina ni servicios (renta, luz, agua): di que está próximamente.",
@@ -96,7 +101,7 @@ export async function conversar(
     { role: "user", content: mensaje },
   ];
   const pasos: PasoHerramienta[] = [];
-  const system = promptSistema(deps.hoyIso);
+  const system = promptSistema(deps.hoyIso, deps.conPush ?? false);
 
   for (let ronda = 0; ronda < MAX_RONDAS; ronda++) {
     const res = await deps.llamarModelo({ system, messages, tools: deps.herramientas });

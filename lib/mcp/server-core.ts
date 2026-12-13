@@ -34,6 +34,8 @@ export async function executeMcpTool(
   // SMS/Push, incluso si en el futuro algún caller público deja de limpiar
   // `rawArgs.telefono` antes de llegar aquí.
   publicMode = false,
+  // Solo el chat del tablero demo: número que el visitante escribió para el Push (nunca el guardado, nunca SMS).
+  telefonoPushVisitante?: string,
 ): Promise<unknown> {
   const negCandidate = typeof rawArgs.negocioId === "string" ? rawArgs.negocioId : negocioIdDefault;
   const negocioId = UuidSchema.safeParse(negCandidate).success ? negCandidate : DEMO_NEGOCIO_ID;
@@ -143,7 +145,7 @@ export async function executeMcpTool(
       // (María/Juan), no del visitante anónimo que está llamando la API.
       const savedTel = publicMode ? null : decryptPhone((cuenta.cliente_tel as string | null) ?? null);
       const phone = publicMode
-        ? null
+        ? (telefonoPushVisitante ? normalizeMexicanPhone(telefonoPushVisitante) : null)
         : normalizeMexicanPhone(typeof rawArgs.telefono === "string" ? rawArgs.telefono : String(savedTel ?? ""));
       if (metodo === "pn" && !phone?.local10) {
         throw new Error("Push CoDi (pn) requiere un teléfono mexicano válido de 10 dígitos.");
@@ -157,7 +159,7 @@ export async function executeMcpTool(
         montoCentavos,
         metodo,
         payerPhone: phone?.local10,
-        clienteTel: phone?.e164 ?? savedTel ?? null,
+        clienteTel: publicMode ? null : phone?.e164 ?? savedTel ?? null,
         enviarSms: publicMode ? false : undefined,
         origin,
       });

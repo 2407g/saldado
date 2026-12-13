@@ -121,9 +121,12 @@ export function limpiarNombreLibreMcp(nombre: string): string {
  * key): sin esto, cualquier visitante podía generar un cobro CoDi real por
  * cualquier cantidad contra la cuenta pey del negocio demo.
  */
+/** Tope por cobro de cuenta nueva en la demo pública (MCP sin llave y Saldado AI). */
+export const TOPE_DEMO_PESOS = 100;
+
 export function validarMontoNuevaCuentaMcp(montoPesos: number, publicMode: boolean): void {
-  if (publicMode && montoPesos > 10) {
-    throw new Error("En modo demo público el monto máximo para cuentas nuevas es $10.00 MXN.");
+  if (publicMode && montoPesos > TOPE_DEMO_PESOS) {
+    throw new Error(`En modo demo público el monto máximo por cobro de cuenta nueva es $${TOPE_DEMO_PESOS}.00 MXN.`);
   }
 }
 

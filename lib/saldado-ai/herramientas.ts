@@ -6,7 +6,10 @@
  * mensualidades).
  *
  * Todo corre contra la cartera demo y con los candados del modo público de
- * `/api/mcp` (lib/mcp/modo-publico.ts): sin teléfono, sin WhatsApp, sin voz.
+ * `/api/mcp` (lib/mcp/modo-publico.ts): sin WhatsApp, sin SMS, sin voz. La
+ * única excepción es el chat del tablero (`conPush`): ahí el cobro puede
+ * salir como aviso Push CoDi al número que escribió el usuario, igual que el
+ * botón Push del tablero demo, con su propio límite por IP.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -44,14 +47,19 @@ const NEGOCIAR_DEF: HerramientaModelo = {
 };
 
 /** Las herramientas que ve el modelo, en el orden en que se le ofrecen. */
-export function herramientasModelo(): HerramientaModelo[] {
+export function herramientasModelo(conPush = false): HerramientaModelo[] {
   const publicas = MCP_TOOLS.filter((t) => PUBLIC_TOOLS.has(t.name)).map((t) => {
     const schema = JSON.parse(JSON.stringify(t.inputSchema)) as { properties?: Record<string, unknown> };
     // El modelo no debe ofrecer canales que el modo público ignora.
     if (schema.properties) {
       delete schema.properties.negocioId;
-      delete schema.properties.telefono;
-      schema.properties.metodo = { type: "string", enum: ["qr", "enlace"], default: "qr" };
+      if (conPush && t.name === HERRAMIENTA_ESCRITURA_PUBLICA) {
+        schema.properties.telefono = { type: "string", description: "Celular MX de 10 dígitos que dio el usuario; solo con metodo pn." };
+        schema.properties.metodo = { type: "string", enum: ["qr", "enlace", "pn"], default: "enlace" };
+      } else {
+        delete schema.properties.telefono;
+        schema.properties.metodo = { type: "string", enum: ["qr", "enlace"], default: "qr" };
+      }
     }
     return { name: t.name, description: t.description, input_schema: schema as Record<string, unknown> };
   });
@@ -147,18 +155,34 @@ export async function ejecutarHerramienta(
   ip: string,
   nombre: string,
   input: Record<string, unknown>,
+  conPush = false,
 ): Promise<unknown> {
   if (nombre === HERRAMIENTA_NEGOCIAR) return negociarPlan(sb, input);
   if (NOMBRES_CONSULTAS.has(nombre)) return ejecutarConsulta(sb, nombre, input, fechaMx(new Date().toISOString()));
   if (!PUBLIC_TOOLS.has(nombre)) {
     throw new Error("Esa acción requiere la llave del dueño del negocio; en esta demo hay cartera, estatus, planes, cobros por QR o enlace, conciliación, riesgo y mensualidades.");
   }
-  const { args, aviso } = prepararArgsPublicos(nombre, input);
+  const telPush = telefonoPush(conPush, nombre, input);
+  const preparado = prepararArgsPublicos(nombre, input);
+  const args = telPush ? { ...preparado.args, metodo: "pn" } : preparado.args;
+  const aviso = telPush ? null : preparado.aviso;
   if (nombre === HERRAMIENTA_ESCRITURA_PUBLICA) {
     // Mismo cupo que el MCP público: 5 cobros por minuto por IP, sumando ambos.
     const rl = await checkRateLimit(`mcp:public-write:${ip}`, 5, 60_000, { failClosed: true });
     if (!rl.ok) throw new Error("Límite de la demo alcanzado (máx. 5 cobros por minuto). Intenta en un momento.");
   }
-  const data = await executeMcpTool(sb, DEMO_NEGOCIO_ID, origin, nombre, args, true);
+  if (telPush) {
+    const rlPush = await checkRateLimit(`saldado-ai:push:${ip}`, 3, 60_000, { failClosed: true });
+    if (!rlPush.ok) throw new Error("Límite de avisos al celular alcanzado (máx. 3 por minuto). Intenta en un momento.");
+  }
+  const data = await executeMcpTool(sb, DEMO_NEGOCIO_ID, origin, nombre, args, true, telPush);
   return aviso && data && typeof data === "object" ? { ...(data as Record<string, unknown>), aviso } : data;
+}
+
+/** Teléfono para Push CoDi: solo en el chat del tablero, con metodo pn y un número escrito por el usuario. */
+export function telefonoPush(conPush: boolean, nombre: string, input: Record<string, unknown>): string | undefined {
+  if (!conPush || nombre !== HERRAMIENTA_ESCRITURA_PUBLICA || input.metodo !== "pn") return undefined;
+  const tel = typeof input.telefono === "string" ? input.telefono.replace(/\D/g, "") : "";
+  if (!/^(52)?\d{10}$/.test(tel)) throw new Error("Para el aviso al celular necesito un número mexicano de 10 dígitos.");
+  return tel.slice(-10);
 }
