@@ -4,7 +4,7 @@
  * usuario. El chat público (/ai) sigue en QR o enlace.
  */
 import { describe, expect, it } from "vitest";
-import { herramientasModelo, telefonoPush, resolverCanalCobro, elegirCobroHistorial, MENSAJE_SIN_CODIGO_JURADO } from "@/lib/saldado-ai/herramientas";
+import { herramientasModelo, telefonoPush, resolverCanalCobro, elegirCobroHistorial, resolverConsultaEstatus, resumenCobroHistorial, MENSAJE_SIN_CODIGO_JURADO } from "@/lib/saldado-ai/herramientas";
 import { promptSistema } from "@/lib/saldado-ai/agente";
 import { HERRAMIENTA_ESCRITURA_PUBLICA } from "@/lib/mcp/modo-publico";
 import { codigoCoincide, crearTokenJurado, tokenJuradoValido } from "@/lib/saldado-ai/jurado";
@@ -103,14 +103,39 @@ describe("Saldado AI — sesión de jurado y último cobro", () => {
     expect(tokenJuradoValido(undefined)).toBe(false);
   });
 
-  it("«¿ya pagó?» elige del historial por referencia, monto, recordado o más reciente", () => {
+  it("«¿ya pagó?» consulta referencia exacta y no elige entre montos repetidos", () => {
     const cobros = [
-      { id: "a", num_ref: "1111111", monto_centavos: 1000 },
-      { id: "b", num_ref: "2222222", monto_centavos: 100 },
+      { id: "c", num_ref: "9852982", monto_centavos: 1000, metodo: "pn", estatus: "pagado", creado_el: "2026-12-13T16:50:00Z" },
+      { id: "b", num_ref: "8833742", monto_centavos: 1000, metodo: "pn", estatus: "creado", creado_el: "2026-12-13T16:47:00Z" },
+      { id: "a", num_ref: "9612410", monto_centavos: 1000, metodo: "enlace", estatus: "creado", creado_el: "2026-12-13T15:54:00Z" },
     ];
-    expect(elegirCobroHistorial(cobros, "¿ya pagó la ref 2222222?")?.id).toBe("b");
-    expect(elegirCobroHistorial(cobros, "¿ya pagó el cobro de $10?")?.id).toBe("a");
-    expect(elegirCobroHistorial(cobros, "¿ya pagó?", "b")?.id).toBe("b");
-    expect(elegirCobroHistorial(cobros, "¿ya pagó?")?.id).toBe("a");
+    expect(resolverConsultaEstatus(cobros, "¿ya pagó la referencia 9852982?")).toMatchObject({
+      tipo: "exacto",
+      cobro: { id: "c", estatus: "pagado" },
+    });
+    expect(resolverConsultaEstatus(cobros, "¿ya pagó la ref 8833742?")).toMatchObject({
+      tipo: "exacto",
+      cobro: { id: "b", estatus: "creado" },
+    });
+    expect(
+      resolverConsultaEstatus(cobros, "¿ya pagó?", {
+        cobroId: "b",
+        numRef: "8833742",
+        montoPesos: 10,
+        metodo: "pn",
+        creadoEl: "2026-12-13T16:47:00Z",
+      }),
+    ).toMatchObject({ tipo: "exacto", cobro: { id: "b" } });
+    const ambiguo = resolverConsultaEstatus(cobros, "¿ya pagó el de $10?");
+    expect(ambiguo.tipo).toBe("ambiguo");
+    if (ambiguo.tipo === "ambiguo") {
+      expect(ambiguo.candidatos.map((c) => resumenCobroHistorial(c))).toEqual([
+        { referencia: "9852982", metodo: "PUSH", montoPesos: 10, estado: "pagado", hora: "2026-12-13T16:50:00Z" },
+        { referencia: "8833742", metodo: "PUSH", montoPesos: 10, estado: "creado", hora: "2026-12-13T16:47:00Z" },
+        { referencia: "9612410", metodo: "ENLACE", montoPesos: 10, estado: "creado", hora: "2026-12-13T15:54:00Z" },
+      ]);
+    }
+    expect(resolverConsultaEstatus(cobros, "¿ya pagó la referencia 0000000?").tipo).toBe("no_encontrado");
+    expect(elegirCobroHistorial(cobros, "¿ya pagó el de $10?")).toBeUndefined();
   });
 });

@@ -191,7 +191,7 @@ export async function executeMcpTool(
       if (cobroId) {
         const { data } = await sb
           .from("cobros")
-          .select("id, cuenta_id, negocio_id, estatus, metodo, num_ref, monto_centavos, pey_charge_id, pey_transaction_id, pagado_el")
+          .select("id, cuenta_id, negocio_id, estatus, metodo, num_ref, monto_centavos, pey_charge_id, pey_transaction_id, pagado_el, creado_el")
           .eq("id", cobroId)
           .eq("negocio_id", negocioId)
           .maybeSingle();
@@ -199,7 +199,7 @@ export async function executeMcpTool(
       } else if (cuentaIdParam) {
         const { data } = await sb
           .from("cobros")
-          .select("id, cuenta_id, negocio_id, estatus, metodo, num_ref, monto_centavos, pey_charge_id, pey_transaction_id, pagado_el")
+          .select("id, cuenta_id, negocio_id, estatus, metodo, num_ref, monto_centavos, pey_charge_id, pey_transaction_id, pagado_el, creado_el")
           .eq("cuenta_id", cuentaIdParam)
           .eq("negocio_id", negocioId)
           .order("creado_el", { ascending: false })

@@ -150,11 +150,21 @@ async function negociarPlan(sb: SupabaseClient, input: Record<string, unknown>):
  * Ejecuta una herramienta pedida por el modelo. Lanza `Error` con un mensaje
  * legible si no está permitida o falla; el agente se lo devuelve al modelo.
  */
+export interface CobroRecordado {
+  cobroId: string;
+  numRef?: string;
+  montoPesos?: number;
+  metodo?: string;
+  creadoEl?: string;
+}
+
 export interface ContextoOrden {
   /** Mensaje actual del usuario: de aquí sale el teléfono y la intención Push, no de la memoria del modelo. */
   mensaje?: string;
   /** Último cobro que este navegador recuerda (sobrevive recargas en localStorage). */
   ultimoCobroId?: string;
+  /** Referencia exacta guardada al crear el cobro: manda en «¿ya pagó?» sin datos. */
+  ultimoCobro?: CobroRecordado;
 }
 
 export async function ejecutarHerramienta(
@@ -182,9 +192,15 @@ export async function ejecutarHerramienta(
     if (!rl.ok) throw new Error("Límite de la demo alcanzado (máx. 5 cobros por minuto). Intenta en un momento.");
   }
   if (telPush) await revisarCupoPush(ip, telPush);
-  const argsFinales =
-    nombre === "saldado_estatus_pago" ? await argsEstatusReal(sb, args, contexto) : args;
-  const data = await executeMcpTool(sb, DEMO_NEGOCIO_ID, origin, nombre, argsFinales, true, telPush);
+  if (nombre === "saldado_estatus_pago") {
+    const resolucion = await resolverEstatusReal(sb, args, contexto);
+    if (resolucion.tipo !== "exacto") return resolucion.resultado;
+    const data = await executeMcpTool(sb, DEMO_NEGOCIO_ID, origin, nombre, resolucion.args, true, telPush);
+    return data && typeof data === "object"
+      ? { ...(data as Record<string, unknown>), cobroExacto: resumenCobroHistorial(resolucion.cobro) }
+      : data;
+  }
+  const data = await executeMcpTool(sb, DEMO_NEGOCIO_ID, origin, nombre, args, true, telPush);
   return aviso && data && typeof data === "object" ? { ...(data as Record<string, unknown>), aviso } : data;
 }
 
@@ -252,49 +268,142 @@ export function resolverCanalCobro(
   return { telefono, input: { ...input, metodo: "pn", telefono } };
 }
 
-interface CobroHistorial {
+export interface CobroHistorial {
   id: string;
   num_ref?: unknown;
   monto_centavos?: unknown;
+  metodo?: unknown;
+  estatus?: unknown;
+  creado_el?: unknown;
 }
 
-/** Elige el cobro del historial real: por referencia o monto mencionados, luego el recordado, luego el más reciente. */
+export function etiquetaMetodoCobro(metodo: unknown): string {
+  if (metodo === "pn") return "PUSH";
+  if (metodo === "enlace") return "ENLACE";
+  if (metodo === "qr") return "QR";
+  return String(metodo ?? "CoDi").toUpperCase();
+}
+
+export function resumenCobroHistorial(c: CobroHistorial): {
+  referencia: string;
+  metodo: string;
+  montoPesos: number;
+  estado: string;
+  hora: string | null;
+} {
+  return {
+    referencia: String(c.num_ref ?? "—"),
+    metodo: etiquetaMetodoCobro(c.metodo),
+    montoPesos: Number(c.monto_centavos ?? 0) / 100,
+    estado: String(c.estatus ?? "desconocido"),
+    hora: typeof c.creado_el === "string" ? c.creado_el : null,
+  };
+}
+
+export type ResolucionConsultaEstatus<T extends CobroHistorial> =
+  | { tipo: "exacto"; cobro: T }
+  | { tipo: "ambiguo"; candidatos: T[]; motivo: string }
+  | { tipo: "no_encontrado"; motivo: string };
+
+function referenciasMencionadas(mensaje: string): string[] {
+  const refs = new Set<string>();
+  for (const m of mensaje.matchAll(/\b(?:ref(?:erencia)?\.?\s*#?|#)\s*(\d{6,})\b/gi)) refs.add(m[1]);
+  for (const m of mensaje.matchAll(/\b\d{7}\b/g)) refs.add(m[0]);
+  return [...refs];
+}
+
+function montosMencionadosCentavos(mensaje: string): number[] {
+  const montos = new Set<number>();
+  for (const m of mensaje.matchAll(/\$\s*(\d+(?:\.\d{1,2})?)/g)) montos.add(Math.round(Number(m[1]) * 100));
+  for (const m of mensaje.matchAll(/\b(\d+(?:\.\d{1,2})?)\s*pesos\b/gi)) montos.add(Math.round(Number(m[1]) * 100));
+  return [...montos];
+}
+
+/**
+ * Consulta exacta de estatus, sin elegir en silencio:
+ * - referencia nombrada => esa referencia o no encontrado;
+ * - monto nombrado => único exacto, o lista ambigua si hay varios;
+ * - sin datos => referencia guardada en sesión persistente;
+ * - sin guardada => pregunta cuál, listando recientes.
+ */
+export function resolverConsultaEstatus<T extends CobroHistorial>(
+  cobros: T[],
+  mensaje: string,
+  ultimoCobro?: CobroRecordado,
+  ultimoCobroId?: string,
+): ResolucionConsultaEstatus<T> {
+  const refs = referenciasMencionadas(mensaje);
+  if (refs.length) {
+    const encontrados = cobros.filter((c) => refs.includes(String(c.num_ref ?? "")));
+    if (encontrados.length === 1) return { tipo: "exacto", cobro: encontrados[0] };
+    if (encontrados.length > 1) return { tipo: "ambiguo", candidatos: encontrados, motivo: "varias_referencias" };
+    return { tipo: "no_encontrado", motivo: `referencia_${refs.join("_")}` };
+  }
+  const montos = montosMencionadosCentavos(mensaje);
+  if (montos.length) {
+    const encontrados = cobros.filter((c) => montos.includes(Number(c.monto_centavos)));
+    if (encontrados.length === 1) return { tipo: "exacto", cobro: encontrados[0] };
+    if (encontrados.length > 1) return { tipo: "ambiguo", candidatos: encontrados, motivo: "varios_con_ese_monto" };
+    return { tipo: "no_encontrado", motivo: "monto_sin_cobros" };
+  }
+  const guardadoId = ultimoCobro?.cobroId ?? ultimoCobroId;
+  const guardadaRef = ultimoCobro?.numRef;
+  const guardado = cobros.find(
+    (c) => (guardadoId && c.id === guardadoId) || (guardadaRef && String(c.num_ref ?? "") === guardadaRef),
+  );
+  if (guardado) return { tipo: "exacto", cobro: guardado };
+  if (guardadoId || guardadaRef) return { tipo: "no_encontrado", motivo: "referencia_guardada_no_en_historial" };
+  if (cobros.length) return { tipo: "ambiguo", candidatos: cobros.slice(0, 5), motivo: "sin_referencia_guardada" };
+  return { tipo: "no_encontrado", motivo: "historial_vacio" };
+}
+
+/** Compatibilidad: solo devuelve cobro cuando la consulta es exacta. */
 export function elegirCobroHistorial<T extends CobroHistorial>(
   cobros: T[],
   mensaje: string,
   ultimoCobroId?: string,
 ): T | undefined {
-  const refs: string[] = mensaje.match(/\b\d{6,}\b/g) ?? [];
-  const porRef = cobros.find((c) => refs.includes(String(c.num_ref ?? "")));
-  if (porRef) return porRef;
-  const montos = [...mensaje.matchAll(/\$\s*(\d+(?:\.\d{1,2})?)/g)].map((m) => Math.round(Number(m[1]) * 100));
-  const porMonto = montos.length ? cobros.find((c) => montos.includes(Number(c.monto_centavos))) : undefined;
-  if (porMonto) return porMonto;
-  return cobros.find((c) => c.id === ultimoCobroId) ?? cobros[0];
+  const r = resolverConsultaEstatus(cobros, mensaje, undefined, ultimoCobroId);
+  return r.tipo === "exacto" ? r.cobro : undefined;
 }
 
-/**
- * «¿Ya pagó?» contra el historial real de CoDi, no contra la sesión del chat:
- * si el modelo no trae un cobroId/cuentaId válido, se resuelve el último cobro
- * persistente de la cartera demo (el mismo que muestra el tablero).
- */
-async function argsEstatusReal(
+async function resolverEstatusReal(
   sb: SupabaseClient,
   args: Record<string, unknown>,
   contexto: ContextoOrden,
-): Promise<Record<string, unknown>> {
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  const mensaje = contexto.mensaje ?? "";
-  const mencionaCobro = /\b\d{6,}\b/.test(mensaje) || /\$\s*\d/.test(mensaje);
-  if (!mencionaCobro && typeof args.cobroId === "string" && uuid.test(args.cobroId)) return args;
-  if (!mencionaCobro && typeof args.cuentaId === "string" && uuid.test(args.cuentaId) && !contexto.ultimoCobroId) return args;
+): Promise<
+  | { tipo: "exacto"; cobro: CobroHistorial; args: Record<string, unknown> }
+  | { tipo: "ambiguo" | "no_encontrado"; resultado: Record<string, unknown> }
+> {
   const { data } = await sb
     .from("cobros")
     .select("id, num_ref, monto_centavos, metodo, estatus, creado_el")
     .eq("negocio_id", DEMO_NEGOCIO_ID)
     .order("creado_el", { ascending: false })
-    .limit(25);
-  const elegido = elegirCobroHistorial((data ?? []) as CobroHistorial[], mensaje, contexto.ultimoCobroId);
-  if (!elegido) throw new Error("Todavía no hay cobros CoDi en el historial de la demo para revisar.");
-  return { ...args, cobroId: elegido.id, cuentaId: undefined };
+    .limit(100);
+  const cobros = (data ?? []) as CobroHistorial[];
+  const r = resolverConsultaEstatus(cobros, contexto.mensaje ?? "", contexto.ultimoCobro, contexto.ultimoCobroId);
+  if (r.tipo === "exacto") {
+    return { tipo: "exacto", cobro: r.cobro, args: { ...args, cobroId: r.cobro.id, cuentaId: undefined } };
+  }
+  if (r.tipo === "ambiguo") {
+    return {
+      tipo: "ambiguo",
+      resultado: {
+        consultaAmbigua: true,
+        motivo: r.motivo,
+        candidatos: r.candidatos.map(resumenCobroHistorial),
+        pregunta: "Hay varios cobros que coinciden. Lista cada candidato con referencia, método, monto, hora y estado, y pregunta cuál referencia quiere revisar. No elijas uno en silencio.",
+      },
+    };
+  }
+  return {
+    tipo: "no_encontrado",
+    resultado: {
+      consultaAmbigua: false,
+      noEncontrado: true,
+      motivo: r.motivo,
+      pregunta: "Di que esa referencia o monto no aparece en el historial real de CoDi y pide la referencia exacta. No consultes otro cobro en su lugar.",
+    },
+  };
 }

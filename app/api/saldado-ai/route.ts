@@ -43,6 +43,15 @@ const Cuerpo = z.object({
   codigoJurado: z.string().trim().max(64).optional(),
   // Último cobro recordado por este navegador, para «¿ya pagó?» tras recargar.
   ultimoCobroId: z.string().uuid().optional(),
+  ultimoCobro: z
+    .object({
+      cobroId: z.string().uuid(),
+      numRef: z.string().trim().max(32).optional(),
+      montoPesos: z.number().nonnegative().max(100000).optional(),
+      metodo: z.string().trim().max(16).optional(),
+      creadoEl: z.string().trim().max(40).optional(),
+    })
+    .optional(),
 });
 
 function leerLlave(): string | undefined {
@@ -172,6 +181,7 @@ export async function POST(req: NextRequest) {
         ejecutarHerramienta(sb, origin, ip, nombre, entrada, conPush, {
           mensaje: parsed.data.mensaje,
           ultimoCobroId: parsed.data.ultimoCobroId,
+          ultimoCobro: parsed.data.ultimoCobro,
         }),
       herramientas: herramientasModelo(conPush),
       hoyIso: hoyMxIso(),

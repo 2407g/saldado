@@ -43,8 +43,17 @@ export function resumenPaso(p: PasoVista): string {
       return `${String(r.clienteNombre ?? "Cuenta")}: hoy ${mxn(r.cobrarHoyPesos)}, ${cal} ${cal === 1 ? "pago" : "pagos"} en total`;
     }
     case "saldado_generar_cobro_codi":
-      return `${mxn(r.montoPesos)} por ${r.metodo === "enlace" ? "enlace" : "QR"}, referencia ${String(r.numRef ?? "—")}`;
+      return `${mxn(r.montoPesos)} por ${r.metodo === "pn" ? "Push CoDi" : r.metodo === "enlace" ? "enlace" : "QR"}, referencia ${String(r.numRef ?? "—")}`;
     case "saldado_estatus_pago": {
+      if (r.consultaAmbigua) {
+        const candidatos = Array.isArray(r.candidatos) ? r.candidatos.length : 0;
+        return `${candidatos} cobros coinciden: hay que elegir referencia`;
+      }
+      if (r.noEncontrado) return "Referencia no encontrada en el historial";
+      const exacto = (r.cobroExacto ?? null) as Record<string, unknown> | null;
+      if (exacto) {
+        return `Ref. ${String(exacto.referencia ?? "—")} · ${String(exacto.metodo ?? "CoDi")} · ${mxn(exacto.montoPesos)} · ${String(exacto.estado ?? "consultado")}`;
+      }
       const cuenta = (r.cuenta ?? null) as Record<string, unknown> | null;
       const cobro = (r.cobro ?? null) as Record<string, unknown> | null;
       const estado = String(cobro?.estatus ?? cuenta?.estatus ?? "consultado");

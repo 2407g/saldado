@@ -33,7 +33,7 @@ interface Turno {
 
 const ORDEN_MARIA =
   "Cóbrale a María lo que debe; si no puede todo, acuerda parcialidades y mándale el CoDi";
-const PREGUNTA_PAGO = "¿Ya pagó? Revisa el estado del último cobro.";
+const PREGUNTA_PAGO = "¿Ya pagó?";
 
 const EJEMPLOS = [
   { etiqueta: "¿Quién me debe más?", texto: "¿Quién me debe más?" },
@@ -51,6 +51,7 @@ interface UltimoCobro {
   numRef?: string;
   montoPesos?: number;
   metodo?: string;
+  creadoEl?: string;
 }
 
 const LLAVE_ULTIMO_COBRO = "saldado-ai-ultimo-cobro";
@@ -77,11 +78,12 @@ function recordarCobro(pasos: PasoVista[]): UltimoCobro | null {
       numRef: r.numRef != null ? String(r.numRef) : undefined,
       montoPesos: typeof r.montoPesos === "number" ? r.montoPesos : undefined,
       metodo: typeof r.metodo === "string" ? r.metodo : undefined,
+      creadoEl: typeof r.creadoEl === "string" ? r.creadoEl : new Date().toISOString(),
     };
     try {
       window.localStorage.setItem(LLAVE_ULTIMO_COBRO, JSON.stringify(cobro));
     } catch {
-      /* sin localStorage: el servidor resuelve el último del historial */
+      /* sin localStorage: «¿ya pagó?» pedirá la referencia exacta */
     }
     return cobro;
   }
@@ -157,7 +159,7 @@ export default function SaldadoAiChat({
       const res = await fetch("/api/saldado-ai", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mensaje: limpio, historial, ultimoCobroId: ultimoCobro?.cobroId }),
+        body: JSON.stringify({ mensaje: limpio, historial, ultimoCobroId: ultimoCobro?.cobroId, ultimoCobro }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         respuesta?: string;
