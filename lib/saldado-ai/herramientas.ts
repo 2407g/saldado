@@ -23,16 +23,13 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { CONSULTAS, NOMBRES_CONSULTAS, ejecutarConsulta, fechaMx } from "./consultas";
 import { revisarCupoPush } from "./jurado";
 import { extraerTelefonoDictado, interpretarOrdenCobroNuevo } from "./voz";
-
 /** Definición de herramienta en el formato de la Messages API de Anthropic. */
 export interface HerramientaModelo {
   name: string;
   description: string;
   input_schema: Record<string, unknown>;
 }
-
 export const HERRAMIENTA_NEGOCIAR = "saldado_negociar_plan";
-
 const NEGOCIAR_DEF: HerramientaModelo = {
   name: HERRAMIENTA_NEGOCIAR,
   description:
@@ -47,7 +44,6 @@ const NEGOCIAR_DEF: HerramientaModelo = {
     required: ["cuentaId", "tipo"],
   },
 };
-
 /** Las herramientas que ve el modelo, en el orden en que se le ofrecen. */
 export function herramientasModelo(conPush = false): HerramientaModelo[] {
   const publicas = MCP_TOOLS.filter((t) => PUBLIC_TOOLS.has(t.name)).map((t) => {
@@ -67,13 +63,11 @@ export function herramientasModelo(conPush = false): HerramientaModelo[] {
   });
   return [...publicas, NEGOCIAR_DEF, ...CONSULTAS];
 }
-
 export interface CuotaPlan {
   numero: number;
   fecha: string;
   montoPesos: number;
 }
-
 /** Arma el calendario: la primera cuota hoy y el resto repartido en partes iguales. */
 export function calendarioPlan(
   saldoCentavos: number,
@@ -94,18 +88,15 @@ export function calendarioPlan(
   }
   return cuotas;
 }
-
 const NegociarInput = z.object({
   cuentaId: z.string().uuid(),
   tipo: z.enum(["pagar_total", "pronto_pago", "parcialidades"]),
   cantidad: z.number().int().min(2).max(12).optional(),
 });
-
 async function negociarPlan(sb: SupabaseClient, input: Record<string, unknown>): Promise<unknown> {
   const parsed = NegociarInput.safeParse(input);
   if (!parsed.success) throw new Error("Indica cuentaId (UUID) y tipo: pagar_total, pronto_pago o parcialidades.");
   const { cuentaId, tipo, cantidad } = parsed.data;
-
   const { data: cuenta } = await sb
     .from("cuentas_por_cobrar")
     .select("id, cliente_nombre, concepto, monto_centavos, pagado_centavos, estatus, origen")
@@ -113,15 +104,12 @@ async function negociarPlan(sb: SupabaseClient, input: Record<string, unknown>):
     .eq("negocio_id", DEMO_NEGOCIO_ID)
     .maybeSingle();
   if (!cuenta) throw new Error("Cuenta no encontrada en la cartera demo.");
-
   const saldo = Math.max(0, Number(cuenta.monto_centavos) - Number(cuenta.pagado_centavos ?? 0));
   if (cuenta.estatus === "pagada" || saldo <= 0) throw new Error("La cuenta ya está liquidada al 100%.");
-
   const politica = await getPoliticaNegocio(sb, DEMO_NEGOCIO_ID);
   const intencion: IntencionDeudor = tipo === "parcialidades" ? { tipo, cantidad } : { tipo };
   const r = negociar(saldo, intencion, politica);
   const parcialidades = r.politica === "parcialidades" || r.politica === "contraoferta" ? r.parcialidades : 1;
-
   return {
     cuentaId,
     clienteNombre: aliasNombreCliente(String(cuenta.cliente_nombre ?? ""), cuenta.origen as string | null),
@@ -146,7 +134,6 @@ async function negociarPlan(sb: SupabaseClient, input: Record<string, unknown>):
     resumen: r.resumen,
   };
 }
-
 /**
  * Ejecuta una herramienta pedida por el modelo. Lanza `Error` con un mensaje
  * legible si no está permitida o falla; el agente se lo devuelve al modelo.
@@ -158,7 +145,6 @@ export interface CobroRecordado {
   metodo?: string;
   creadoEl?: string;
 }
-
 export interface ContextoOrden {
   /** Mensaje actual del usuario: de aquí sale el teléfono y la intención Push, no de la memoria del modelo. */
   mensaje?: string;
@@ -167,7 +153,6 @@ export interface ContextoOrden {
   /** Referencia exacta guardada al crear el cobro: manda en «¿ya pagó?» sin datos. */
   ultimoCobro?: CobroRecordado;
 }
-
 export async function ejecutarHerramienta(
   sb: SupabaseClient,
   origin: string,
