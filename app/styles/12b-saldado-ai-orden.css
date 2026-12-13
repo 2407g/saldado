@@ -71,3 +71,5 @@
 .cc-sai-dif { margin: 2px 0 0; font-size: 13px; color: var(--cc-muted); line-height: 1.5; }
 .cc-sai-dif b { color: var(--cc-text); }
 .cc-sai-cierre { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--cc-gold); line-height: 1.4; }
+.sai-burbuja strong { font-weight: 650; color: #fff; }
+.sai-cita { display: inline-block; border-left: 2px solid var(--cc-gold, #d4af37); padding-left: 10px; color: #e4e4e7; font-style: italic; }

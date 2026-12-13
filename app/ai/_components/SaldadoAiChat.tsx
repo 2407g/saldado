@@ -13,6 +13,7 @@ import { ArrowRightIcon, SaldadoLogo } from "@/components/Icons";
 import { esOrden } from "@/lib/saldado-ai/orden";
 import NotaDeVoz from "./NotaDeVoz";
 import OrdenCompleta from "./OrdenCompleta";
+import { TextoChat } from "./TextoChat";
 import {
   enlacePago,
   etiquetaPaso,
@@ -244,7 +245,11 @@ export default function SaldadoAiChat({
                 {t.voz ? (
                   <span className="sai-voz-etq">Nota de voz</span>
                 ) : null}
-                {t.texto}
+                {t.rol === "asistente" ? (
+                  <TextoChat texto={t.texto} />
+                ) : (
+                  t.texto
+                )}
               </div>
               {i === ultimaOrden ? (
                 <OrdenCompleta
