@@ -3,9 +3,15 @@
 /**
  * Vista "Pipeline": tablero Kanban en 4 columnas alimentado en vivo por `cuentas_por_cobrar`.
  * Al hacer clic en cualquier tarjeta, selecciona la cuenta y abre su expediente en "Cobranza".
+ *
+ * Cuadre visual de Recuperado: el total viene de cobros CoDi pagados e
+ * incluye cobros reales de prueba (piloto/MCP/Saldado AI) cuyas cuentas no
+ * forman parte de la cartera demo visible. Esos cobros se muestran aparte,
+ * con etiqueta genérica y sin datos personales, para que la suma de las
+ * tarjetas explique el total sin maquillar cifras.
  */
 import { isHistoricalSeedRow } from "./demo-kpis";
-import { mxn, type Cuenta } from "./types";
+import { mxn, type CobroVistaItem, type Cuenta } from "./types";
 
 interface ColumnSpec {
   id: string;
@@ -14,12 +20,22 @@ interface ColumnSpec {
   items: Cuenta[];
 }
 
+const METODO_LABEL: Record<string, string> = {
+  pn: "Push CoDi",
+  qr: "QR CoDi",
+  enlace: "Enlace CoDi",
+};
+
 export default function PipelineView({
   cuentas,
+  cobros = [],
   recuperadoCentavos,
   onSelectCuenta,
 }: {
   cuentas: Cuenta[];
+  /** Cobros CoDi de la vista operativa; los pagados fuera de la cartera
+   * visible se listan aparte para cuadrar Recuperado. */
+  cobros?: CobroVistaItem[];
   /** Recuperado de la única fuente de verdad (cobros CoDi pagados); si no
    * se pasa, se calcula de las columnas como respaldo. */
   recuperadoCentavos?: number;
@@ -88,23 +104,61 @@ export default function PipelineView({
     0,
   );
   const totalSaldadoCol = sumSaldo(pagadas, true);
+  const recuperadoCarteraVisible = totalSaldadoCol + totalAbonadoParciales;
+
+  // Cobros pagados cuya cuenta no está en la cartera demo visible (pruebas
+  // piloto/MCP/Saldado AI). Ya vienen con nombre/concepto alias desde el
+  // servidor; aun así aquí se pintan con etiqueta genérica, sin teléfono ni
+  // datos de terceros. Su suma es exactamente el tramo de Recuperado que
+  // antes no tenía tarjetas.
+  const cuentasVisiblesIds = new Set(cuentas.map((c) => c.id));
+  const cobrosPagados = cobros.filter((c) => c.estatus === "pagado");
+  const cobrosPruebaPagados = cobrosPagados.filter(
+    (c) => !cuentasVisiblesIds.has(c.cuenta_id),
+  );
+  const totalPruebaCentavos = cobrosPruebaPagados.reduce(
+    (acc, c) => acc + Number(c.monto_centavos ?? 0),
+    0,
+  );
+  const totalPagadoVisibleCentavos = cobrosPagados
+    .filter((c) => cuentasVisiblesIds.has(c.cuenta_id))
+    .reduce((acc, c) => acc + Number(c.monto_centavos ?? 0), 0);
+  // Abono semilla pintado en una tarjeta (p. ej. plan parcial) sin cobro CoDi
+  // pagado asociado: se ve en la columna, pero NO forma parte de Recuperado
+  // CoDi. Declararlo evita netearlo en silencio contra los cobros de prueba.
+  const abonoSinCobroCentavos =
+    cobros.length > 0
+      ? Math.max(0, recuperadoCarteraVisible - totalPagadoVisibleCentavos)
+      : 0;
+
   // Recuperado de la única fuente de verdad (cobros CoDi pagados), igual que
-  // el KPI de Cobranza y el volumen de la vista CoDi. La diferencia con la
-  // suma de columnas corresponde a cobros de prueba/piloto cuya cuenta no está
-  // en la cartera visible (p. ej. el $1.00 de German).
-  const recuperadoTotal = recuperadoCentavos ?? totalSaldadoCol + totalAbonadoParciales;
-  const recuperadoExtraCentavos = Math.max(0, recuperadoTotal - (totalSaldadoCol + totalAbonadoParciales));
+  // el KPI de Cobranza y el volumen de la vista CoDi.
+  const recuperadoTotal =
+    recuperadoCentavos ?? totalPagadoVisibleCentavos + totalPruebaCentavos;
+  const recuperadoExtraCentavos =
+    totalPruebaCentavos > 0
+      ? totalPruebaCentavos
+      : Math.max(0, recuperadoTotal - recuperadoCarteraVisible);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div className="cc-section-card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
         <div>
           <div className="eyebrow" style={{ fontSize: 10 }}>Pipeline de Cobranza en Vivo</div>
-          <h2 style={{ margin: "2px 0 0", fontSize: 18 }}>Embudo de recuperación ({cuentas.length} cuentas)</h2>
+          <h2 style={{ margin: "2px 0 0", fontSize: 18 }}>Embudo de recuperación ({cuentas.length} cuentas de cartera demo)</h2>
         </div>
         <span className="hint" style={{ fontSize: 12, margin: 0 }}>
-          Recuperado total: <strong style={{ color: "var(--cc-ok)" }}>{mxn(recuperadoTotal)}</strong> ({mxn(totalSaldadoCol)} saldadas + {mxn(totalAbonadoParciales)} en abonos
-          {recuperadoExtraCentavos > 0 ? ` + ${mxn(recuperadoExtraCentavos)} cobros de prueba` : ""}) · Clic en una tarjeta para operar.
+          Recuperado CoDi: <strong>{mxn(totalPagadoVisibleCentavos)}</strong> cobros pagados de cartera demo
+          {recuperadoExtraCentavos > 0 ? (
+            <>
+              {" "}+ <strong>{mxn(recuperadoExtraCentavos)}</strong> cobros reales de prueba
+            </>
+          ) : null}
+          {" "}= <strong style={{ color: "var(--cc-ok)" }}>{mxn(recuperadoTotal)}</strong>
+          {abonoSinCobroCentavos > 0 ? (
+            <> · El abono semilla de {mxn(abonoSinCobroCentavos)} en Plan parcial no está incluido en Recuperado CoDi</>
+          ) : null}
+          {" "}· Clic en una tarjeta para operar.
         </span>
       </div>
 
@@ -177,6 +231,52 @@ export default function PipelineView({
           );
         })}
       </div>
+
+      {cobrosPruebaPagados.length > 0 && (
+        <div className="cc-section-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <div>
+              <div className="eyebrow" style={{ fontSize: 10 }}>Fuera de la cartera demo</div>
+              <h3 style={{ margin: "2px 0 0", fontSize: 15 }}>
+                Cobros reales de prueba pagados ({cobrosPruebaPagados.length})
+              </h3>
+            </div>
+            <span className="hint" style={{ fontSize: 12, margin: 0 }}>
+              {mxn(totalPagadoVisibleCentavos)} cartera demo + {mxn(totalPruebaCentavos)} pruebas ={" "}
+              <strong style={{ color: "var(--cc-ok)" }}>{mxn(recuperadoTotal)} recuperado CoDi</strong>
+            </span>
+          </div>
+          <p className="hint" style={{ fontSize: 11.5, margin: 0 }}>
+            Son cobros CoDi reales ya pagados durante las pruebas; no son deudores de la cartera demo,
+            por eso no aparecen en las columnas de arriba. Se muestran con etiqueta genérica, sin datos personales.
+          </p>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+              gap: 8,
+            }}
+          >
+            {cobrosPruebaPagados.map((c) => (
+              <div key={c.id} className="card cc-kanban-card" style={{ cursor: "default" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                  <div style={{ textAlign: "left", minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 13, color: "var(--cc-text)" }}>
+                      Cobro de prueba CoDi
+                    </div>
+                    <div style={{ fontSize: 11.5, color: "var(--cc-muted)", marginTop: 2 }}>
+                      {METODO_LABEL[c.metodo] ?? "CoDi"} · Ref. {c.num_ref} · Pagado
+                    </div>
+                  </div>
+                  <strong className="tabular" style={{ fontSize: 13.5, color: "var(--cc-ok)" }}>
+                    {mxn(c.monto_centavos)}
+                  </strong>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

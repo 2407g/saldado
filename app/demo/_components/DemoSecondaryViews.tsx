@@ -113,7 +113,7 @@ export default function DemoSecondaryViews({
     <>
       {activeView === "ai" && <SaldadoAiChat incrustado />}
       {activeView === "pipeline" && (
-        <PipelineView cuentas={cuentas} recuperadoCentavos={recuperadoCentavos} onSelectCuenta={abrirCuentaDesdeVista} />
+        <PipelineView cuentas={cuentas} cobros={cobrosVista} recuperadoCentavos={recuperadoCentavos} onSelectCuenta={abrirCuentaDesdeVista} />
       )}
 
       {activeView === "voz" && <VozLogsView logs={logs} loading={vistasLoading} onRefresh={() => void recargarVistas()} />}
