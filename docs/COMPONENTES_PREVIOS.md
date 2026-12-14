@@ -40,4 +40,4 @@
 
 ## Uso de IA
 
-Permitido sin restricción. El desarrollo se asistió con herramientas de IA.
+Permitido sin restricción. Saldado fue desarrollado por Germán Arturo Torres Alvarado sin equipo humano, asistido con herramientas de IA.
