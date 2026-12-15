@@ -10,7 +10,7 @@
  * con etiqueta genérica y sin datos personales, para que la suma de las
  * tarjetas explique el total sin maquillar cifras.
  */
-import { isHistoricalSeedRow } from "./demo-kpis";
+import { desgloseRecuperadoCodi, isHistoricalSeedRow } from "./demo-kpis";
 import { mxn, type CobroVistaItem, type Cuenta } from "./types";
 
 interface ColumnSpec {
@@ -111,18 +111,13 @@ export default function PipelineView({
   // servidor; aun así aquí se pintan con etiqueta genérica, sin teléfono ni
   // datos de terceros. Su suma es exactamente el tramo de Recuperado que
   // antes no tenía tarjetas.
-  const cuentasVisiblesIds = new Set(cuentas.map((c) => c.id));
-  const cobrosPagados = cobros.filter((c) => c.estatus === "pagado");
-  const cobrosPruebaPagados = cobrosPagados.filter(
-    (c) => !cuentasVisiblesIds.has(c.cuenta_id),
-  );
-  const totalPruebaCentavos = cobrosPruebaPagados.reduce(
-    (acc, c) => acc + Number(c.monto_centavos ?? 0),
-    0,
-  );
-  const totalPagadoVisibleCentavos = cobrosPagados
-    .filter((c) => cuentasVisiblesIds.has(c.cuenta_id))
-    .reduce((acc, c) => acc + Number(c.monto_centavos ?? 0), 0);
+  const {
+    cobrosPruebaPagados,
+    totalPruebaCentavos,
+    totalPagadoVisibleCentavos,
+    recuperadoTotalCentavos: recuperadoTotal,
+    recuperadoExtraCentavos,
+  } = desgloseRecuperadoCodi(cuentas, cobros, recuperadoCentavos);
   // Abono semilla pintado en una tarjeta (p. ej. plan parcial) sin cobro CoDi
   // pagado asociado: se ve en la columna, pero NO forma parte de Recuperado
   // CoDi. Declararlo evita netearlo en silencio contra los cobros de prueba.
@@ -131,14 +126,6 @@ export default function PipelineView({
       ? Math.max(0, recuperadoCarteraVisible - totalPagadoVisibleCentavos)
       : 0;
 
-  // Recuperado de la única fuente de verdad (cobros CoDi pagados), igual que
-  // el KPI de Cobranza y el volumen de la vista CoDi.
-  const recuperadoTotal =
-    recuperadoCentavos ?? totalPagadoVisibleCentavos + totalPruebaCentavos;
-  const recuperadoExtraCentavos =
-    totalPruebaCentavos > 0
-      ? totalPruebaCentavos
-      : Math.max(0, recuperadoTotal - recuperadoCarteraVisible);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>

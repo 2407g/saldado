@@ -24,6 +24,43 @@ export function recuperadoFromCobrosPagados(
     .reduce((acc, c) => acc + Number(c.monto_centavos ?? 0), 0);
 }
 
+/**
+ * Desglose único de Recuperado CoDi, compartido por la cabecera de Cobranza
+ * y Pipeline: cobros pagados de la cartera demo visible + cobros reales de
+ * prueba pagados fuera de esa cartera = total. El tramo de prueba se deriva
+ * del total de la fuente de verdad para que la suma siempre cuadre, también
+ * si el jurado paga un cobro nuevo durante la revisión.
+ */
+export function desgloseRecuperadoCodi(
+  cuentas: Array<{ id: string }>,
+  cobros: Array<{ cuenta_id: string; estatus: string; monto_centavos: number | string }>,
+  recuperadoCentavos?: number,
+) {
+  const cuentasVisiblesIds = new Set(cuentas.map((c) => c.id));
+  const cobrosPagados = cobros.filter((c) => c.estatus === "pagado");
+  const cobrosPruebaPagados = cobrosPagados.filter((c) => !cuentasVisiblesIds.has(c.cuenta_id));
+  const totalPruebaCentavos = cobrosPruebaPagados.reduce(
+    (acc, c) => acc + Number(c.monto_centavos ?? 0),
+    0,
+  );
+  const totalPagadoVisibleCentavos = cobrosPagados
+    .filter((c) => cuentasVisiblesIds.has(c.cuenta_id))
+    .reduce((acc, c) => acc + Number(c.monto_centavos ?? 0), 0);
+  const recuperadoTotalCentavos =
+    recuperadoCentavos ?? totalPagadoVisibleCentavos + totalPruebaCentavos;
+  const recuperadoExtraCentavos = Math.max(
+    0,
+    recuperadoTotalCentavos - totalPagadoVisibleCentavos,
+  );
+  return {
+    cobrosPruebaPagados,
+    totalPruebaCentavos,
+    totalPagadoVisibleCentavos,
+    recuperadoTotalCentavos,
+    recuperadoExtraCentavos,
+  };
+}
+
 export function computeDemoKpis(cuentas: Cuenta[], descuentoPctByCuenta: Record<string, number>) {
   let porCobrarCentavos = 0;
   let cuentasConSaldoCount = 0;

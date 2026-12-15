@@ -235,8 +235,8 @@ export default function DemoClient({
                 porCobrarCentavos={s.kpis.porCobrarCentavos}
                 cuentasConSaldoCount={s.kpis.cuentasConSaldoCount}
                 recuperadoCentavos={s.kpis.recuperadoCentavos}
-                pagadasCount={s.kpis.pagadasCount}
-                abonosExtraCount={s.kpis.abonosExtraCount}
+                cuentas={s.cuentas}
+                cobros={s.cobrosVista}
                 ahorroCodiCentavos={s.kpis.ahorroCodiCentavos}
               />
               <div className="cc-workspace-2col">

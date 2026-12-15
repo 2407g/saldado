@@ -7,23 +7,29 @@
  * 3. Ahorro CoDi ($0.18 = 4.176% exacto sobre Recuperado, en dorado #D4AF37)
  */
 import { PiggyBankIcon, TrendingUpIcon, WalletIcon } from "@/components/Icons";
-import { mxn } from "./types";
+import { desgloseRecuperadoCodi } from "./demo-kpis";
+import { mxn, type CobroVistaItem, type Cuenta } from "./types";
 
 export default function KpiSummaryRow({
   porCobrarCentavos,
   cuentasConSaldoCount,
   recuperadoCentavos,
-  pagadasCount,
-  abonosExtraCount,
+  cuentas,
+  cobros,
   ahorroCodiCentavos,
 }: {
   porCobrarCentavos: number;
   cuentasConSaldoCount: number;
   recuperadoCentavos: number;
-  pagadasCount: number;
-  abonosExtraCount: number;
+  cuentas: Cuenta[];
+  cobros: CobroVistaItem[];
   ahorroCodiCentavos: number;
 }) {
+  const { totalPagadoVisibleCentavos, recuperadoExtraCentavos } = desgloseRecuperadoCodi(
+    cuentas,
+    cobros,
+    recuperadoCentavos,
+  );
   return (
     <section className="cc-kpi-3" aria-label="Indicadores financieros en vivo">
       <div className="cc-kpi3-card">
@@ -46,7 +52,10 @@ export default function KpiSummaryRow({
           {mxn(recuperadoCentavos)}
         </div>
         <div className="cc-kpi3-sub">
-          {pagadasCount} liquidadas + abonos{abonosExtraCount > 0 ? ` (${abonosExtraCount})` : ""}
+          {mxn(totalPagadoVisibleCentavos)} cartera demo
+          {recuperadoExtraCentavos > 0
+            ? ` + ${mxn(recuperadoExtraCentavos)} cobros reales de prueba`
+            : " · cobros pagados"}
         </div>
       </div>
 
@@ -58,7 +67,7 @@ export default function KpiSummaryRow({
         <div className="cc-kpi3-val" style={{ color: "var(--cc-gold)" }}>
           {mxn(ahorroCodiCentavos)}
         </div>
-        <div className="cc-kpi3-sub">vs tarjeta (CoDi 0%)</div>
+        <div className="cc-kpi3-sub">4.176% de Recuperado vs tarjeta (CoDi 0%)</div>
       </div>
     </section>
   );
