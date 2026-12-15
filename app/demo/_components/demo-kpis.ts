@@ -31,9 +31,11 @@ export function recuperadoFromCobrosPagados(
  * del total de la fuente de verdad para que la suma siempre cuadre, también
  * si el jurado paga un cobro nuevo durante la revisión.
  */
-export function desgloseRecuperadoCodi(
+export function desgloseRecuperadoCodi<
+  T extends { cuenta_id: string; estatus: string; monto_centavos: number | string },
+>(
   cuentas: Array<{ id: string }>,
-  cobros: Array<{ cuenta_id: string; estatus: string; monto_centavos: number | string }>,
+  cobros: T[],
   recuperadoCentavos?: number,
 ) {
   const cuentasVisiblesIds = new Set(cuentas.map((c) => c.id));
